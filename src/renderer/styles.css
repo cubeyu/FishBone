@@ -8475,7 +8475,7 @@ button.stat-card:hover { background: var(--fill-hover); transform: translateY(-1
   padding: 18px 14px 12px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
   background: var(--panel-glass);
   backdrop-filter: blur(24px) saturate(160%);
   -webkit-backdrop-filter: blur(24px) saturate(160%);
@@ -8740,7 +8740,7 @@ button.stat-card:hover { background: var(--fill-hover); transform: translateY(-1
 
 /* ── 素材收藏：文件夹列表 + 文件夹卡 + 抽屉信息块（参考云盘布局） ── */
 
-.collections-folders-label { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; }
+.collections-folders-label { display: flex; align-items: center; justify-content: space-between; margin-top: 0; }
 .collections-folder-add {
   width: 22px; height: 22px;
   border-radius: 7px;

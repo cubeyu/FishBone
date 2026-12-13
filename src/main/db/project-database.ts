@@ -5,6 +5,7 @@ import type {
   Project, ProjectType, ProjectRepo, Requirement, Bug, Inspiration,
   ReleaseVersion, ReleaseVersionStatus, ReleaseVersionWithBuilds,
   VersionBuild, VersionBuildKind, TaskAttachment, VaultPermission,
+  Material, MaterialInput, MaterialKind,
 } from '../../shared/models'
 import type { VersionBuildInput, VersionContainerInput, InspirationInput, ProjectDraft } from '../../shared/desktop-api'
 import { compareVersionNumbers, versionSortKey } from '../../shared/version-order'
@@ -129,7 +130,13 @@ interface Storage {
   createInspiration(input: InspirationInput): Inspiration
   updateInspiration(id: string, input: InspirationInput): Inspiration | null
   deleteInspiration(id: string): void
-  /** 版本容器列表（内嵌发布记录与范围统计） */
+  /** 素材收藏：文件本体在项目文件夹/素材库，库里只存元数据；标签精确筛选在数据层做 */
+  listMaterials(projectId: string, query?: { tag?: string; kind?: MaterialKind; query?: string }): Material[]
+  listMaterialTags(projectId: string): Array<{ tag: string; count: number }>
+  createMaterial(input: MaterialInput): Material
+  getMaterial(id: string): Material | null
+  updateMaterial(id: string, input: Partial<Pick<MaterialInput, 'tags' | 'note'>>): Material | null
+  deleteMaterial(id: string): void
   listVersions(projectId: string): ReleaseVersionWithBuilds[]
   /** 版本列表分页：排序、筛选、分页与状态页计数全部在数据层完成 */
   pageVersions(projectId: string, query: VersionPageQuery): VersionPageResult
@@ -335,6 +342,22 @@ const SCHEMA = `
     createTime TEXT NOT NULL,
     updateTime TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS db_materials (
+    id TEXT PRIMARY KEY,
+    projectId TEXT NOT NULL,
+    relPath TEXT NOT NULL,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'other',
+    size INTEGER NOT NULL DEFAULT 0,
+    mtimeMs INTEGER,
+    note TEXT,
+    tags TEXT,
+    source TEXT,
+    createTime TEXT NOT NULL,
+    updateTime TEXT NOT NULL
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS db_materials_uniq ON db_materials(projectId, relPath);
+  CREATE INDEX IF NOT EXISTS db_materials_project ON db_materials(projectId, updateTime);
   CREATE TABLE IF NOT EXISTS db_versions (
     id TEXT PRIMARY KEY,
     projectId TEXT NOT NULL,
@@ -1308,6 +1331,78 @@ class SqliteStorage implements Storage {
     this.db.prepare('DELETE FROM db_inspirations WHERE id = ?').run(id)
   }
 
+  /** 素材元数据行 → Wire 对象（tags JSON 拆数组，驼峰时间字段） */
+  private mapMaterial(row: Record<string, unknown>): Material {
+    return {
+      ...(row as unknown as Material),
+      tags: parseArray(row.tags) ?? [],
+      createdAt: (row.createTime as string) ?? '',
+      updatedAt: (row.updateTime as string) ?? '',
+    }
+  }
+
+  listMaterials(projectId: string, query?: { tag?: string; kind?: MaterialKind; query?: string }): Material[] {
+    const rows = this.db
+      .prepare('SELECT * FROM db_materials WHERE projectId = ? ORDER BY updateTime DESC')
+      .all(projectId) as Array<Record<string, unknown>>
+    let items = rows.map((row) => this.mapMaterial(row))
+    if (query?.tag) items = items.filter((item) => item.tags.includes(query.tag!))
+    if (query?.kind) items = items.filter((item) => item.kind === query.kind)
+    if (query?.query) {
+      const kw = query.query.toLowerCase()
+      items = items.filter((item) =>
+        item.name.toLowerCase().includes(kw) || (item.note ?? '').toLowerCase().includes(kw)
+        || item.tags.some((tag) => tag.toLowerCase().includes(kw)))
+    }
+    return items
+  }
+
+  listMaterialTags(projectId: string): Array<{ tag: string; count: number }> {
+    const counts = new Map<string, number>()
+    for (const item of this.listMaterials(projectId)) {
+      for (const tag of item.tags) counts.set(tag, (counts.get(tag) ?? 0) + 1)
+    }
+    return [...counts.entries()]
+      .map(([tag, count]) => ({ tag, count }))
+      .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag, 'zh-Hans-CN'))
+  }
+
+  createMaterial(input: MaterialInput): Material {
+    const now = new Date().toISOString()
+    const id = randomUUID()
+    this.db.prepare(
+      `INSERT INTO db_materials (id, projectId, relPath, name, kind, size, mtimeMs, note, tags, source, createTime, updateTime)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      id, input.projectId, input.relPath, input.name,
+      input.kind ?? 'other', input.size ?? 0, input.mtimeMs ?? null,
+      input.note ?? null, jsonOrNull(input.tags ?? []), input.source ?? 'manual', now, now,
+    )
+    const row = this.db.prepare('SELECT * FROM db_materials WHERE id = ?').get(id) as Record<string, unknown>
+    return this.mapMaterial(row)
+  }
+
+  getMaterial(id: string): Material | null {
+    const row = this.db.prepare('SELECT * FROM db_materials WHERE id = ?').get(id) as Record<string, unknown> | undefined
+    return row ? this.mapMaterial(row) : null
+  }
+
+  updateMaterial(id: string, input: Partial<Pick<MaterialInput, 'tags' | 'note'>>): Material | null {
+    const existing = this.db.prepare('SELECT * FROM db_materials WHERE id = ?').get(id) as Record<string, unknown> | undefined
+    if (!existing) return null
+    this.db.prepare('UPDATE db_materials SET note = ?, tags = ?, updateTime = ? WHERE id = ?').run(
+      input.note ?? (existing.note as string | null),
+      jsonOrNull(input.tags ?? parseArray(existing.tags) ?? []),
+      new Date().toISOString(), id,
+    )
+    const row = this.db.prepare('SELECT * FROM db_materials WHERE id = ?').get(id) as Record<string, unknown>
+    return this.mapMaterial(row)
+  }
+
+  deleteMaterial(id: string): void {
+    this.db.prepare('DELETE FROM db_materials WHERE id = ?').run(id)
+  }
+
   listBugs(projectId: string): Bug[] {
     const rows = this.db.prepare('SELECT * FROM db_bugs WHERE projectId = ? ORDER BY updateTime DESC').all(projectId) as Array<Record<string, unknown>>
     return rows.map((row) => ({
@@ -2238,6 +2333,69 @@ class MemoryStorage implements Storage {
     if (index >= 0) this.insps.splice(index, 1)
   }
 
+  private readonly materials: Material[] = []
+
+  listMaterials(projectId: string, query?: { tag?: string; kind?: MaterialKind; query?: string }): Material[] {
+    let items = this.materials.filter((item) => item.projectId === projectId)
+    if (query?.tag) items = items.filter((item) => item.tags.includes(query.tag!))
+    if (query?.kind) items = items.filter((item) => item.kind === query.kind)
+    if (query?.query) {
+      const kw = query.query.toLowerCase()
+      items = items.filter((item) =>
+        item.name.toLowerCase().includes(kw) || (item.note ?? '').toLowerCase().includes(kw)
+        || item.tags.some((tag) => tag.toLowerCase().includes(kw)))
+    }
+    return [...items].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  }
+
+  listMaterialTags(projectId: string): Array<{ tag: string; count: number }> {
+    const counts = new Map<string, number>()
+    for (const item of this.listMaterials(projectId)) {
+      for (const tag of item.tags) counts.set(tag, (counts.get(tag) ?? 0) + 1)
+    }
+    return [...counts.entries()]
+      .map(([tag, count]) => ({ tag, count }))
+      .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag, 'zh-Hans-CN'))
+  }
+
+  createMaterial(input: MaterialInput): Material {
+    const now = new Date().toISOString()
+    const row: Material = {
+      id: randomUUID(),
+      projectId: input.projectId,
+      relPath: input.relPath,
+      name: input.name,
+      kind: input.kind ?? 'other',
+      size: input.size ?? 0,
+      mtimeMs: input.mtimeMs,
+      note: input.note,
+      tags: input.tags ?? [],
+      source: input.source ?? 'manual',
+      createdAt: now,
+      updatedAt: now,
+    }
+    this.materials.push(row)
+    return row
+  }
+
+  getMaterial(id: string): Material | null {
+    return this.materials.find((item) => item.id === id) ?? null
+  }
+
+  updateMaterial(id: string, input: Partial<Pick<MaterialInput, 'tags' | 'note'>>): Material | null {
+    const row = this.materials.find((item) => item.id === id)
+    if (!row) return null
+    if (input.note !== undefined) row.note = input.note
+    if (input.tags !== undefined) row.tags = input.tags
+    row.updatedAt = new Date().toISOString()
+    return row
+  }
+
+  deleteMaterial(id: string): void {
+    const index = this.materials.findIndex((item) => item.id === id)
+    if (index >= 0) this.materials.splice(index, 1)
+  }
+
   listVersions(projectId: string): ReleaseVersionWithBuilds[] {
     return this.vers
       .filter((v) => v.projectId === projectId)
@@ -2646,6 +2804,12 @@ export class ProjectDatabase {
   createInspiration(input: InspirationInput): Inspiration { return this.storage.createInspiration(input) }
   updateInspiration(id: string, input: InspirationInput): Inspiration | null { return this.storage.updateInspiration(id, input) }
   deleteInspiration(id: string): void { this.storage.deleteInspiration(id) }
+  listMaterials(projectId: string, query?: { tag?: string; kind?: MaterialKind; query?: string }): Material[] { return this.storage.listMaterials(projectId, query) }
+  listMaterialTags(projectId: string): Array<{ tag: string; count: number }> { return this.storage.listMaterialTags(projectId) }
+  createMaterial(input: MaterialInput): Material { return this.storage.createMaterial(input) }
+  getMaterial(id: string): Material | null { return this.storage.getMaterial(id) }
+  updateMaterial(id: string, input: Partial<Pick<MaterialInput, 'tags' | 'note'>>): Material | null { return this.storage.updateMaterial(id, input) }
+  deleteMaterial(id: string): void { this.storage.deleteMaterial(id) }
   listVersions(projectId: string): ReleaseVersionWithBuilds[] { return this.storage.listVersions(projectId) }
   pageVersions(projectId: string, query: VersionPageQuery): VersionPageResult { return this.storage.pageVersions(projectId, query) }
   versionFilterOptions(projectId: string): VersionFilterOptions { return this.storage.versionFilterOptions(projectId) }

@@ -1,4 +1,4 @@
-export type ActivityDomain = 'knowledge' | 'version' | 'task' | 'inspiration' | 'project' | 'other'
+export type ActivityDomain = 'knowledge' | 'version' | 'task' | 'inspiration' | 'project' | 'materials' | 'other'
 export type ActivitySubject =
   | 'vault'
   | 'folder'
@@ -8,8 +8,9 @@ export type ActivitySubject =
   | 'task'
   | 'inspiration'
   | 'project'
+  | 'material'
   | 'other'
-export type ActivityAction = 'read' | 'create' | 'bind' | 'update' | 'append' | 'move' | 'delete'
+export type ActivityAction = 'read' | 'create' | 'bind' | 'update' | 'append' | 'move' | 'delete' | 'import'
 export type ActivityPhase = 'started' | 'succeeded' | 'failed' | 'partial' | 'unknown'
 export interface ActivityItem {
   id: string

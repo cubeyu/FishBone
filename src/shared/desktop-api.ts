@@ -18,6 +18,8 @@ import type {
   VaultPermissionKind,
   AgentChangePreview,
   TaskAttachment,
+  Material,
+  MaterialKind,
 } from './models'
 import type { VaultPermissionPatch } from './vault-permissions'
 import type { InstalledSkillInfo, SkillInstallRootInfo } from './skills'
@@ -272,6 +274,29 @@ export interface DesktopApi {
       Promise<{ ok: true; attachment: TaskAttachment } | { ok: false; error: string }>
     /** 打开系统文件选择器（多选，图片/媒体/文件），读取为 base64；>20MB 跳过并在 skipped 报告 */
     pickFiles(): Promise<{ ok: true; files: Array<{ name: string; dataBase64: string; mime: string }>; skipped: string[] }>
+  }
+  materials: {
+    /** 素材列表：标签精确 / 类型 / 关键词筛选在数据层完成，按更新时间倒序 */
+    list(projectId: string, query?: { tag?: string; kind?: MaterialKind; query?: string }): Promise<Material[]>
+    /** 标签云：项目内素材标签聚合计数，按次数降序 */
+    tags(projectId: string): Promise<Array<{ tag: string; count: number }>>
+    update(id: string, input: { tags?: string[]; note?: string }): Promise<Material | null>
+    /** 删除素材记录；文件移入素材库/.trash 可恢复 */
+    remove(id: string): Promise<{ ok: true }>
+    /** 素材库根目录（项目文件夹/素材库）；项目无存储目录时 root 为 null */
+    libraryRoot(projectId: string): Promise<{ root: string | null; exists: boolean }>
+    /** 在 Finder 打开素材库根目录 */
+    revealRoot(projectId: string): Promise<{ ok: boolean; error?: string }>
+    /** 文件选择器导入（多选）：拷贝进素材库后登记元数据 */
+    pickImport(projectId: string, tags?: string[]):
+      Promise<{ ok: true; added: Material[]; skipped: Array<{ name: string; reason: string }> }>
+    /** 拖拽导入：渲染层用 webUtils 取到的文件路径列表 */
+    importPaths(projectId: string, paths: string[], tags?: string[]):
+      Promise<{ ok: true; added: Material[]; skipped: Array<{ name: string; reason: string }> }>
+    /** 在 Finder 中显示素材文件 */
+    reveal(id: string): Promise<{ ok: boolean; error?: string }>
+    /** 素材文件的 fishbone-media URL（HEIC 由协议内转 JPEG）；missing = 文件已不在磁盘 */
+    mediaUrl(id: string): Promise<{ url: string | null; missing: boolean }>
   }
   tasks: {
     /** 任务清单（需求 / BUG）分页：排序、筛选、分页由数据层完成 */

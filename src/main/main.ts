@@ -32,6 +32,7 @@ import { getKnowledgeSearch } from './search/knowledge-search'
 import { ensureDirectoryAccess, forgetDirectoryBookmark, rememberDirectoryBookmark, restoreDirectoryBookmarks } from './sandbox-bookmarks'
 import { AppSettings } from './app-settings'
 import { ensureProjectFolder, moveProjectFolder, projectManifestContents } from './project-folder'
+import { importMaterialFiles, trashMaterialFile, materialLibraryRoot, materialAbsPath, materialMediaUrl } from './materials'
 import { importProjectFolder, inspectProjectFolder, type ImportFolderInput } from './project-import'
 import { McpService } from './mcp/mcp-service'
 import { CORE_TOOL_NAMES, MCP_TOOLS, MCP_TOOL_GROUPS, readMcpConfig, writeMcpConfig, mcpConfigPath, createMcpAccessKey, createMcpAccessToken, type McpHttpConfig, type McpAccessKey } from './mcp/mcp-server'
@@ -335,6 +336,69 @@ function registerIpc(): void {
     }))
   ipcMain.handle('inspirations:update', (_event, id: string, input) => database.updateInspiration(id, input))
   ipcMain.handle('inspirations:remove', (_event, id: string) => database.deleteInspiration(id))
+
+  /* ── 素材收藏：文件本体在项目文件夹/素材库，库里只存元数据 ── */
+  ipcMain.handle('materials:list', (_event, projectId: string, query?: { tag?: string; kind?: string; query?: string }) =>
+    database.listMaterials(projectId, query as Parameters<ProjectDatabase['listMaterials']>[1]))
+  ipcMain.handle('materials:tags', (_event, projectId: string) => database.listMaterialTags(projectId))
+  ipcMain.handle('materials:update', (_event, id: string, input: { tags?: string[]; note?: string }) =>
+    tracked({ domain: 'materials', subject: 'material', action: 'update', projectId: undefined }, () =>
+      database.updateMaterial(id, input)))
+  ipcMain.handle('materials:remove', (_event, id: string) =>
+    tracked({ domain: 'materials', subject: 'material', action: 'delete', projectId: undefined }, async () => {
+      const material = database.getMaterial(id)
+      if (!material) return { ok: true as const }
+      await trashMaterialFile(database, material)
+      return { ok: true as const }
+    }))
+  ipcMain.handle('materials:library-root', (_event, projectId: string) => {
+    const root = materialLibraryRoot(database, projectId)
+    return { root, exists: root ? fs.existsSync(root) : false }
+  })
+  ipcMain.handle('materials:reveal-root', async (_event, projectId: string) => {
+    const root = materialLibraryRoot(database, projectId)
+    if (!root) return { ok: false as const, error: '项目还没有存储目录' }
+    await fsp.mkdir(root, { recursive: true })
+    shell.openPath(root)
+    return { ok: true as const }
+  })
+  /* 素材导入：文件多选后拷贝进素材库，返回入库记录与跳过清单 */
+  ipcMain.handle('materials:pick-import', async (_event, projectId: string, tags?: string[]) => {
+    const result = await dialog.showOpenDialog({
+      title: '导入素材（图片 / 视频 / 音频 / PDF）',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        { name: '图片与媒体', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'heif', 'avif', 'bmp', 'svg', 'mp4', 'm4v', 'mov', 'webm', 'ogv', 'mkv', 'mp3', 'm4a', 'wav', 'aac', 'ogg', 'flac', 'pdf'] },
+        { name: '全部文件', extensions: ['*'] },
+      ],
+    })
+    if (result.canceled || result.filePaths.length === 0) return { ok: true as const, added: [], skipped: [] }
+    return tracked({ domain: 'materials', subject: 'material', action: 'import', projectId }, async () => {
+      const outcome = await importMaterialFiles(database, projectId, result.filePaths, { tags })
+      return { ok: true as const, ...outcome }
+    })
+  })
+  /* 渲染层拖拽导入：拖进来的文件路径由 webUtils 取得后传过来 */
+  ipcMain.handle('materials:import-paths', (_event, projectId: string, paths: string[], tags?: string[]) =>
+    tracked({ domain: 'materials', subject: 'material', action: 'import', projectId }, async () => {
+      const outcome = await importMaterialFiles(database, projectId, paths, { tags })
+      return { ok: true as const, ...outcome }
+    }))
+  ipcMain.handle('materials:reveal', (_event, id: string) => {
+    const material = database.getMaterial(id)
+    if (!material) return { ok: false as const, error: '素材不存在' }
+    const abs = materialAbsPath(database, material)
+    if (!abs || !fs.existsSync(abs)) return { ok: false as const, error: '素材文件已不在磁盘上' }
+    shell.showItemInFolder(abs)
+    return { ok: true as const }
+  })
+  ipcMain.handle('materials:media-url', (_event, id: string) => {
+    const material = database.getMaterial(id)
+    if (!material) return { url: null, missing: true as const }
+    const url = materialMediaUrl(database, material)
+    const abs = materialAbsPath(database, material)
+    return { url, missing: !abs || !fs.existsSync(abs) }
+  })
 
   /* 灵感素材选择：文件多选（图片/视频/媒体），主进程读取为 base64 返回 */
   const INSPIRATION_MIME: Record<string, string> = {

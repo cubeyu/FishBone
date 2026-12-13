@@ -129,6 +129,18 @@ const api: DesktopApi = {
     addAttachment: (payload) => ipcRenderer.invoke('inspirations:add-attachment', payload),
     pickFiles: () => ipcRenderer.invoke('inspirations:pick-files'),
   },
+  materials: {
+    list: (projectId, query) => ipcRenderer.invoke('materials:list', projectId, query),
+    tags: (projectId) => ipcRenderer.invoke('materials:tags', projectId),
+    update: (id, input) => ipcRenderer.invoke('materials:update', id, input),
+    remove: (id) => ipcRenderer.invoke('materials:remove', id),
+    libraryRoot: (projectId) => ipcRenderer.invoke('materials:library-root', projectId),
+    revealRoot: (projectId) => ipcRenderer.invoke('materials:reveal-root', projectId),
+    pickImport: (projectId, tags) => ipcRenderer.invoke('materials:pick-import', projectId, tags),
+    importPaths: (projectId, paths, tags) => ipcRenderer.invoke('materials:import-paths', projectId, paths, tags),
+    reveal: (id) => ipcRenderer.invoke('materials:reveal', id),
+    mediaUrl: (id) => ipcRenderer.invoke('materials:media-url', id),
+  },
   versions: {
     list: (projectId) => ipcRenderer.invoke('versions:list', projectId),
     page: (projectId, query) => ipcRenderer.invoke('versions:page', projectId, query),

@@ -178,6 +178,45 @@ export const INSPIRATION_STATUS: ReadonlyArray<readonly [InspirationStatus, stri
 export const INSPIRATION_STATUS_LABELS: Record<InspirationStatus, string> =
   Object.fromEntries(INSPIRATION_STATUS) as Record<InspirationStatus, string>
 
+/** 素材类型：按扩展名归类，决定网格里用图片 / 视频播放器还是通用文件卡 */
+export type MaterialKind = 'image' | 'video' | 'audio' | 'pdf' | 'other'
+
+/** 收藏素材：文件本体存项目文件夹下的素材库，库里只存元数据与相对路径 */
+export interface Material {
+  id: string
+  /** 所属项目 id */
+  projectId: string
+  /** 相对素材库根目录的路径（含文件名；素材库根 = 项目文件夹/素材库） */
+  relPath: string
+  /** 文件名（含扩展名） */
+  name: string
+  kind: MaterialKind
+  /** 字节数 */
+  size: number
+  /** 导入时的文件修改时间（毫秒），展示「收集于」用 */
+  mtimeMs?: number
+  /** 备注（一句话说明这张素材是什么） */
+  note?: string
+  /** 标签（多标签；本期手动打，Agent 自动标签后续接） */
+  tags: string[]
+  /** manual = 手动导入；agent = Agent 写入 */
+  source?: 'manual' | 'agent'
+  createdAt: string
+  updatedAt: string
+}
+
+export interface MaterialInput {
+  projectId: string
+  relPath: string
+  name: string
+  kind?: MaterialKind
+  size?: number
+  mtimeMs?: number
+  note?: string
+  tags?: string[]
+  source?: 'manual' | 'agent'
+}
+
 /* ── 版本迭代：两层模型（容器 + 发布记录），契约见 04-development/版本迭代-数据字典.md ── */
 
 export type ReleaseVersionStatus = 'planning' | 'developing' | 'testing' | 'released' | 'deprecated'

@@ -18,7 +18,7 @@ export function dataChangeDomain(domain: ActivityDomain): DataChangeDomain | nul
 /** All strings returned by this classifier come from a closed taxonomy. */
 export function classifyTool(name: string, group: string, write: boolean): ActivityDescriptor {
   const domain = domains[group] ?? 'other'
-  let subject: ActivitySubject = domain === 'knowledge' ? 'document' : domain
+  let subject: ActivitySubject = domain === 'knowledge' ? 'document' : domain === 'materials' ? 'material' : domain
   if (name === 'knowledge_index_status') subject = 'vault'
   if (name === 'create_folder') subject = 'folder'
   if (name.includes('build')) subject = 'build'

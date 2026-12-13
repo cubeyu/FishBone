@@ -158,6 +158,9 @@ import { COCKPIT_RAIL_WIDTH, CockpitRail, type CockpitViewId } from './component
 import { ProjectGlyphActive, ProjectGlyphIdle } from './components/common/ProjectGlyphs'
 import { ProjectHomeMark } from './components/common/ProjectHomeGlyphs'
 import { InspirationPanel } from './components/inspirations/InspirationPanel'
+import { CollectionsGlyph } from './components/collections/CollectionsGlyph'
+import { CollectionsSidebar, type CollectionsView } from './components/collections/CollectionsSidebar'
+import { CollectionsPanel } from './components/collections/CollectionsPanel'
 import { InspirationPool } from './components/inspirations/InspirationPool'
 import { InspirationSidebar } from './components/inspirations/InspirationSidebar'
 import { loadTaskMeta, saveTaskMeta, type TaskMeta } from './components/tasks/taskMeta'
@@ -201,7 +204,7 @@ if (runtimePlatform) {
 }
 
 /* inspirations = 跨项目的全局灵感池；项目级灵感池已并入项目概况「灵感」页签，不再是独立模块 */
-type ModuleId = 'cockpit' | 'home' | 'knowledge' | 'tasks' | 'inspirations' | 'versions' | 'activity' | 'settings'
+type ModuleId = 'cockpit' | 'home' | 'knowledge' | 'tasks' | 'inspirations' | 'collections' | 'versions' | 'activity' | 'settings'
 type TaskTab = 'requirements' | 'bugs'
 /** 完成趋势只看闭环：需求 done、BUG verified；灵感没有「完成」语义，不进这张图 */
 const TREND_SERIES_DONE: readonly TrendSeriesDef[] = [
@@ -431,6 +434,9 @@ function App(): React.JSX.Element {
   const [vers, setVers] = useState<ReleaseVersionWithBuilds[]>([])
   /* 灵感：全局池数据与侧栏筛选状态（rows 供侧栏日历/标签共用） */
   const [insRows, setInsRows] = useState<Inspiration[]>([])
+  /* 收藏板块：子板块（素材收藏 / 项目收藏）与标签筛选；素材数据由 CollectionsPanel 自加载 */
+  const [collectionView, setCollectionView] = useState<CollectionsView>('materials')
+  const [collectionTag, setCollectionTag] = useState<string | null>(null)
   /** 需求 id → 标题（灵感卡片菜单显示 @需求名） */
   const [requirementNames, setRequirementNames] = useState<Record<string, string>>({})
   /* 项目概况页：当前项目灵感（KPI 计数 + 「灵感」页签自带的数据走 InspirationPool） */
@@ -1036,6 +1042,8 @@ function App(): React.JSX.Element {
     const switching = activeProject !== null && activeProject !== id
     setActiveProject(id)
     setExpanded(id)
+    /* 标签筛选属于项目内的素材，切项目一并清掉 */
+    if (switching) setCollectionTag(null)
     /* 点击项目 = 回上次停留的板块（缓存）；从项目 A 切到项目 B = 按「进入项目」设置跳转 */
     setModule(switching ? enterModuleOf() : lastProjectModuleRef.current)
   }
@@ -1669,14 +1677,14 @@ function App(): React.JSX.Element {
         : (folderIssue.project.directory ?? ''))
     : ''
 
-  /* 灵感是全局模块（不依赖当前项目），与设置一样不属于项目工作区 */
-  const isProjectWorkspace = module !== 'settings' && module !== 'inspirations' && module !== 'cockpit'
+  /* 灵感是全局模块（不依赖当前项目），收藏按项目归属但有自己的第二栏，都不属于项目工作区 */
+  const isProjectWorkspace = module !== 'settings' && module !== 'inspirations' && module !== 'collections' && module !== 'cockpit'
   const needProject = active == null && isProjectWorkspace
   /* 项目栏宽度独立于模块切换，只有主动收展侧栏才会改变动画属性。 */
   const projectRailWidth = sidebarCollapsed ? 64 : railWidth
   /* 首页也有第二栏（视图列表），宽度是固定窄栏；其余模块的 --rail-w 仍由上面几条决定 */
   const railW = module === 'cockpit' ? `${COCKPIT_RAIL_WIDTH}px`
-    : module === 'inspirations' ? '268px'
+    : module === 'inspirations' || module === 'collections' ? '268px'
       : module === 'settings' ? `${railWidth}px`
         : 'var(--project-rail-width)'
   /* 灵感编辑抽屉会挤压内容区：全局灵感页整页是池子，项目级灵感池已并入项目概况「灵感」页签 */
@@ -1721,7 +1729,7 @@ function App(): React.JSX.Element {
       {module !== 'settings' && (
         <>
           <span className="topbar-divider" aria-hidden="true" />
-          <span className="topbar-project">{module === 'cockpit' ? '首页' : module === 'inspirations' ? '灵感' : (active?.name ?? 'FishBone')}</span>
+          <span className="topbar-project">{module === 'cockpit' ? '首页' : module === 'inspirations' ? '灵感' : module === 'collections' ? '收藏' : (active?.name ?? 'FishBone')}</span>
         </>
       )}
       <TopbarDrawerTab variant="chip" />
@@ -1779,6 +1787,15 @@ function App(): React.JSX.Element {
         >
           <span className="fn-inspirations-icon" aria-hidden="true" />
         </button>
+        <button
+          className={`fn-btn fn-collections${module === 'collections' ? ' active' : ''}`}
+          aria-label="收藏"
+          aria-current={module === 'collections' ? 'page' : undefined}
+          title="收藏（素材与项目）"
+          onClick={() => setModule('collections')}
+        >
+          <CollectionsGlyph size={18} active={module === 'collections'} />
+        </button>
 
       </div>
       <button className={`fn-btn fn-settings${module === 'settings' ? ' active' : ''}`} aria-label="设置" aria-current={module === 'settings' ? 'page' : undefined} title="设置" onClick={() => setModule('settings')}>
@@ -1811,6 +1828,14 @@ function App(): React.JSX.Element {
           selectedTag={insTag}
           onSelectDate={setInsDate}
           onSelectTag={setInsTag}
+        />
+      ) : module === 'collections' ? (
+        <CollectionsSidebar
+          projectId={activeProject}
+          view={collectionView}
+          onView={setCollectionView}
+          tag={collectionTag}
+          onTag={setCollectionTag}
         />
       ) : module === 'settings' ? (
         <aside className="settings-rail">
@@ -3077,6 +3102,13 @@ function App(): React.JSX.Element {
               onChanged={() => reloadAll(activeProject)}
             />
           )
+        ) : module === 'collections' ? (
+          <CollectionsPanel
+            projectId={activeProject}
+            view={collectionView}
+            tag={collectionTag}
+            onTag={setCollectionTag}
+          />
         ) : module === 'inspirations' ? (
           <InspirationPanel
             projects={projects}

@@ -204,6 +204,7 @@ export function CollectionsSidebar({
     <aside className="collections-rail">
       {view === 'materials' ? (
         <>
+          <h3>素材收藏</h3>
           {/* 顶部工具条：文件夹列表 ⌃⌄ ｜ 搜索 ｜ ＋ */}
           <div className="mat-tree-toolbar">
             <button type="button" className="mat-tree-title" title="文件夹列表视图">

@@ -8471,7 +8471,8 @@ button.stat-card:hover { background: var(--fill-hover); transform: translateY(-1
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  padding: 18px 14px 20px;
+  /* 底部 12px 与知识库第二栏（.kb-side padding-bottom）一致，让底部切换器到边缘的距离相同 */
+  padding: 18px 14px 12px;
   display: flex;
   flex-direction: column;
   gap: 14px;

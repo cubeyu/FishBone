@@ -8520,7 +8520,7 @@ button.stat-card:hover { background: var(--fill-hover); transform: translateY(-1
   min-height: 0;
   overflow-y: auto;
   /* 靠左靠上：留白收紧 */
-  padding: 14px 16px 24px;
+  padding: 8px 16px 24px;
   display: flex;
   flex-direction: column;
   gap: 14px;

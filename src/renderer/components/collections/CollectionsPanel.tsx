@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Material, MaterialFolder, MaterialKind } from '../../../shared/models'
 import { useArmedAction } from '../common/useArmedAction'
 import { emitMaterialsChanged, MATERIALS_CHANGED_EVENT, MATERIAL_TREE_EVENT } from './CollectionsSidebar'
+import { loadPrefs, SIZE_COLUMNS, type MaterialViewPrefs } from './MaterialPrefsPanel'
+import { MaterialPrefsPanel } from './MaterialPrefsPanel'
 import { formatSize } from '../knowledge/format'
 
 /** 网格卡片与抽屉里按类型显示的小图标（不依赖 Icon 注册表，避免漏注册） */
@@ -68,6 +70,9 @@ export function CollectionsPanel({ projectId, view, tag, onTag, activeFolder, on
   const [libraryRoot, setLibraryRoot] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null)
+  /* 视图偏好（筛选面板）：网格/列表、填充方式、卡片大小、扩展名标签 */
+  const [prefs, setPrefs] = useState<MaterialViewPrefs>(loadPrefs)
+  const [prefsAnchor, setPrefsAnchor] = useState<HTMLElement | null>(null)
 
   const reload = useCallback(() => {
     if (!projectId) { setMaterials([]); setFolders([]); return }
@@ -285,6 +290,17 @@ export function CollectionsPanel({ projectId, view, tag, onTag, activeFolder, on
           >
             导入素材
           </button>
+          <button
+            type="button"
+            className="set-btn"
+            onClick={(event) => setPrefsAnchor(event.currentTarget)}
+            title="视图与筛选偏好"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" style={{ marginRight: 4 }}>
+              <path d="M4 6h16M7 12h10M10 18h4" />
+            </svg>
+            筛选
+          </button>
         </div>
       </header>
 
@@ -338,7 +354,7 @@ export function CollectionsPanel({ projectId, view, tag, onTag, activeFolder, on
               {!activeFolder && !tag && visibleFolders.length > 0 && (
                 <h4 className="mat-section-title">素材 · {visible.length}</h4>
               )}
-              <div className="mat-grid" role="list" aria-label="素材网格">
+              <div className={`mat-grid${prefs.layout === 'list' ? ' as-list' : ''}`} role="list" aria-label="素材网格" style={prefs.layout === 'grid' ? { columns: SIZE_COLUMNS[prefs.size] } : undefined}>
                 {visible.map((item) => {
                   const url = mediaUrls[item.id]
                   const glyph = item.kind !== 'image' ? KIND_GLYPH[item.kind] : null
@@ -351,7 +367,7 @@ export function CollectionsPanel({ projectId, view, tag, onTag, activeFolder, on
                       onClick={() => setSelectedId(item.id)}
                       title={item.name}
                     >
-                      <span className={`mat-thumb${item.kind === 'image' ? ' natural' : ''}`}>
+                      <span className={`mat-thumb${item.kind === 'image' && prefs.fill === 'fit' ? ' natural' : ' cover-mode'}`}>
                         {item.kind === 'image' && url
                           ? <img src={url} alt="" loading="lazy" draggable={false} />
                           : item.kind === 'video' && url
@@ -368,6 +384,9 @@ export function CollectionsPanel({ projectId, view, tag, onTag, activeFolder, on
                       <span className="mat-meta">
                         <span className="mat-name">{item.name}</span>
                         <span className="mat-sub">
+                          {prefs.extLabel && item.kind !== 'image' && (
+                            <em className="mat-ext-label">{item.name.split('.').pop()?.toUpperCase()}</em>
+                          )}
                           {item.tags.length > 0 ? item.tags.slice(0, 2).map((t) => `#${t}`).join(' ') : '未打标签'}
                           · {relativeTime(item.mtimeMs)}
                         </span>
@@ -389,6 +408,15 @@ export function CollectionsPanel({ projectId, view, tag, onTag, activeFolder, on
             </div>
           ))}
         </>
+      )}
+
+      {prefsAnchor && (
+        <MaterialPrefsPanel
+          anchor={prefsAnchor}
+          prefs={prefs}
+          onChange={setPrefs}
+          onClose={() => setPrefsAnchor(null)}
+        />
       )}
 
       {selected && (

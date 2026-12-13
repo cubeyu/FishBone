@@ -8975,3 +8975,70 @@ button.stat-card:hover { background: var(--fill-hover); transform: translateY(-1
 .mat-tree-badge { position: static; transform: none; margin-left: auto; }
 .mat-tree .kb-dir-option { display: flex; align-items: center; }
 .mat-tree .kb-dir-option .kb-dir-option-icon { margin-right: 0; }
+
+/* ── 素材视图偏好面板（筛选按钮）与列表布局 ── */
+.mat-pref { display: flex; flex-direction: column; gap: 14px; padding: 16px; }
+.mat-pref-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.mat-pref-label { font-size: 13px; color: var(--ink-2); flex: none; }
+.mat-pref-seg-group {
+  display: flex;
+  background: var(--fill);
+  border-radius: 8px;
+  padding: 2px;
+  gap: 2px;
+}
+.mat-pref-seg {
+  height: 26px;
+  padding: 0 16px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+  text-align: center;
+}
+.mat-pref-seg.active { background: var(--panel, #fff); color: var(--ink); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+
+.mat-pref-switch {
+  width: 38px;
+  height: 22px;
+  border-radius: 11px;
+  background: var(--fill-hover);
+  position: relative;
+  transition: background .15s ease;
+  flex: none;
+}
+.mat-pref-switch.on { background: var(--ink); }
+.mat-pref-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0,0,0,.2);
+  transition: left .15s ease;
+}
+.mat-pref-switch.on .mat-pref-switch-knob { left: 18px; }
+
+/* 列表布局：单列行卡片 */
+.mat-grid.as-list { columns: auto; display: flex; flex-direction: column; gap: 6px; }
+.mat-grid.as-list .mat-card { flex-direction: row; align-items: center; margin-bottom: 0; padding: 6px; gap: 10px; }
+.mat-grid.as-list .mat-thumb { width: 64px; height: 44px; aspect-ratio: auto; flex: none; border-radius: 8px; }
+.mat-grid.as-list .mat-thumb.natural { min-height: 0; }
+.mat-grid.as-list .mat-thumb img, .mat-grid.as-list .mat-thumb video { width: 100%; height: 100%; object-fit: cover; }
+.mat-grid.as-list .mat-meta { flex: 1; padding: 0; }
+.mat-grid.as-list .mat-kind-label { position: static; margin-left: auto; }
+
+/* 填充模式（cover）：图片裁满卡片 */
+.mat-thumb.cover-mode { aspect-ratio: 4 / 3; }
+.mat-thumb.cover-mode img, .mat-thumb.cover-mode video { width: 100%; height: 100%; object-fit: cover; }
+
+.mat-ext-label {
+  font-style: normal;
+  font-size: 10.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--fill-hover);
+  color: var(--muted);
+  margin-right: 4px;
+}

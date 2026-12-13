@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Material, MaterialFolder, MaterialKind } from '../../../shared/models'
 import { useArmedAction } from '../common/useArmedAction'
-import { emitMaterialsChanged, MATERIALS_CHANGED_EVENT } from './CollectionsSidebar'
+import { emitMaterialsChanged, MATERIALS_CHANGED_EVENT, MATERIAL_TREE_EVENT } from './CollectionsSidebar'
 import { formatSize } from '../knowledge/format'
 
 /** 网格卡片与抽屉里按类型显示的小图标（不依赖 Icon 注册表，避免漏注册） */
@@ -45,7 +45,7 @@ const KIND_LABEL_EVENT = 'fb:material-tag-pick'
  * - 下：素材瀑布流（选中文件夹时只显示夹内素材；未选显示全部未分组 + 夹内）
  * - 点击素材开详情抽屉：居中预览 + 基础信息（评分/状态）+ 标签 + 描述
  */
-export function CollectionsPanel({ projectId, view, tag, onTag, activeFolder, onFolder, foldersOut, allCountOut }: {
+export function CollectionsPanel({ projectId, view, tag, onTag, activeFolder, onFolder, foldersOut, allCountOut, materialsOut }: {
   projectId: string | null
   view: 'materials' | 'projects'
   /** 侧栏选中的标签筛选（null = 全部） */
@@ -54,9 +54,10 @@ export function CollectionsPanel({ projectId, view, tag, onTag, activeFolder, on
   /** 当前文件夹 id；null = 所有素材 */
   activeFolder: string | null
   onFolder: (id: string | null) => void
-  /** 文件夹列表与总数回传侧栏（两栏同源） */
+  /** 文件夹列表 / 总数 / 全部素材回传侧栏（两栏同源） */
   foldersOut: (folders: MaterialFolder[]) => void
   allCountOut: (count: number) => void
+  materialsOut: (materials: Material[]) => void
 }) {
   const [materials, setMaterials] = useState<Material[]>([])
   const [folders, setFolders] = useState<MaterialFolder[]>([])
@@ -94,6 +95,7 @@ export function CollectionsPanel({ projectId, view, tag, onTag, activeFolder, on
   /* 文件夹列表 / 全部素材数回传侧栏；新建文件夹信号由面板执行 */
   useEffect(() => { foldersOut(folders) }, [folders, foldersOut])
   useEffect(() => { allCountOut(materials.length) }, [materials, allCountOut])
+  useEffect(() => { materialsOut(materials) }, [materials, materialsOut])
 
   /* 侧栏标签点击 → 透传成标签筛选 */
   useEffect(() => {
@@ -155,6 +157,21 @@ export function CollectionsPanel({ projectId, view, tag, onTag, activeFolder, on
     const result = await window.desktopApi?.materials.pickImport(projectId, undefined, activeFolder)
     if (result?.ok) mergeAdded(result.added, result.skipped)
   }
+
+  /* 侧栏树「上传文件 / 上传文件夹」：file.filter 主进程按需选择后导入 */
+  useEffect(() => {
+    const onTree = async (event: Event) => {
+      const { action, folderId } = (event as CustomEvent<{ action: string; folderId: string | null }>).detail
+      if (!projectId) return
+      if (action === 'upload-files' || action === 'upload-folder') {
+        const result = await window.desktopApi?.materials.pickImportInto(projectId, action === 'upload-folder', folderId)
+        if (result?.ok) mergeAdded(result.added, result.skipped)
+      }
+    }
+    window.addEventListener(MATERIAL_TREE_EVENT, onTree)
+    return () => window.removeEventListener(MATERIAL_TREE_EVENT, onTree)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId, activeFolder])
 
   const [dragOver, setDragOver] = useState(false)
   const onDrop = async (event: React.DragEvent) => {

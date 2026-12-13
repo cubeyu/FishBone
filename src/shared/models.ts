@@ -226,11 +226,13 @@ export interface MaterialInput {
   source?: 'manual' | 'agent'
 }
 
-/** 素材文件夹（逻辑分组，不建磁盘目录） */
+/** 素材文件夹（树形逻辑分组，不建磁盘目录；parentId 空 = 根级） */
 export interface MaterialFolder {
   id: string
   projectId: string
   name: string
+  /** 父文件夹 id；null = 根级 */
+  parentId?: string | null
   /** 文件夹内素材数 */
   count?: number
   /** 封面素材 id（取夹内最新一张图） */

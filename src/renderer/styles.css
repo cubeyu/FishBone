@@ -8873,3 +8873,88 @@ button.stat-card:hover { background: var(--fill-hover); transform: translateY(-1
 /* 收藏第二栏底部：子板块切换器（复用知识库 .kb-vault-switch 行样式） */
 .collections-view-bar { margin-top: auto; flex: none; }
 .collections-view-bar-inner { display: block; }
+
+/* ── 素材文件夹树（参考云盘「文件列表」） ── */
+.mat-tree-toolbar { display: flex; align-items: center; gap: 4px; flex: none; }
+.mat-tree-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+  padding: 2px 0;
+}
+.mat-tree-title-glyph { display: inline-flex; color: var(--muted); }
+.mat-tree-toolbar-gap { flex: 1; }
+.mat-tree-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  color: var(--muted);
+}
+.mat-tree-tool:hover, .mat-tree-tool.active { background: var(--chrome-hover); color: var(--ink); }
+.mat-tree-add-wrap { display: inline-flex; }
+
+.mat-tree-search {
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--fill);
+  color: var(--ink);
+  font-size: 12.5px;
+  width: 100%;
+}
+.mat-tree-search:focus { outline: none; border-color: var(--ink-3, #b9b9b9); }
+
+.mat-tree { display: flex; flex-direction: column; gap: 1px; overflow-y: auto; min-height: 0; }
+.mat-tree-row {
+  display: flex;
+  align-items: center;
+  height: 30px;
+  border-radius: 8px;
+  padding-right: 8px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.mat-tree-row:hover { background: var(--chrome-hover); color: var(--ink); }
+.mat-tree-row.active { background: var(--chrome-active); color: var(--ink); font-weight: 600; }
+.mat-tree-caret {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border: 0;
+  color: var(--muted);
+  transition: transform .12s ease;
+}
+.mat-tree-caret.open { transform: rotate(90deg); }
+.mat-tree-caret.ghost { visibility: hidden; }
+.mat-tree-main {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  text-align: left;
+}
+.mat-tree-folder-glyph { display: inline-flex; color: var(--muted); flex: none; }
+.mat-tree-row.active .mat-tree-folder-glyph { color: var(--ink-2); }
+.mat-tree-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mat-tree-count { margin-left: auto; font-style: normal; font-size: 12px; color: var(--muted); }
+.mat-tree-empty { font-size: 12px; color: var(--muted); padding: 4px 10px; }
+.mat-tree-new-input { width: 100%; border: 1px solid var(--ink-3, #b9b9b9); background: var(--panel, #fff); }
+.mat-tree-new-input::placeholder { color: var(--muted); }
+.mat-tree-new-input:focus { outline: none; }
+
+/* 旧版列表样式由树视图取代，清理占位 */
+.collections-folders-label, .collections-folder-add, .collections-folders,
+.collections-folder, .collections-folder-glyph, .collections-folder-input { all: unset; }

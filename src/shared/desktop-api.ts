@@ -279,7 +279,7 @@ export interface DesktopApi {
   materials: {
     /** 素材文件夹列表（含计数与封面素材 id，按创建序） */
     folders(projectId: string): Promise<MaterialFolder[]>
-    foldersCreate(projectId: string, name: string): Promise<{ id: string; name: string }>
+    foldersCreate(projectId: string, name: string, parentId?: string | null): Promise<{ id: string; name: string }>
     foldersRename(id: string, name: string): Promise<boolean>
     /** 删除文件夹，其下素材退回未分组 */
     foldersDelete(id: string): Promise<void>
@@ -296,6 +296,9 @@ export interface DesktopApi {
     revealRoot(projectId: string): Promise<{ ok: boolean; error?: string }>
     /** 文件选择器导入（多选）：拷贝进素材库后登记元数据 */
     pickImport(projectId: string, tags?: string[], folderId?: string | null):
+      Promise<{ ok: true; added: Material[]; skipped: Array<{ name: string; reason: string }> }>
+    /** 侧栏树上传：pickFolder=true 选文件夹递归导入；否则文件多选 */
+    pickImportInto(projectId: string, pickFolder: boolean, folderId?: string | null):
       Promise<{ ok: true; added: Material[]; skipped: Array<{ name: string; reason: string }> }>
     /** 拖拽导入：渲染层用 webUtils 取到的文件路径列表 */
     importPaths(projectId: string, paths: string[], tags?: string[], folderId?: string | null):

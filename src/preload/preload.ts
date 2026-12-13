@@ -131,7 +131,7 @@ const api: DesktopApi = {
   },
   materials: {
     folders: (projectId) => ipcRenderer.invoke('materials:folders', projectId),
-    foldersCreate: (projectId, name) => ipcRenderer.invoke('materials:folders:create', projectId, name),
+    foldersCreate: (projectId, name, parentId) => ipcRenderer.invoke('materials:folders:create', projectId, name, parentId),
     foldersRename: (id, name) => ipcRenderer.invoke('materials:folders:rename', id, name),
     foldersDelete: (id) => ipcRenderer.invoke('materials:folders:delete', id),
     list: (projectId, query) => ipcRenderer.invoke('materials:list', projectId, query),
@@ -141,6 +141,7 @@ const api: DesktopApi = {
     libraryRoot: (projectId) => ipcRenderer.invoke('materials:library-root', projectId),
     revealRoot: (projectId) => ipcRenderer.invoke('materials:reveal-root', projectId),
     pickImport: (projectId, tags, folderId) => ipcRenderer.invoke('materials:pick-import', projectId, tags, folderId),
+    pickImportInto: (projectId, pickFolder, folderId) => ipcRenderer.invoke('materials:pick-import-into', projectId, pickFolder, folderId),
     importPaths: (projectId, paths, tags, folderId) => ipcRenderer.invoke('materials:import-paths', projectId, paths, tags, folderId),
     reveal: (id) => ipcRenderer.invoke('materials:reveal', id),
     mediaUrl: (id) => ipcRenderer.invoke('materials:media-url', id),

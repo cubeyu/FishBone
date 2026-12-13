@@ -384,11 +384,47 @@ function registerIpc(): void {
       const outcome = await importMaterialFiles(database, projectId, paths, { tags, folderId })
       return { ok: true as const, ...outcome }
     }))
+  /* 侧栏树「上传文件 / 上传文件夹」：文件夹模式选目录后递归收集所有文件（跳过隐藏文件与 .git/node_modules） */
+  ipcMain.handle('materials:pick-import-into', async (_event, projectId: string, pickFolder: boolean, folderId?: string | null) => {
+    if (pickFolder) {
+      const dir = await dialog.showOpenDialog({ title: '选择要上传的文件夹', properties: ['openDirectory'] })
+      if (dir.canceled || dir.filePaths.length === 0) return { ok: true as const, added: [], skipped: [] }
+      const SKIP = new Set(['.git', 'node_modules', '.trash', '.obsidian', '.DS_Store'])
+      const files: string[] = []
+      const walk = (root: string) => {
+        for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+          if (entry.name.startsWith('.') || SKIP.has(entry.name)) continue
+          const full = path.join(root, entry.name)
+          if (entry.isDirectory()) walk(full)
+          else if (entry.isFile()) files.push(full)
+        }
+      }
+      walk(dir.filePaths[0])
+      if (files.length === 0) return { ok: true as const, added: [], skipped: [] }
+      return tracked({ domain: 'materials', subject: 'material', action: 'import', projectId }, async () => {
+        const outcome = await importMaterialFiles(database, projectId, files, { folderId })
+        return { ok: true as const, ...outcome }
+      })
+    }
+    const result = await dialog.showOpenDialog({
+      title: '上传文件（图片 / 视频 / 音频 / PDF）',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        { name: '图片与媒体', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'heif', 'avif', 'bmp', 'svg', 'mp4', 'm4v', 'mov', 'webm', 'ogv', 'mkv', 'mp3', 'm4a', 'wav', 'aac', 'ogg', 'flac', 'pdf'] },
+        { name: '全部文件', extensions: ['*'] },
+      ],
+    })
+    if (result.canceled || result.filePaths.length === 0) return { ok: true as const, added: [], skipped: [] }
+    return tracked({ domain: 'materials', subject: 'material', action: 'import', projectId }, async () => {
+      const outcome = await importMaterialFiles(database, projectId, result.filePaths, { folderId })
+      return { ok: true as const, ...outcome }
+    })
+  })
   /* 素材文件夹：纯逻辑分组，删除后其下素材退回未分组 */
   ipcMain.handle('materials:folders', (_event, projectId: string) => database.listMaterialFolders(projectId))
-  ipcMain.handle('materials:folders:create', (_event, projectId: string, name: string) =>
+  ipcMain.handle('materials:folders:create', (_event, projectId: string, name: string, parentId?: string | null) =>
     tracked({ domain: 'materials', subject: 'material', action: 'create', projectId }, () =>
-      database.createMaterialFolder(projectId, name)))
+      database.createMaterialFolder(projectId, name, parentId)))
   ipcMain.handle('materials:folders:rename', (_event, id: string, name: string) => database.renameMaterialFolder(id, name))
   ipcMain.handle('materials:folders:delete', (_event, id: string) => database.deleteMaterialFolder(id))
   ipcMain.handle('materials:reveal', (_event, id: string) => {

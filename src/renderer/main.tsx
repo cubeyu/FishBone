@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState, type Dispatch, type SetSta
 import { createRoot } from 'react-dom/client'
 import './styles.css'
 import './settings.css'
-import { PROJECT_TYPES, VERSION_STATUS_LABELS, isProjectIconUrl, type Project, type ReleaseVersionWithBuilds, type Inspiration, type TaskAttachment, type MaterialFolder } from '../shared/models'
+import { PROJECT_TYPES, VERSION_STATUS_LABELS, isProjectIconUrl, type Project, type ReleaseVersionWithBuilds, type Inspiration, type TaskAttachment, type MaterialFolder, type Material } from '../shared/models'
 import type { InstalledSkillInfo } from '../shared/skills'
 import type { McpToolProfile } from '../shared/desktop-api'
 import { BUG_SEVERITY_OPTIONS } from '../shared/task-enums'
@@ -441,6 +441,7 @@ function App(): React.JSX.Element {
   /* 文件夹列表由面板加载后回传给侧栏（两栏同源）；新建文件夹走信号量由面板弹窗执行 */
   const [collectionFolders, setCollectionFolders] = useState<MaterialFolder[]>([])
   const [collectionAllCount, setCollectionAllCount] = useState(0)
+  const [collectionMaterials, setCollectionMaterials] = useState<Material[]>([])
   /** 需求 id → 标题（灵感卡片菜单显示 @需求名） */
   const [requirementNames, setRequirementNames] = useState<Record<string, string>>({})
   /* 项目概况页：当前项目灵感（KPI 计数 + 「灵感」页签自带的数据走 InspirationPool） */
@@ -1839,9 +1840,9 @@ function App(): React.JSX.Element {
           view={collectionView}
           onView={setCollectionView}
           folders={collectionFolders}
+          materials={collectionMaterials}
           activeFolder={collectionFolder}
           onFolder={setCollectionFolder}
-          allCount={collectionAllCount}
         />
       ) : module === 'settings' ? (
         <aside className="settings-rail">
@@ -3118,6 +3119,7 @@ function App(): React.JSX.Element {
             onFolder={setCollectionFolder}
             foldersOut={setCollectionFolders}
             allCountOut={setCollectionAllCount}
+            materialsOut={setCollectionMaterials}
           />
         ) : module === 'inspirations' ? (
           <InspirationPanel

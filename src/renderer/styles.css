@@ -8894,9 +8894,11 @@ button.stat-card:hover { background: var(--fill-hover); transform: translateY(-1
   width: 26px;
   height: 26px;
   border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--fill);
   color: var(--muted);
 }
-.mat-tree-tool:hover, .mat-tree-tool.active { background: var(--chrome-hover); color: var(--ink); }
+.mat-tree-tool:hover, .mat-tree-tool.active { background: var(--fill-hover); color: var(--ink); border-color: var(--ink-3, #b9b9b9); }
 .mat-tree-add-wrap { display: inline-flex; }
 
 .mat-tree-search {

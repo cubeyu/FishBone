@@ -145,8 +145,11 @@ export function CockpitPage({ projects, onOpenTask, onOpenProject, onOpenTaskLis
     } catch { return [] }
   })
   useEffect(() => { localStorage.setItem('fb.cockpitFocus', JSON.stringify(focusIds)) }, [focusIds])
-  /* 聚焦里已删除的项目自动移出，避免残留死 id 导致空态 */
+  /* 聚焦里已删除的项目自动移出，避免残留死 id 导致空态。
+     项目列表是异步加载的：启动时 projects 还是 []，此时不能清理，
+     否则 localStorage 恢复的选择会被当成死 id 全部清空（表现为每次启动回到全选）。 */
   useEffect(() => {
+    if (!projects.length) return
     setFocusIds((current) => {
       const valid = current.filter((id) => projects.some((project) => project.id === id))
       return valid.length === current.length ? current : valid

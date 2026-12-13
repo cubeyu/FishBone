@@ -508,6 +508,8 @@ function gitLogDeltas(repoPath: string, days: number): Map<string, { commits: nu
     '--no-merges', '--pretty=format:%at', '--numstat',
   ], {
     cwd: repoPath, timeout: 8000, encoding: 'utf8',
+    /* --numstat 按年窗口输出轻松破 1MB（默认 maxBuffer 会杀进程→热力图 365 天全空），给足余量 */
+    maxBuffer: 64 * 1024 * 1024,
     env: { ...process.env, PATH: `${process.env.PATH}:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin` },
   })
   if (result.status !== 0) return out

@@ -248,7 +248,7 @@ export function CollectionsPanel({ projectId, view, tag, onTag }: {
                 onClick={() => setSelectedId(item.id)}
                 title={item.name}
               >
-                <span className={`mat-thumb kind-${item.kind}`}>
+                <span className={`mat-thumb${item.kind === 'image' ? ' natural' : ''}`}>
                   {item.kind === 'image' && url
                     ? <img src={url} alt="" loading="lazy" draggable={false} />
                     : item.kind === 'video' && url

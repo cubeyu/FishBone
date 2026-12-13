@@ -8592,11 +8592,10 @@ button.stat-card:hover { background: var(--fill-hover); transform: translateY(-1
 .collections-planned p { margin: 0; max-width: 460px; font-size: 13px; line-height: 1.7; color: var(--muted); }
 .collections-planned-hint { font-size: 12px !important; }
 
-/* 素材网格 */
+/* 素材瀑布流：多列流式布局，图片按原始宽高比自适应，列宽随面板宽度自适应 */
 .mat-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
-  gap: 14px;
+  columns: 180px;
+  column-gap: 14px;
 }
 .mat-card {
   display: flex;
@@ -8606,6 +8605,10 @@ button.stat-card:hover { background: var(--fill-hover); transform: translateY(-1
   background: var(--fill);
   text-align: left;
   transition: transform .12s ease, box-shadow .12s ease;
+  /* 瀑布流内卡片不跨列断裂；列内间距代替 grid gap */
+  break-inside: avoid;
+  margin-bottom: 14px;
+  width: 100%;
 }
 .mat-card:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(0, 0, 0, .08); }
 .mat-card.selected { outline: 2px solid var(--ink-3, #b9b9b9); outline-offset: -2px; }
@@ -8617,6 +8620,9 @@ button.stat-card:hover { background: var(--fill-hover); transform: translateY(-1
   background: var(--fill-hover);
   overflow: hidden;
 }
+/* 图片按原始比例撑开卡片（瀑布流核心）：加载前给个最小高度避免零高闪烁 */
+.mat-thumb.natural { aspect-ratio: auto; min-height: 80px; }
+.mat-thumb.natural img { width: 100%; height: auto; }
 .mat-thumb img, .mat-thumb video { width: 100%; height: 100%; object-fit: cover; display: block; }
 .mat-thumb-loading { font-size: 18px; color: var(--muted); }
 .mat-thumb svg { color: var(--muted); }

@@ -1,7 +1,8 @@
 import { createContext, forwardRef, Fragment, useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import type { CSSProperties, ReactElement } from 'react'
 import type { DbmlSchema, DbmlTable } from '../../../shared/dbml-model'
 import { dbmlToMermaid, dbmlTableKey } from '../../../shared/dbml-model'
-import { noteTextWithoutJsonSpec, parseJsonSpec, parseNoteRefs, resolveNoteRef, type JsonSpec, type NoteRef } from '../../../shared/dbml-note'
+import { noteTextWithoutJsonSpec, parseJsonSpec, parseNoteRefs, resolveNoteRef, type JsonSpec, type JsonSpecField, type NoteRef } from '../../../shared/dbml-note'
 import { MermaidDiagram } from '../common/MermaidDiagram'
 import { KnowledgeOutline } from './Outline'
 
@@ -281,22 +282,63 @@ function noteRefTarget(schema: DbmlSchema, ref: NoteRef): { tableKey: string; ta
   return { tableKey: dbmlTableKey(table), table: table.name, column: resolved.column }
 }
 
-/** 说明里的 JSON 结构展开后的小表：键 / 类型 / 说明 */
+const JSON_FIELD_CHEVRON = (
+  <svg
+    width="10" height="10" viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="m9 6 6 6-6 6" />
+  </svg>
+)
+
+/** 说明里的 JSON 结构展开后的小表：键 / 类型 / 说明。
+    object 的嵌套子键默认收起，点键名前的箭头逐级展开（与接口字段表同交互），缩进区分层级 */
 function JsonSpecTable({ spec }: { spec: JsonSpec }) {
+  /* 展开状态键用键的完整路径（body.font），跨层同名互不影响 */
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
+  const toggle = (key: string) => setExpanded((current) => {
+    const next = new Set(current)
+    if (next.has(key)) next.delete(key)
+    else next.add(key)
+    return next
+  })
+  const renderRows = (fields: JsonSpecField[], depth: number, prefix: string): ReactElement[] =>
+    fields.flatMap((field) => {
+      const key = prefix ? `${prefix}.${field.name}` : field.name
+      const hasChildren = Boolean(field.children?.length)
+      const isOpen = hasChildren && expanded.has(key)
+      const row = (
+        <tr key={key}>
+          <td style={{ '--depth': depth } as CSSProperties}>
+            {hasChildren ? (
+              <button
+                type="button"
+                className={`dbml-json-chevron${isOpen ? ' open' : ''}`}
+                aria-expanded={isOpen}
+                aria-label={isOpen ? `收起 ${field.name} 的子键` : `展开 ${field.name} 的子键`}
+                onClick={() => toggle(key)}
+              >
+                {JSON_FIELD_CHEVRON}
+              </button>
+            ) : (
+              <span className="dbml-json-spacer" aria-hidden="true" />
+            )}
+            <code>{field.name}</code>
+          </td>
+          <td>{field.type ? <code className="dbml-type">{field.type}</code> : <span className="dbml-json-empty">未标注</span>}</td>
+          <td>{field.description || ''}</td>
+        </tr>
+      )
+      const childRows = isOpen && field.children ? renderRows(field.children, depth + 1, key) : []
+      return [row, ...childRows]
+    })
   return (
     <div className="dbml-json-body">
       <span className="dbml-json-title">字段里存的结构</span>
       <table className="dbml-json-fields">
         <thead><tr><th>键</th><th>类型</th><th>说明</th></tr></thead>
-        <tbody>
-          {spec.fields.map((field) => (
-            <tr key={field.name}>
-              <td><code>{field.name}</code></td>
-              <td>{field.type ? <code className="dbml-type">{field.type}</code> : <span className="dbml-json-empty">未标注</span>}</td>
-              <td>{field.description || ''}</td>
-            </tr>
-          ))}
-        </tbody>
+        <tbody>{renderRows(spec.fields, 0, '')}</tbody>
       </table>
     </div>
   )

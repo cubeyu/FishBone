@@ -7755,6 +7755,18 @@ button.cockpit-todo:hover, button.cockpit-risk:hover, button.cockpit-hrow:hover 
 .dbml-json-fields tr:last-child td { border-bottom: 0; }
 .dbml-json-fields code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11px; }
 .dbml-json-empty { color: var(--muted); font-size: 10.5px; }
+/* 嵌套子键：object 默认收起，子行按 --depth 缩进（与 .api-fields 同节奏的 12px），展开块只用缩进不用竖线 */
+.dbml-json-fields td:first-child { padding-left: calc(8px + var(--depth, 0) * 12px); white-space: nowrap; }
+.dbml-json-chevron {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 16px; height: 16px; margin: -3px 4px -3px -4px; vertical-align: middle;
+  border: 0; border-radius: 4px; padding: 0; background: transparent; color: var(--muted); cursor: pointer;
+}
+.dbml-json-chevron svg { transition: transform 0.14s ease; }
+.dbml-json-chevron:hover { background: var(--fill); color: var(--ink); }
+.dbml-json-chevron.open svg { transform: rotate(90deg); }
+/* 无子键的行用同宽占位，键名与有展开按钮的行左对齐 */
+.dbml-json-spacer { display: inline-block; width: 12px; }
 .dbml-relations, .dbml-indexes { margin-top: 16px; }
 .dbml-relations h4, .dbml-indexes h4 { margin: 0 0 6px; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .dbml-ref {
@@ -8108,19 +8120,23 @@ button.cockpit-todo:hover, button.cockpit-risk:hover, button.cockpit-hrow:hover 
 .repo-list {
   list-style: none; margin: 0 0 10px; padding: 0;
   display: flex; flex-direction: column; gap: 6px;
+  /* 行宽钉死在弹窗内：长路径只出省略号，不撑破弹窗 */
+  min-width: 0; max-width: 100%; overflow: hidden;
 }
 .repo-row {
   display: flex; align-items: center; gap: 10px;
   padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px;
   background: var(--surface);
+  min-width: 0; max-width: 100%;
 }
 .repo-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; opacity: .45; }
 .repo-dot.ok { background: var(--type-ok, #217551); opacity: 1; }
 .repo-dot.bad { background: var(--type-bug); opacity: 1; }
-.repo-info { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.repo-info { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; max-width: 100%; }
 .repo-path {
   font-family: var(--mono, ui-monospace, monospace); font-size: 12px; color: var(--ink);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left;
+  min-width: 0; max-width: 100%;
 }
 .repo-meta { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .repo-source {
@@ -8130,7 +8146,18 @@ button.cockpit-todo:hover, button.cockpit-risk:hover, button.cockpit-hrow:hover 
 .repo-error { color: var(--type-bug); }
 .repo-remove { flex: none; padding: 4px; color: var(--muted); }
 .repo-remove:hover { color: var(--type-bug); }
-/* 「添加仓库」下拉挂在 tabs 行右侧：槽位本身只负责占位，触发按钮样式走 .task-create */
+/* 文件夹节点：带头行 + 子仓库缩进，父子关系来自 repo.parent */
+.repo-folder { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 100%; }
+.repo-folder-row { background: var(--fill); border-style: dashed; }
+.repo-folder-row .repo-path { font-weight: 600; }
+.repo-folder-row svg { flex: none; color: var(--muted); }
+.repo-row-child { margin-left: 22px; max-width: calc(100% - 22px); }
+/* 解除文件夹后：子仓库回到顶层的过渡样式（不再缩进） */
+.repo-orphan { display: flex; min-width: 0; max-width: 100%; }
+
+/* 弹窗内容超长不出横向滚动：仓库行等自约束宽度，超出部分裁剪 */
+.project-modal .modal-body { overflow-x: hidden; }
+
 /* 「添加仓库」下拉挂在 tabs 行右侧：槽位本身只负责占位，触发按钮样式走 .task-create */
 .project-modal-bar-slot { display: flex; align-items: center; }
 
@@ -8431,24 +8458,3 @@ button.stat-card:hover { background: var(--fill-hover); transform: translateY(-1
 .dash-heatmap-tip-delta .is-del { font-style: normal; color: var(--danger, #d45d5d); }
 
 
-/* ── 设计文件清单（代码页签）── */
-.dash-design-files { gap: 12px; }
-.design-file-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.design-file-row {
-  display: flex; align-items: center; gap: 12px;
-  padding: 10px 14px;
-  border-radius: 10px;
-  background: var(--fill);
-}
-.design-file-icon {
-  flex: none; width: 34px; height: 34px;
-  display: inline-flex; align-items: center; justify-content: center;
-  border-radius: 9px;
-  color: var(--surface);
-}
-.design-file-icon.dbml { background: var(--type-ok, #217551); }
-.design-file-icon.openapi { background: var(--accent, #2f6feb); }
-.design-file-info { display: grid; gap: 2px; min-width: 0; }
-.design-file-path { font-size: 13px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.design-file-meta { font-size: 11.5px; color: var(--muted); }
-.design-file-kind { font-style: normal; font-weight: 600; }

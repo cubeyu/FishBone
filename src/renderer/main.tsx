@@ -807,7 +807,7 @@ function App(): React.JSX.Element {
   useEffect(() => {
     if (homeTab !== 'code' || !active) { setLastSyncAt(null); return }
     let alive = true
-    window.desktopApi?.git.summary((active.gitRepos ?? []).map((r) => r.path))
+    window.desktopApi?.git.summary((active.gitRepos ?? []).filter((r) => (r.kind ?? 'git') === 'git').map((r) => r.path))
       .then((snap) => {
         if (!alive || !snap.summary) return
         const times = snap.summary.repos.map((r) => r.updatedAt).filter((t) => t > 0)
@@ -2629,7 +2629,7 @@ function App(): React.JSX.Element {
                     <IconCloudDownload size={14} />{codeSyncing ? '同步中…' : '同步'}
                   </button>
                   <button type="button" className="task-create" onClick={() => { void openEdit(active, 'dev') }}>
-                    <Icon name="mcp" size={14} />{active.gitRepos?.length ? '管理仓库' : '去绑定仓库'}
+                    <Icon name="mcp" size={14} />{active.gitRepos?.some((r) => (r.kind ?? 'git') === 'git') ? '管理仓库' : '去绑定仓库'}
                   </button>
                 </div>
               )}
@@ -3339,6 +3339,7 @@ function App(): React.JSX.Element {
           repos={form.gitRepos}
           onChange={(repos) => setForm((f) => ({ ...f, gitRepos: repos }))}
           toolbarSlot={devActionSlot}
+          defaultDir={form.directory || undefined}
         />
       )}
 

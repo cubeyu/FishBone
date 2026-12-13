@@ -510,8 +510,10 @@ class SqliteStorage implements Storage {
     if (!names.has('meta')) this.db.exec('ALTER TABLE db_projects ADD COLUMN meta TEXT')
     /* Git 统计绑定的本地仓库路径（机器相关，不进 project.json） */
     if (!names.has('gitRepoPath')) this.db.exec('ALTER TABLE db_projects ADD COLUMN gitRepoPath TEXT')
-    /* 仓库/设计文件条目类型（git / dbml / openapi），旧数据全部视为 git */
+    /* 仓库/设计文件条目类型（git / dbml / openapi / folder），旧数据全部视为 git */
     this.addColumnIfMissing('db_project_repos', 'kind', `TEXT NOT NULL DEFAULT 'git'`)
+    /* 仓库所属文件夹（父子关系）：添加文件夹时发现到的仓库指向该文件夹路径 */
+    this.addColumnIfMissing('db_project_repos', 'parent', 'TEXT')
     /* 老数据迁移：单列 gitRepoPath 升级为多仓表（一个项目多仓库很常见）。
      * 迁完清空旧列，只迁一次——否则用户删掉的仓库会在下次启动又被加回来。 */
     this.db.exec(`INSERT OR IGNORE INTO db_project_repos (projectId, path, source, updateTime)
@@ -877,10 +879,10 @@ class SqliteStorage implements Storage {
     return row ? this.mapProject(row) : null
   }
 
-  /** 项目的 git 仓库 / 设计文件列表（多仓）；路径按添加顺序 */
+  /** 项目的 git 仓库 / 设计文件 / 文件夹列表（多仓）；路径按添加顺序 */
   listProjectRepos(projectId: string): ProjectRepo[] {
     return this.db
-      .prepare('SELECT path, source, kind FROM db_project_repos WHERE projectId = ? ORDER BY rowid')
+      .prepare('SELECT path, source, kind, parent FROM db_project_repos WHERE projectId = ? ORDER BY rowid')
       .all(projectId) as ProjectRepo[]
   }
 
@@ -889,8 +891,8 @@ class SqliteStorage implements Storage {
     const now = new Date().toISOString()
     this.db.transaction(() => {
       this.db.prepare('DELETE FROM db_project_repos WHERE projectId = ?').run(projectId)
-      const insert = this.db.prepare('INSERT OR IGNORE INTO db_project_repos (projectId, path, source, kind, updateTime) VALUES (?, ?, ?, ?, ?)')
-      for (const repo of repos) insert.run(projectId, repo.path, repo.source ?? 'manual', repo.kind ?? 'git', now)
+      const insert = this.db.prepare('INSERT OR IGNORE INTO db_project_repos (projectId, path, source, kind, parent, updateTime) VALUES (?, ?, ?, ?, ?, ?)')
+      for (const repo of repos) insert.run(projectId, repo.path, repo.source ?? 'manual', repo.kind ?? 'git', repo.parent ?? null, now)
     })()
   }
 
@@ -1689,11 +1691,18 @@ class SqliteStorage implements Storage {
       input.kind === 'internal' ? null : serializeDeviceTypes(resolveVersionDeviceTypes(input.deviceTypes, undefined, this.getProject(container.projectId))),
       now, now,
     )
-    // 状态自动推进：首条内测/公测 → testing；正式包 → released（releaseAt 取该包发布时间）
+    // 状态自动推进：首条内测/公测 → testing；正式包 → released（releaseAt 取该包发布时间）。
+    // 正式包带设备类型时补齐空缺的容器：列表/筛选/继承都以容器为准，只写在包上会显得「正式版本没选设备类型」
     if (input.kind === 'production') {
       this.db
-        .prepare('UPDATE db_versions SET status = ?, releaseAt = COALESCE(releaseAt, ?), updateTime = ? WHERE id = ?')
-        .run('released', input.releasedAt ?? now, now, container.id)
+        .prepare('UPDATE db_versions SET status = ?, releaseAt = COALESCE(releaseAt, ?), deviceType = COALESCE(NULLIF(deviceType, \'\'), ?), updateTime = ? WHERE id = ?')
+        .run(
+          'released',
+          input.releasedAt ?? now,
+          serializeDeviceTypes(resolveVersionDeviceTypes(input.deviceTypes, undefined, this.getProject(container.projectId))),
+          now,
+          container.id,
+        )
     } else if (container.status === 'planning' || container.status === 'developing') {
       this.db.prepare('UPDATE db_versions SET status = ?, updateTime = ? WHERE id = ?').run('testing', now, container.id)
     }
@@ -2375,6 +2384,8 @@ class MemoryStorage implements Storage {
     if (input.kind === 'production') {
       container.status = 'released'
       container.releaseAt = container.releaseAt ?? build.releasedAt
+      const synced = resolveVersionDeviceTypes(input.deviceTypes, undefined, this.getProject(container.projectId))
+      if (synced?.length && !container.deviceTypes?.length) container.deviceTypes = synced
     } else if (container.status === 'planning' || container.status === 'developing') {
       container.status = 'testing'
     }

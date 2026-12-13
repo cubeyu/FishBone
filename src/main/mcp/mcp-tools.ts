@@ -225,7 +225,7 @@ const LITERAL_TOOLS: ReadonlyArray<Omit<McpToolEntry, 'params'>> = [
   },
   {
     name: 'sync_database_design',
-    description: '用户说「同步表结构 / 更新数据库设计 / 把 schema 同步到知识库」时使用。先在代码仓库读迁移脚本 / ORM 模型 / 建表 SQL，整理成 tables 推送；FishBone 写成知识库里的 .dbml 文件（结构真相，含字段 note 与 Ref），知识库点开可看表结构与 ER 关系图。字段 note 里的 `→ 表.列` 会渲染成可点链接、JSON 结构（`- 键: 类型 // 说明` / `{a,b}`）会渲染成可展开字段表，写 note 时按这个约定写。同路径幂等覆盖，已有 .dbml 直接传 dbml 全文可保留手写内容。',
+    description: '用户说「同步表结构 / 更新数据库设计 / 把 schema 同步到知识库」时使用。先在代码仓库读迁移脚本 / ORM 模型 / 建表 SQL，整理成 tables 推送；FishBone 写成知识库里的 .dbml 文件（结构真相，含字段 note 与 Ref），知识库点开可看表结构与 ER 关系图。字段 note 里的 `→ 表.列` 会渲染成可点链接、JSON 结构（`- 键: 类型 // 说明`，缩进更深的子弹点是嵌套子键，字段值是对象时把子键逐层写全 / `{a,b}`）会渲染成可逐级展开的字段表，写 note 时按这个约定写。同路径幂等覆盖，已有 .dbml 直接传 dbml 全文可保留手写内容。',
     write: true, group: 'knowledge',
   },
   {
@@ -432,7 +432,7 @@ function inputSchemaFor(name: string) {
           name: { type: 'string', description: '库名，也是文件名（不含扩展名）；省略时为 schema。一个库一个 .dbml 文件，多库用不同 name' },
           path: { type: 'string', description: '可选：相对知识库根目录的 .dbml 文件路径（如 "02 技术/schema.dbml"）；省略时按 get_organization_rules 定目录、文件名用 name' },
           dbml: { type: 'string', description: 'DBML 全文。已有 .dbml 文件时优先传这个：先 read_document 读原文、改 Table/Ref 后整份传回，手写 note 不会丢' },
-          tables: { type: 'array', description: 'dbml 省略时必填：[{ schema?, name, alias?, note?, columns: [{ name, type, primaryKey?, notNull?, unique?, increment?, default?, note? }]（note 里用 `→ 表.列` 标外键映射、用 `- 键: 类型 // 说明` 或 `{a,b}` 写 JSON 结构，知识库视图会渲染成链接与展开表）, indexes?: [{ name?, columns: string[], unique? }], foreignKeys?: [{ column|columns, refTable, refColumn|refColumns, onDelete?, onUpdate? }] }] }。schema 可选 = 所属库（一个文件可装多个库，如 main / cache），省略为 public。类型按方言原样保留，不跨方言归一', items: { type: 'object' } },
+          tables: { type: 'array', description: 'dbml 省略时必填：[{ schema?, name, alias?, note?, columns: [{ name, type, primaryKey?, notNull?, unique?, increment?, default?, note? }]（note 里用 `→ 表.列` 标外键映射、用 `- 键: 类型 // 说明` 或 `{a,b}` 写 JSON 结构，缩进更深的子弹点是嵌套子键，字段值是对象时把子键逐层写全，知识库视图会渲染成链接与可逐级展开的字段表）, indexes?: [{ name?, columns: string[], unique? }], foreignKeys?: [{ column|columns, refTable, refColumn|refColumns, onDelete?, onUpdate? }] }] }。schema 可选 = 所属库（一个文件可装多个库，如 main / cache），省略为 public。类型按方言原样保留，不跨方言归一', items: { type: 'object' } },
           dialect: { type: 'string', description: '可选：sqlite / mysql / postgresql 等，写进 Project.database_type 仅作展示' },
           note: { type: 'string', description: '可选：整库说明，写进 Project.Note' },
           tableGroups: { type: 'array', description: '可选：[{ name, color?, tables: string[] }]，表组名含中文时自动加引号', items: { type: 'object' } },

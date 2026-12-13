@@ -10,12 +10,14 @@ export type ProjectType = (typeof PROJECT_TYPES)[number]
 
 /** 项目绑定的 git 仓库（一个项目可多仓） */
 export interface ProjectRepo {
-  /** 本地仓库根目录 / 设计文件绝对路径（机器相关，不进同步的 project.json） */
+  /** 本地仓库根目录 / 设计文件绝对路径 / 文件夹路径（机器相关，不进同步的 project.json） */
   path: string
   /** manual = 用户手动添加；auto = 目录自动发现 */
   source: 'manual' | 'auto'
-  /** git = Git 仓库（默认）；dbml = 数据库设计文件（.dbml）；openapi = 接口设计文件（openapi.yaml） */
-  kind?: 'git' | 'dbml' | 'openapi'
+  /** git = Git 仓库（默认）；dbml = 数据库设计文件（.dbml）；openapi = 接口设计文件（openapi.yaml）；folder = 文件夹（一对多绑定的「一」） */
+  kind?: 'git' | 'dbml' | 'openapi' | 'folder'
+  /** 所属文件夹路径（一对多绑定）：仓库都归属某个 folder 条目；为空 = 兼容旧数据的无分组条目 */
+  parent?: string
 }
 
 export interface Project {

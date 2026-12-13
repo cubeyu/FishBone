@@ -12,6 +12,8 @@ export interface JsonSpecField {
   type?: string
   /** `//` 或 `#` 之后的内容 */
   description?: string
+  /** 缩进更深的后续子弹点（object 的嵌套子键），按需存在 */
+  children?: JsonSpecField[]
 }
 
 export interface JsonSpec {
@@ -78,6 +80,31 @@ function topLevelIndexOf(input: string, target: string): number {
   return -1
 }
 
+/** 前导空白宽度：空格按 1、Tab 按 4。只比较相对深浅，不要求每层步长一致 */
+function indentWidth(text: string): number {
+  let width = 0
+  for (const char of text) width += char === '\t' ? 4 : 1
+  return width
+}
+
+/** 按前导缩进建树：更深一层的子弹点归到上一条字段的 children，缩进步长不均匀也能配对 */
+function nestByIndent(entries: Array<{ indent: number; field: JsonSpecField }>): JsonSpecField[] {
+  const roots: JsonSpecField[] = []
+  const stack: Array<{ indent: number; field: JsonSpecField }> = []
+  for (const { indent, field } of entries) {
+    while (stack.length && stack[stack.length - 1].indent >= indent) stack.pop()
+    if (!stack.length) {
+      roots.push(field)
+    } else {
+      const parent = stack[stack.length - 1].field
+      if (!parent.children) parent.children = []
+      parent.children.push(field)
+    }
+    stack.push({ indent, field })
+  }
+  return roots
+}
+
 function cleanName(value: string): string {
   return value.trim().replace(/^["'`]+|["'`]+$/g, '').trim()
 }
@@ -101,7 +128,8 @@ function parseEntry(raw: string): JsonSpecField | null {
   const name = cleanName(entry.slice(0, colon))
   if (!name || !FIELD_NAME.test(name)) return null
   const rest = cleanValue(entry.slice(colon + 1))
-  const [typePart, ...descriptionParts] = rest.split(/\s*\/\/\s*|\s*#\s*/)
+  /* `//` 随处可分；`#` 只在前后都是空白时才算注释开头，避免吃掉 sRGB #RRGGBB 这类颜色字面量 */
+  const [typePart, ...descriptionParts] = rest.split(/\s*\/\/\s*|\s#\s/)
   const type = cleanValue(typePart ?? '')
   const description = descriptionParts.join(' // ').trim()
   const field: JsonSpecField = { name }
@@ -145,11 +173,18 @@ export function parseJsonSpec(note?: string | null): JsonSpec | null {
     const hasType = fields.some((field) => field.type || field.description)
     if (fields.length >= 2 || (fields.length === 1 && hasType)) return { fields, from: 'braces' }
   }
-  const bullets = note.split(/\r?\n/).filter((line) => /^\s*[-*•]\s+/.test(line))
-  if (bullets.length) {
-    const fields = bullets.map(parseEntry).filter((field): field is JsonSpecField => Boolean(field))
+  const bulletLines = note
+    .split(/\r?\n/)
+    .map((line) => /^([ \t]*)[-*•]\s+(.*)$/.exec(line))
+    .filter((match): match is RegExpExecArray => Boolean(match))
+  if (bulletLines.length) {
+    const parsed = bulletLines
+      .map((match) => ({ indent: indentWidth(match[1]), field: parseEntry(match[2]) }))
+      .filter((item): item is { indent: number; field: JsonSpecField } => Boolean(item.field))
     /* 列表项必须至少有一条带类型或说明，否则只是普通项目符号 */
-    if (fields.length && fields.some((field) => field.type || field.description)) return { fields, from: 'bullets' }
+    if (parsed.length && parsed.some(({ field }) => field.type || field.description)) {
+      return { fields: nestByIndent(parsed), from: 'bullets' }
+    }
   }
   return null
 }

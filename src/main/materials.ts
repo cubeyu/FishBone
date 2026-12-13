@@ -52,7 +52,7 @@ export async function importMaterialFiles(
   database: ProjectDatabase,
   projectId: string,
   filePaths: string[],
-  options: { tags?: string[]; source?: 'manual' | 'agent' } = {},
+  options: { tags?: string[]; source?: 'manual' | 'agent'; folderId?: string | null } = {},
 ): Promise<{ added: Material[]; skipped: Array<{ name: string; reason: string }> }> {
   const root = materialLibraryRoot(database, projectId)
   if (!root) throw new Error('项目还没有存储目录，无法建立素材库')
@@ -78,6 +78,7 @@ export async function importMaterialFiles(
 
       const input: MaterialInput = {
         projectId,
+        folderId: options.folderId ?? null,
         relPath,
         name,
         kind: materialKindFromName(name),

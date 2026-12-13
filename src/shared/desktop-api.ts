@@ -20,6 +20,7 @@ import type {
   TaskAttachment,
   Material,
   MaterialKind,
+  MaterialFolder,
 } from './models'
 import type { VaultPermissionPatch } from './vault-permissions'
 import type { InstalledSkillInfo, SkillInstallRootInfo } from './skills'
@@ -276,11 +277,17 @@ export interface DesktopApi {
     pickFiles(): Promise<{ ok: true; files: Array<{ name: string; dataBase64: string; mime: string }>; skipped: string[] }>
   }
   materials: {
-    /** 素材列表：标签精确 / 类型 / 关键词筛选在数据层完成，按更新时间倒序 */
-    list(projectId: string, query?: { tag?: string; kind?: MaterialKind; query?: string }): Promise<Material[]>
+    /** 素材文件夹列表（含计数与封面素材 id，按创建序） */
+    folders(projectId: string): Promise<MaterialFolder[]>
+    foldersCreate(projectId: string, name: string): Promise<{ id: string; name: string }>
+    foldersRename(id: string, name: string): Promise<boolean>
+    /** 删除文件夹，其下素材退回未分组 */
+    foldersDelete(id: string): Promise<void>
+    /** 素材列表：folderId null=仅未分组 / undefined=全部；标签精确 / 类型 / 关键词筛选在数据层完成 */
+    list(projectId: string, query?: { tag?: string; kind?: MaterialKind; query?: string; folderId?: string | null }): Promise<Material[]>
     /** 标签云：项目内素材标签聚合计数，按次数降序 */
     tags(projectId: string): Promise<Array<{ tag: string; count: number }>>
-    update(id: string, input: { tags?: string[]; note?: string }): Promise<Material | null>
+    update(id: string, input: { tags?: string[]; note?: string; rating?: number; status?: string; folderId?: string | null }): Promise<Material | null>
     /** 删除素材记录；文件移入素材库/.trash 可恢复 */
     remove(id: string): Promise<{ ok: true }>
     /** 素材库根目录（项目文件夹/素材库）；项目无存储目录时 root 为 null */
@@ -288,10 +295,10 @@ export interface DesktopApi {
     /** 在 Finder 打开素材库根目录 */
     revealRoot(projectId: string): Promise<{ ok: boolean; error?: string }>
     /** 文件选择器导入（多选）：拷贝进素材库后登记元数据 */
-    pickImport(projectId: string, tags?: string[]):
+    pickImport(projectId: string, tags?: string[], folderId?: string | null):
       Promise<{ ok: true; added: Material[]; skipped: Array<{ name: string; reason: string }> }>
     /** 拖拽导入：渲染层用 webUtils 取到的文件路径列表 */
-    importPaths(projectId: string, paths: string[], tags?: string[]):
+    importPaths(projectId: string, paths: string[], tags?: string[], folderId?: string | null):
       Promise<{ ok: true; added: Material[]; skipped: Array<{ name: string; reason: string }> }>
     /** 在 Finder 中显示素材文件 */
     reveal(id: string): Promise<{ ok: boolean; error?: string }>

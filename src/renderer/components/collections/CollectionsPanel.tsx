@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { Material, MaterialKind } from '../../../shared/models'
+import type { Material, MaterialFolder, MaterialKind } from '../../../shared/models'
 import { useArmedAction } from '../common/useArmedAction'
 import { emitMaterialsChanged, MATERIALS_CHANGED_EVENT } from './CollectionsSidebar'
 import { formatSize } from '../knowledge/format'
@@ -10,6 +10,10 @@ const KIND_GLYPH: Record<Exclude<MaterialKind, 'image'>, { label: string; path: 
   audio: { label: '音频', path: 'M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z' },
   pdf: { label: 'PDF', path: 'M6 2h9l5 5v15H6V2zm8 1.5V8h4.5L14 3.5zM8 12h8v2H8v-2zm0 4h8v2H8v-2z' },
   other: { label: '文件', path: 'M6 2h9l5 5v15H6V2zm8 1.5V8h4.5L14 3.5z' },
+}
+
+const KIND_LABEL: Record<MaterialKind, string> = {
+  image: '图片', video: '视频', audio: '音频', pdf: 'PDF 文档', other: '文件',
 }
 
 const DAY = 86400000
@@ -26,36 +30,54 @@ function relativeTime(ts?: number): string {
   return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`
 }
 
+const fullTime = (ts?: number): string => {
+  if (!ts) return '—'
+  const d = new Date(ts)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
+
+const KIND_LABEL_EVENT = 'fb:material-tag-pick'
+
 /**
- * 收藏板块主内容区：
- * - 素材收藏：网格浏览（图片缩略 / 类型图标），标签与关键词筛选，详情抽屉编辑标签与备注；
- *   拖拽或选择文件导入，文件本体拷贝进项目文件夹/素材库。
- * - 项目收藏：规划占位（App Store 全球多国商店信息，后续版本接入）。
+ * 收藏板块主内容区（参考云盘布局）：
+ * - 上：文件夹卡片流（点进入该夹；夹卡显示封面拼图与数量）
+ * - 下：素材瀑布流（选中文件夹时只显示夹内素材；未选显示全部未分组 + 夹内）
+ * - 点击素材开详情抽屉：居中预览 + 基础信息（评分/状态）+ 标签 + 描述
  */
-export function CollectionsPanel({ projectId, view, tag, onTag }: {
+export function CollectionsPanel({ projectId, view, tag, onTag, activeFolder, onFolder, foldersOut, allCountOut }: {
   projectId: string | null
   view: 'materials' | 'projects'
   /** 侧栏选中的标签筛选（null = 全部） */
   tag: string | null
   onTag: (tag: string | null) => void
+  /** 当前文件夹 id；null = 所有素材 */
+  activeFolder: string | null
+  onFolder: (id: string | null) => void
+  /** 文件夹列表与总数回传侧栏（两栏同源） */
+  foldersOut: (folders: MaterialFolder[]) => void
+  allCountOut: (count: number) => void
 }) {
   const [materials, setMaterials] = useState<Material[]>([])
+  const [folders, setFolders] = useState<MaterialFolder[]>([])
   const [loading, setLoading] = useState(false)
   const [keyword, setKeyword] = useState('')
   const [mediaUrls, setMediaUrls] = useState<Record<string, string | null>>({})
   const [importNote, setImportNote] = useState('')
   const [libraryRoot, setLibraryRoot] = useState<string | null>(null)
-  /* 详情抽屉当前素材 id；编辑草稿放内部 */
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const fileInputRef = useRef<HTMLInputElement>(null)
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null)
 
   const reload = useCallback(() => {
-    if (!projectId) { setMaterials([]); return }
+    if (!projectId) { setMaterials([]); setFolders([]); return }
     setLoading(true)
-    window.desktopApi?.materials.list(projectId)
-      .then((rows) => setMaterials(rows))
-      .catch(() => undefined)
-      .finally(() => setLoading(false))
+    Promise.all([
+      window.desktopApi?.materials.list(projectId),
+      window.desktopApi?.materials.folders(projectId),
+    ]).then(([rows, flds]) => {
+      setMaterials(rows ?? [])
+      setFolders(flds ?? [])
+    }).catch(() => undefined).finally(() => setLoading(false))
   }, [projectId])
 
   useEffect(() => {
@@ -69,8 +91,23 @@ export function CollectionsPanel({ projectId, view, tag, onTag }: {
     return () => window.removeEventListener(MATERIALS_CHANGED_EVENT, onChanged)
   }, [reload, projectId])
 
-  /* 抽屉里选中的素材与它的媒体 URL */
+  /* 文件夹列表 / 全部素材数回传侧栏；新建文件夹信号由面板执行 */
+  useEffect(() => { foldersOut(folders) }, [folders, foldersOut])
+  useEffect(() => { allCountOut(materials.length) }, [materials, allCountOut])
+
+  /* 侧栏标签点击 → 透传成标签筛选 */
+  useEffect(() => {
+    const onPick = (event: Event) => {
+      const name = (event as CustomEvent<string>).detail
+      onTag(tag === name ? null : name)
+    }
+    window.addEventListener(KIND_LABEL_EVENT, onPick)
+    return () => window.removeEventListener(KIND_LABEL_EVENT, onPick)
+  }, [tag, onTag])
+
   const selected = useMemo(() => materials.find((item) => item.id === selectedId) ?? null, [materials, selectedId])
+
+  /* 需要媒体 URL 的素材异步补 URL */
   useEffect(() => {
     for (const item of materials) {
       if (mediaUrls[item.id] !== undefined) continue
@@ -81,9 +118,10 @@ export function CollectionsPanel({ projectId, view, tag, onTag }: {
     }
   }, [materials, mediaUrls])
 
-  /* 客户端过滤：标签来自侧栏，关键词本地匹配（素材量级小，不必走数据层查询） */
+  /* 当前视图素材：文件夹 + 标签 + 关键词过滤 */
   const visible = useMemo(() => {
     let items = materials
+    if (activeFolder) items = items.filter((item) => item.folderId === activeFolder)
     if (tag) items = items.filter((item) => item.tags.includes(tag))
     const kw = keyword.trim().toLowerCase()
     if (kw) {
@@ -93,7 +131,14 @@ export function CollectionsPanel({ projectId, view, tag, onTag }: {
         || item.tags.some((t) => t.toLowerCase().includes(kw)))
     }
     return items
-  }, [materials, tag, keyword])
+  }, [materials, activeFolder, tag, keyword])
+
+  /* 文件夹卡片显示的素材（全部素材视图才显示文件夹区） */
+  const visibleFolders = useMemo(() => {
+    if (activeFolder || tag) return []
+    const kw = keyword.trim().toLowerCase()
+    return kw ? folders.filter((f) => f.name.toLowerCase().includes(kw)) : folders
+  }, [folders, activeFolder, tag, keyword])
 
   const mergeAdded = (added: Material[], skipped: Array<{ name: string; reason: string }>) => {
     if (added.length > 0) {
@@ -107,11 +152,10 @@ export function CollectionsPanel({ projectId, view, tag, onTag }: {
 
   const pickImport = async () => {
     if (!projectId) return
-    const result = await window.desktopApi?.materials.pickImport(projectId)
+    const result = await window.desktopApi?.materials.pickImport(projectId, undefined, activeFolder)
     if (result?.ok) mergeAdded(result.added, result.skipped)
   }
 
-  /* 拖拽导入：文件落素材库；拖拽期间整页高亮 */
   const [dragOver, setDragOver] = useState(false)
   const onDrop = async (event: React.DragEvent) => {
     event.preventDefault()
@@ -121,7 +165,7 @@ export function CollectionsPanel({ projectId, view, tag, onTag }: {
       .map((file) => window.desktopApi?.file.pathFor(file) ?? null)
       .filter((p): p is string => Boolean(p))
     if (paths.length === 0) return
-    const result = await window.desktopApi?.materials.importPaths(projectId, paths)
+    const result = await window.desktopApi?.materials.importPaths(projectId, paths, undefined, activeFolder)
     if (result?.ok) mergeAdded(result.added, result.skipped)
   }
 
@@ -132,6 +176,14 @@ export function CollectionsPanel({ projectId, view, tag, onTag }: {
       if (selectedId === id) setSelectedId(null)
       emitMaterialsChanged()
     }
+  }
+
+
+  const deleteFolder = async (id: string) => {
+    await window.desktopApi?.materials.foldersDelete(id)
+    if (activeFolder === id) onFolder(null)
+    reload()
+    emitMaterialsChanged()
   }
 
   /* ── 项目收藏占位 ── */
@@ -165,6 +217,7 @@ export function CollectionsPanel({ projectId, view, tag, onTag }: {
   /* ── 素材收藏 ── */
   const noProject = !projectId
   const noDirectory = Boolean(projectId) && libraryRoot === null
+  const activeFolderName = activeFolder ? folders.find((f) => f.id === activeFolder)?.name : null
 
   return (
     <div
@@ -181,11 +234,11 @@ export function CollectionsPanel({ projectId, view, tag, onTag }: {
     >
       <header className="calls-head cockpit-head-row">
         <div className="cockpit-head-text">
-          <div className="cockpit-date">素材收藏</div>
+          <div className="cockpit-date">{activeFolderName ?? '素材收藏'}</div>
           <h1>{loading && materials.length === 0 ? '正在读取素材库' : `${visible.length} 个素材`}</h1>
           <p className="cockpit-sub">
-            {tag ? `按标签「${tag}」筛选` : '全部素材'}
-            {libraryRoot ? ' · 文件存放在项目文件夹的素材库' : ''}
+            {activeFolderName ? `文件夹「${activeFolderName}」 · 拖入的素材收进这个夹` : '全部素材'}
+            {tag ? ` · 按标签「${tag}」筛选` : ''}
             {importNote ? ` · ${importNote}` : ''}
           </p>
         </div>
@@ -200,9 +253,18 @@ export function CollectionsPanel({ projectId, view, tag, onTag }: {
           <button
             type="button"
             className="set-btn"
+            onClick={() => window.dispatchEvent(new Event('fb:material-folder-create'))}
+            disabled={noProject || noDirectory}
+            title="新建素材文件夹（侧栏出现输入行）"
+          >
+            新建文件夹
+          </button>
+          <button
+            type="button"
+            className="set-btn"
             onClick={pickImport}
             disabled={noProject || noDirectory}
-            title={noDirectory ? '项目还没有存储目录' : '选择文件导入素材库'}
+            title={noDirectory ? '项目还没有存储目录' : activeFolderName ? `导入到「${activeFolderName}」` : '选择文件导入素材库'}
           >
             导入素材
           </button>
@@ -221,64 +283,102 @@ export function CollectionsPanel({ projectId, view, tag, onTag }: {
           <p>素材库建在项目文件夹下（素材库/）。这个项目还没有目录，重新导入或编辑项目补上后即可使用。</p>
         </div>
       )}
-      {!noProject && !noDirectory && visible.length === 0 && (materials.length === 0 ? (
-        <div className="collections-empty">
-          <h3>素材库还是空的</h3>
-          <p>把设计稿、截图、参考图、视频拖到这里，或点右上角「导入素材」。</p>
-          <p className="collections-empty-hint">文件会拷贝进项目文件夹的素材库，每个素材都可以打标签。</p>
-        </div>
-      ) : (
-        <div className="collections-empty">
-          <h3>没有匹配的素材</h3>
-          <p>{tag ? `标签「${tag}」下没有素材，点击侧栏标签取消筛选` : '换个关键词试试'}</p>
-        </div>
-      ))}
 
-      {!noProject && !noDirectory && visible.length > 0 && (
-        <div className="mat-grid" role="list" aria-label="素材网格">
-          {visible.map((item) => {
-            const url = mediaUrls[item.id]
-            const glyph = item.kind !== 'image' ? KIND_GLYPH[item.kind] : null
-            return (
-              <button
-                key={item.id}
-                type="button"
-                role="listitem"
-                className={`mat-card${selectedId === item.id ? ' selected' : ''}`}
-                onClick={() => setSelectedId(item.id)}
-                title={item.name}
-              >
-                <span className={`mat-thumb${item.kind === 'image' ? ' natural' : ''}`}>
-                  {item.kind === 'image' && url
-                    ? <img src={url} alt="" loading="lazy" draggable={false} />
-                    : item.kind === 'video' && url
-                      ? <video src={url} muted preload="metadata" />
-                      : glyph
-                        ? (
-                          <svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                            <path d={glyph.path} />
-                          </svg>
-                        )
-                        : <span className="mat-thumb-loading">…</span>}
-                  {glyph && <em className="mat-kind-label">{glyph.label}</em>}
-                </span>
-                <span className="mat-meta">
-                  <span className="mat-name">{item.name}</span>
-                  <span className="mat-sub">
-                    {item.tags.length > 0 ? item.tags.slice(0, 2).map((t) => `#${t}`).join(' ') : '未打标签'}
-                    · {relativeTime(item.mtimeMs)}
-                  </span>
-                </span>
-              </button>
-            )
-          })}
-        </div>
+      {!noProject && !noDirectory && (
+        <>
+          {/* ── 文件夹卡片流：只在「所有素材」且无标签筛选时显示 ── */}
+          {visibleFolders.length > 0 && (
+            <section className="mat-folders-section">
+              <h4 className="mat-section-title">文件夹 · {visibleFolders.length}</h4>
+              <div className="mat-folder-grid" role="list" aria-label="素材文件夹">
+                {visibleFolders.map((folder) => {
+                  const coverUrl = folder.coverMediaId ? mediaUrls[folder.coverMediaId] : null
+                  return (
+                    <button key={folder.id} type="button" role="listitem" className="mat-folder-card" onClick={() => onFolder(folder.id)} title={`打开「${folder.name}」`}>
+                      <span className="mat-folder-cover">
+                        {coverUrl
+                          ? <img src={coverUrl} alt="" loading="lazy" draggable={false} />
+                          : (
+                            <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />
+                            </svg>
+                          )}
+                      </span>
+                      <span className="mat-folder-meta">
+                        <strong>{folder.name}</strong>
+                        <em>{folder.count} 项</em>
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* ── 素材瀑布流 ── */}
+          {visible.length > 0 ? (
+            <section>
+              {!activeFolder && !tag && visibleFolders.length > 0 && (
+                <h4 className="mat-section-title">素材 · {visible.length}</h4>
+              )}
+              <div className="mat-grid" role="list" aria-label="素材网格">
+                {visible.map((item) => {
+                  const url = mediaUrls[item.id]
+                  const glyph = item.kind !== 'image' ? KIND_GLYPH[item.kind] : null
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="listitem"
+                      className={`mat-card${selectedId === item.id ? ' selected' : ''}`}
+                      onClick={() => setSelectedId(item.id)}
+                      title={item.name}
+                    >
+                      <span className={`mat-thumb${item.kind === 'image' ? ' natural' : ''}`}>
+                        {item.kind === 'image' && url
+                          ? <img src={url} alt="" loading="lazy" draggable={false} />
+                          : item.kind === 'video' && url
+                            ? <video src={url} muted preload="metadata" />
+                            : glyph
+                              ? (
+                                <svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                  <path d={glyph.path} />
+                                </svg>
+                              )
+                              : <span className="mat-thumb-loading">…</span>}
+                        {glyph && <em className="mat-kind-label">{glyph.label}</em>}
+                      </span>
+                      <span className="mat-meta">
+                        <span className="mat-name">{item.name}</span>
+                        <span className="mat-sub">
+                          {item.tags.length > 0 ? item.tags.slice(0, 2).map((t) => `#${t}`).join(' ') : '未打标签'}
+                          · {relativeTime(item.mtimeMs)}
+                        </span>
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </section>
+          ) : (materials.length === 0 ? (
+            <div className="collections-empty">
+              <h3>素材库还是空的</h3>
+              <p>把设计稿、截图、参考图、视频拖到这里，或点右上角「导入素材」；先「新建文件夹」可以把素材分类收纳。</p>
+            </div>
+          ) : visibleFolders.length === 0 && (
+            <div className="collections-empty">
+              <h3>没有匹配的素材</h3>
+              <p>{tag ? `标签「${tag}」下没有素材，点击侧栏标签取消筛选` : '换个关键词试试'}</p>
+            </div>
+          ))}
+        </>
       )}
 
       {selected && (
         <MaterialDrawer
           material={selected}
           url={mediaUrls[selected.id] ?? null}
+          folders={folders}
           onClose={() => setSelectedId(null)}
           onSaved={(next) => {
             setMaterials((prev) => prev.map((item) => (item.id === next.id ? next : item)))
@@ -288,23 +388,38 @@ export function CollectionsPanel({ projectId, view, tag, onTag }: {
           onRemove={() => removeMaterial(selected.id)}
         />
       )}
-
-      {/* 隐藏的目录选择兜底入口：拖拽不可用（比如从压缩包拖出）时仍可走文件选择器 */}
-      <input
-        ref={fileInputRef}
-        type="file"
-        multiple
-        hidden
-        onChange={() => { /* 选择走主进程 pickImport，保留 input 仅占位 */ }}
-      />
     </div>
   )
 }
 
-/** 素材详情抽屉：大图预览、标签编辑、备注、文件信息与操作 */
-function MaterialDrawer({ material, url, onClose, onSaved, onReveal, onRemove }: {
+/** 评分星条：点击写 1-5，再点同星清零 */
+function RatingStars({ value, onChange }: { value: number; onChange: (next: number) => void }) {
+  return (
+    <span className="mat-rating" role="radiogroup" aria-label="评分">
+      {[1, 2, 3, 4, 5].map((star) => (
+        <button
+          key={star}
+          type="button"
+          role="radio"
+          aria-checked={value >= star}
+          className={`mat-star${value >= star ? ' on' : ''}`}
+          onClick={() => onChange(value === star ? 0 : star)}
+          title={`${star} 星`}
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 2.5l2.9 6.2 6.6.8-4.9 4.6 1.3 6.5L12 17.3l-5.9 3.3 1.3-6.5L2.5 9.5l6.6-.8L12 2.5z" />
+          </svg>
+        </button>
+      ))}
+    </span>
+  )
+}
+
+/** 素材详情抽屉：居中预览 + 文件名 + 基础信息块 + 标签 + 描述（参考素材详情页布局） */
+function MaterialDrawer({ material, url, folders, onClose, onSaved, onReveal, onRemove }: {
   material: Material
   url: string | null
+  folders: MaterialFolder[]
   onClose: () => void
   onSaved: (next: Material) => void
   onReveal: () => void
@@ -312,14 +427,19 @@ function MaterialDrawer({ material, url, onClose, onSaved, onReveal, onRemove }:
 }) {
   const [tags, setTags] = useState<string[]>(material.tags)
   const [note, setNote] = useState(material.note ?? '')
+  const [rating, setRating] = useState(material.rating ?? 0)
+  const [status, setStatus] = useState(material.status ?? '')
   const [tagDraft, setTagDraft] = useState('')
   const [saving, setSaving] = useState(false)
   const [savedAt, setSavedAt] = useState(0)
   const removeArm = useArmedAction(material.id)
+
   useEffect(() => {
     setTags(material.tags)
     setNote(material.note ?? '')
-  }, [material.id, material.tags, material.note])
+    setRating(material.rating ?? 0)
+    setStatus(material.status ?? '')
+  }, [material.id, material.tags, material.note, material.rating, material.status])
 
   const addTag = () => {
     const name = tagDraft.trim().replace(/^#/, '')
@@ -328,44 +448,76 @@ function MaterialDrawer({ material, url, onClose, onSaved, onReveal, onRemove }:
     setTagDraft('')
   }
 
-  const save = async () => {
+  const save = async (patch?: { rating?: number; status?: string }) => {
     setSaving(true)
-    const next = await window.desktopApi?.materials.update(material.id, { tags, note: note.trim() || undefined })
+    const next = await window.desktopApi?.materials.update(material.id, {
+      tags,
+      note: note.trim() || undefined,
+      rating: patch?.rating ?? rating,
+      status: patch?.status ?? status,
+    })
     setSaving(false)
     if (next) { onSaved(next); setSavedAt(Date.now()) }
   }
 
-  const dirty = JSON.stringify(tags) !== JSON.stringify(material.tags) || (note.trim() || '') !== (material.note ?? '')
+  const dirty = JSON.stringify(tags) !== JSON.stringify(material.tags)
+    || (note.trim() || '') !== (material.note ?? '')
+    || rating !== (material.rating ?? 0)
+    || status !== (material.status ?? '')
 
   return (
     <div className="mat-drawer-layer" role="dialog" aria-label="素材详情">
       <button type="button" className="mat-drawer-mask" aria-label="关闭详情" onClick={onClose} />
       <aside className="mat-drawer">
         <header className="mat-drawer-head">
-          <h3 title={material.name}>{material.name}</h3>
+          <span className="mat-drawer-tabs">
+            <span className="active">详情</span>
+          </span>
           <button type="button" className="mat-drawer-close" onClick={onClose} aria-label="关闭">×</button>
         </header>
 
-        <div className={`mat-preview kind-${material.kind}`}>
-          {material.kind === 'image' && url && <img src={url} alt={material.name} draggable={false} />}
-          {material.kind === 'video' && url && <video src={url} controls playsInline />}
-          {material.kind === 'audio' && url && <audio src={url} controls />}
-          {['image', 'video', 'audio'].includes(material.kind) && !url && (
-            <span className="mat-preview-missing">文件已不在磁盘上</span>
-          )}
-          {(material.kind === 'pdf' || material.kind === 'other') && (
-            <span className="mat-preview-file">
-              <svg width="44" height="44" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d={KIND_GLYPH[material.kind].path} />
-              </svg>
-              {material.kind === 'pdf' ? 'PDF 文档' : '文件'}
-            </span>
-          )}
-        </div>
-
         <div className="mat-drawer-body">
-          <div className="mat-field">
-            <label>标签</label>
+          {/* 居中预览：图片按原比例完整显示 */}
+          <div className={`mat-preview${material.kind === 'image' ? ' natural' : ''}`}>
+            {material.kind === 'image' && url && <img src={url} alt={material.name} draggable={false} />}
+            {material.kind === 'video' && url && <video src={url} controls playsInline />}
+            {material.kind === 'audio' && url && <audio src={url} controls style={{ width: '90%' }} />}
+            {['image', 'video', 'audio'].includes(material.kind) && !url && (
+              <span className="mat-preview-missing">文件已不在磁盘上</span>
+            )}
+            {(material.kind === 'pdf' || material.kind === 'other') && (
+              <span className="mat-preview-file">
+                <svg width="44" height="44" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d={KIND_GLYPH[material.kind].path} />
+                </svg>
+                {KIND_LABEL[material.kind]}
+              </span>
+            )}
+          </div>
+          <h4 className="mat-drawer-name" title={material.name}>{material.name}</h4>
+
+          {/* 基础信息块 */}
+          <section className="mat-facts-block">
+            <h5>基础信息</h5>
+            <dl className="mat-facts">
+              <div><dt>创建时间</dt><dd>{fullTime(material.mtimeMs)}</dd></div>
+              <div><dt>类型</dt><dd>{KIND_LABEL[material.kind]}</dd></div>
+              <div><dt>文件大小</dt><dd>{formatSize(material.size)}</dd></div>
+              <div><dt>评分</dt><dd><RatingStars value={rating} onChange={setRating} /></dd></div>
+              <div><dt>状态</dt><dd>
+                <input
+                  className="mat-status-input"
+                  placeholder="添加状态，如 待整理 / 已选用"
+                  value={status}
+                  onChange={(event) => setStatus(event.target.value)}
+                />
+              </dd></div>
+            </dl>
+          </section>
+
+          {/* 标签块 */}
+          <section className="mat-facts-block">
+            <h5>标签</h5>
             <div className="mat-tags">
               {tags.map((name) => (
                 <span key={name} className="mat-tag-chip">
@@ -375,7 +527,7 @@ function MaterialDrawer({ material, url, onClose, onSaved, onReveal, onRemove }:
               ))}
               <input
                 className="mat-tag-input"
-                placeholder="加标签，回车确认"
+                placeholder="添加标签，回车确认"
                 value={tagDraft}
                 onChange={(event) => setTagDraft(event.target.value)}
                 onKeyDown={(event) => {
@@ -385,25 +537,19 @@ function MaterialDrawer({ material, url, onClose, onSaved, onReveal, onRemove }:
                 onBlur={addTag}
               />
             </div>
-          </div>
+          </section>
 
-          <div className="mat-field">
-            <label>备注</label>
+          {/* 描述块 */}
+          <section className="mat-facts-block">
+            <h5>描述</h5>
             <textarea
               className="mat-note"
               placeholder="这张素材是什么、为什么收进来"
               value={note}
-              rows={3}
+              rows={4}
               onChange={(event) => setNote(event.target.value)}
             />
-          </div>
-
-          <dl className="mat-facts">
-            <div><dt>类型</dt><dd>{KIND_GLYPH[material.kind as Exclude<MaterialKind, 'image'>]?.label ?? '图片'}</dd></div>
-            <div><dt>大小</dt><dd>{formatSize(material.size)}</dd></div>
-            <div><dt>收集于</dt><dd>{relativeTime(material.mtimeMs)}</dd></div>
-            <div><dt>来源</dt><dd>{material.source === 'agent' ? 'Agent' : '手动导入'}</dd></div>
-          </dl>
+          </section>
         </div>
 
         <footer className="mat-drawer-foot">
@@ -418,7 +564,7 @@ function MaterialDrawer({ material, url, onClose, onSaved, onReveal, onRemove }:
           </button>
           <span className="mat-drawer-gap" />
           {savedAt > 0 && !dirty && <em className="mat-saved">已保存</em>}
-          <button type="button" className="set-btn primary" onClick={save} disabled={!dirty || saving}>
+          <button type="button" className="set-btn primary" onClick={() => save()} disabled={!dirty || saving}>
             {saving ? '保存中…' : '保存'}
           </button>
         </footer>

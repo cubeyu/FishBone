@@ -341,7 +341,7 @@ function registerIpc(): void {
   ipcMain.handle('materials:list', (_event, projectId: string, query?: { tag?: string; kind?: string; query?: string }) =>
     database.listMaterials(projectId, query as Parameters<ProjectDatabase['listMaterials']>[1]))
   ipcMain.handle('materials:tags', (_event, projectId: string) => database.listMaterialTags(projectId))
-  ipcMain.handle('materials:update', (_event, id: string, input: { tags?: string[]; note?: string }) =>
+  ipcMain.handle('materials:update', (_event, id: string, input: { tags?: string[]; note?: string; rating?: number; status?: string; folderId?: string | null }) =>
     tracked({ domain: 'materials', subject: 'material', action: 'update', projectId: undefined }, () =>
       database.updateMaterial(id, input)))
   ipcMain.handle('materials:remove', (_event, id: string) =>
@@ -363,7 +363,7 @@ function registerIpc(): void {
     return { ok: true as const }
   })
   /* 素材导入：文件多选后拷贝进素材库，返回入库记录与跳过清单 */
-  ipcMain.handle('materials:pick-import', async (_event, projectId: string, tags?: string[]) => {
+  ipcMain.handle('materials:pick-import', async (_event, projectId: string, tags?: string[], folderId?: string | null) => {
     const result = await dialog.showOpenDialog({
       title: '导入素材（图片 / 视频 / 音频 / PDF）',
       properties: ['openFile', 'multiSelections'],
@@ -374,16 +374,23 @@ function registerIpc(): void {
     })
     if (result.canceled || result.filePaths.length === 0) return { ok: true as const, added: [], skipped: [] }
     return tracked({ domain: 'materials', subject: 'material', action: 'import', projectId }, async () => {
-      const outcome = await importMaterialFiles(database, projectId, result.filePaths, { tags })
+      const outcome = await importMaterialFiles(database, projectId, result.filePaths, { tags, folderId })
       return { ok: true as const, ...outcome }
     })
   })
   /* 渲染层拖拽导入：拖进来的文件路径由 webUtils 取得后传过来 */
-  ipcMain.handle('materials:import-paths', (_event, projectId: string, paths: string[], tags?: string[]) =>
+  ipcMain.handle('materials:import-paths', (_event, projectId: string, paths: string[], tags?: string[], folderId?: string | null) =>
     tracked({ domain: 'materials', subject: 'material', action: 'import', projectId }, async () => {
-      const outcome = await importMaterialFiles(database, projectId, paths, { tags })
+      const outcome = await importMaterialFiles(database, projectId, paths, { tags, folderId })
       return { ok: true as const, ...outcome }
     }))
+  /* 素材文件夹：纯逻辑分组，删除后其下素材退回未分组 */
+  ipcMain.handle('materials:folders', (_event, projectId: string) => database.listMaterialFolders(projectId))
+  ipcMain.handle('materials:folders:create', (_event, projectId: string, name: string) =>
+    tracked({ domain: 'materials', subject: 'material', action: 'create', projectId }, () =>
+      database.createMaterialFolder(projectId, name)))
+  ipcMain.handle('materials:folders:rename', (_event, id: string, name: string) => database.renameMaterialFolder(id, name))
+  ipcMain.handle('materials:folders:delete', (_event, id: string) => database.deleteMaterialFolder(id))
   ipcMain.handle('materials:reveal', (_event, id: string) => {
     const material = database.getMaterial(id)
     if (!material) return { ok: false as const, error: '素材不存在' }

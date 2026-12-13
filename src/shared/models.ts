@@ -186,6 +186,8 @@ export interface Material {
   id: string
   /** 所属项目 id */
   projectId: string
+  /** 所属素材文件夹 id；null = 未分组（直接在素材库根） */
+  folderId?: string | null
   /** 相对素材库根目录的路径（含文件名；素材库根 = 项目文件夹/素材库） */
   relPath: string
   /** 文件名（含扩展名） */
@@ -199,6 +201,10 @@ export interface Material {
   note?: string
   /** 标签（多标签；本期手动打，Agent 自动标签后续接） */
   tags: string[]
+  /** 1-5 星评分（0/undefined = 未评分） */
+  rating?: number
+  /** 状态文本（待整理 / 已选用…自由填写） */
+  status?: string
   /** manual = 手动导入；agent = Agent 写入 */
   source?: 'manual' | 'agent'
   createdAt: string
@@ -214,7 +220,22 @@ export interface MaterialInput {
   mtimeMs?: number
   note?: string
   tags?: string[]
+  rating?: number
+  status?: string
+  folderId?: string | null
   source?: 'manual' | 'agent'
+}
+
+/** 素材文件夹（逻辑分组，不建磁盘目录） */
+export interface MaterialFolder {
+  id: string
+  projectId: string
+  name: string
+  /** 文件夹内素材数 */
+  count?: number
+  /** 封面素材 id（取夹内最新一张图） */
+  coverMediaId?: string | null
+  createdAt: string
 }
 
 /* ── 版本迭代：两层模型（容器 + 发布记录），契约见 04-development/版本迭代-数据字典.md ── */

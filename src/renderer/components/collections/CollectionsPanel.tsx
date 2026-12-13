@@ -255,15 +255,6 @@ export function CollectionsPanel({ projectId, view, tag, onTag, activeFolder, on
       onDrop={onDrop}
     >
       <header className="calls-head cockpit-head-row">
-        <div className="cockpit-head-text">
-          <div className="cockpit-date">{activeFolderName ?? '素材收藏'}</div>
-          <h1>{loading && materials.length === 0 ? '正在读取素材库' : `${visible.length} 个素材`}</h1>
-          <p className="cockpit-sub">
-            {activeFolderName ? `文件夹「${activeFolderName}」 · 拖入的素材收进这个夹` : '全部素材'}
-            {tag ? ` · 按标签「${tag}」筛选` : ''}
-            {importNote ? ` · ${importNote}` : ''}
-          </p>
-        </div>
         <div className="calls-actions">
           <input
             className="collections-search"
@@ -277,7 +268,7 @@ export function CollectionsPanel({ projectId, view, tag, onTag, activeFolder, on
             className="set-btn"
             onClick={() => window.dispatchEvent(new Event('fb:material-folder-create'))}
             disabled={noProject || noDirectory}
-            title="新建素材文件夹（侧栏出现输入行）"
+            title="新建素材文件夹"
           >
             新建文件夹
           </button>

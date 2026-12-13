@@ -1,4 +1,5 @@
 import { buildTree, type TreeDir } from '../knowledge/tree'
+import { CreateEntryModal } from '../knowledge/CreateEntryModal'
 import { FolderOption } from '../knowledge/TreeView'
 import { folderSmall } from '../knowledge/icons'
 import type { Material, MaterialFolder } from '../../../shared/models'
@@ -38,23 +39,29 @@ export function MaterialFolderTree({
   materials,
   activeFolder,
   onFolder,
+  createOpen,
+  createName,
+  createDir,
+  onCreateName,
+  onCreateDir,
+  onCreate,
+  onCreateClose,
   creating,
-  draft,
-  onDraft,
-  onSubmit,
-  onCancelCreate,
 }: {
   folders: MaterialFolder[]
   materials: Material[]
   /** 当前选中文件夹 id；null = 所有素材 */
   activeFolder: string | null
   onFolder: (id: string | null) => void
-  /** 内联新建输入是否显示（根级） */
+  /** 新建文件夹弹窗（复用知识库 CreateEntryModal） */
+  createOpen: boolean
+  createName: string
+  createDir: string
+  onCreateName: (value: string) => void
+  onCreateDir: (value: string) => void
+  onCreate: () => void
+  onCreateClose: () => void
   creating: boolean
-  draft: string
-  onDraft: (value: string) => void
-  onSubmit: () => void
-  onCancelCreate: () => void
 }) {
   const tree = folderTree(folders)
   /* FolderOption 用 path 做选中比对，直接用文件夹 id 作为 path */
@@ -80,7 +87,7 @@ export function MaterialFolderTree({
             node={node}
             depth={0}
             selected={selected}
-            onSelect={(id) => onFolder(id === activeFolder ? null : id)}
+            onSelect={(id: string) => onFolder(id === activeFolder ? null : id)}
           />
           {/* FolderOption 不带计数，叠一个右对齐徽标（按名找到 id 对应计数） */}
           {(() => {
@@ -91,22 +98,21 @@ export function MaterialFolderTree({
           })()}
         </div>
       ))}
-      {creating && (
-        <input
-          autoFocus
-          className="mat-tree-new-input"
-          style={{ marginLeft: 8 }}
-          placeholder="文件夹名称，回车确认"
-          value={draft}
-          onChange={(event) => onDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') { event.preventDefault(); onSubmit() }
-            if (event.key === 'Escape') { onDraft(''); onCancelCreate() }
-          }}
-          onBlur={() => onSubmit()}
-        />
-      )}
-      {!creating && folders.length === 0 && <div className="mat-tree-empty">还没有文件夹</div>}
+      {folders.length === 0 && <div className="mat-tree-empty">还没有文件夹</div>}
+
+      {/* 新建文件夹弹窗：复用知识库 CreateEntryModal（名称 + 所在目录树） */}
+      <CreateEntryModal
+        open={createOpen}
+        kind="folder"
+        name={createName}
+        dir={createDir}
+        busy={creating}
+        folderTree={tree}
+        onClose={onCreateClose}
+        onNameChange={onCreateName}
+        onDirChange={onCreateDir}
+        onCreate={onCreate}
+      />
     </nav>
   )
 }

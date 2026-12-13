@@ -49,28 +49,35 @@ export function CollectionsSidebar({
 }) {
   const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
-  /* 内联新建文件夹（根级） */
+  /* 新建文件夹弹窗（复用知识库 CreateEntryModal）：名称 + 所在目录 */
+  const [createOpen, setCreateOpen] = useState(false)
+  const [createName, setCreateName] = useState('')
+  const [createDir, setCreateDir] = useState('')
   const [creating, setCreating] = useState(false)
-  const [draft, setDraft] = useState('')
 
   const reloadTags = useCallback(() => {
     /* 计数与封面由面板下发（folders / materials props），这里无需自拉 */
   }, [])
 
   useEffect(() => {
-    const onCreate = () => { setSearchOpen(false); setCreating(true) }
+    const onCreate = () => { setSearchOpen(false); setCreateOpen(true) }
     window.addEventListener('fb:material-folder-create', onCreate)
     return () => window.removeEventListener('fb:material-folder-create', onCreate)
   }, [])
 
   const submitFolder = async () => {
-    const name = draft.trim()
-    setCreating(false)
-    setDraft('')
+    const name = createName.trim()
     if (!name || !projectId) return
-    const created = await window.desktopApi?.materials.foldersCreate(projectId, name, null)
-    if (created?.id) onFolder(created.id)
-    emitMaterialsChanged()
+    setCreating(true)
+    const created = await window.desktopApi?.materials.foldersCreate(projectId, name, createDir || null)
+    setCreating(false)
+    if (created?.id) {
+      setCreateOpen(false)
+      setCreateName('')
+      setCreateDir('')
+      onFolder(created.id)
+      emitMaterialsChanged()
+    }
   }
 
   /** 每夹直接素材数（不含子夹） */
@@ -170,11 +177,14 @@ export function CollectionsSidebar({
             materials={materials}
             activeFolder={activeFolder}
             onFolder={onFolder}
+            createOpen={createOpen}
+            createName={createName}
+            createDir={createDir}
+            onCreateName={setCreateName}
+            onCreateDir={setCreateDir}
+            onCreate={() => void submitFolder()}
+            onCreateClose={() => setCreateOpen(false)}
             creating={creating}
-            draft={draft}
-            onDraft={setDraft}
-            onSubmit={() => void submitFolder()}
-            onCancelCreate={() => setCreating(false)}
           />
         </>
       ) : (

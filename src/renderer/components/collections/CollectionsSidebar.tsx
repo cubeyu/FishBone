@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Dropdown } from '../common/Dropdown'
 import { chevronGlyph } from '../knowledge/icons'
+import { MaterialFolderTree } from './MaterialFolderTree'
 import type { Material, MaterialFolder } from '../../../shared/models'
 
 /**
@@ -46,119 +47,34 @@ export function CollectionsSidebar({
   activeFolder: string | null
   onFolder: (id: string | null) => void
 }) {
-  /* 树展开状态（内存态，默认全收起只显根级） */
-  const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
-  /* 内联新建文件夹：挂在哪个父节点下（null = 根级） */
-  const [creatingIn, setCreatingIn] = useState<string | null | undefined>(undefined)
+  /* 内联新建文件夹（根级） */
+  const [creating, setCreating] = useState(false)
   const [draft, setDraft] = useState('')
-  const draftRef = useRef<HTMLInputElement>(null)
-
-  useEffect(() => {
-    if (creatingIn !== undefined) draftRef.current?.focus()
-  }, [creatingIn])
 
   const reloadTags = useCallback(() => {
     /* 计数与封面由面板下发（folders / materials props），这里无需自拉 */
   }, [])
 
   useEffect(() => {
-    const onCreate = () => { setSearchOpen(false); setCreatingIn(null) }
+    const onCreate = () => { setSearchOpen(false); setCreating(true) }
     window.addEventListener('fb:material-folder-create', onCreate)
     return () => window.removeEventListener('fb:material-folder-create', onCreate)
   }, [])
 
-  const submitFolder = async (parentId: string | null) => {
+  const submitFolder = async () => {
     const name = draft.trim()
-    setCreatingIn(undefined)
+    setCreating(false)
     setDraft('')
     if (!name || !projectId) return
-    const created = await window.desktopApi?.materials.foldersCreate(projectId, name, parentId)
-    if (created?.id) {
-      /* 新建后展开父级并选中 */
-      if (parentId) setExpanded((prev) => new Set(prev).add(parentId))
-      onFolder(created.id)
-    }
+    const created = await window.desktopApi?.materials.foldersCreate(projectId, name, null)
+    if (created?.id) onFolder(created.id)
     emitMaterialsChanged()
   }
 
   /** 每夹直接素材数（不含子夹） */
   const countOf = useCallback((id: string) => materials.filter((m) => m.folderId === id).length, [materials])
-
-  /** 搜索匹配的文件夹集合（含命中名或命中其下素材名的夹，及它们的祖先链） */
-  const matchedIds = useMemo(() => {
-    const kw = query.trim().toLowerCase()
-    if (!kw) return null
-    const direct = new Set(
-      folders
-        .filter((f) => f.name.toLowerCase().includes(kw) || materials.some((m) => m.folderId === f.id && m.name.toLowerCase().includes(kw)))
-        .map((f) => f.id),
-    )
-    /* 把命中节点的祖先也纳入显示 */
-    const byId = new Map(folders.map((f) => [f.id, f]))
-    for (const id of [...direct]) {
-      let cur = byId.get(id)?.parentId ?? null
-      while (cur) { direct.add(cur); cur = byId.get(cur)?.parentId ?? null }
-    }
-    return direct
-  }, [query, folders, materials])
-
-  const childrenOf = useCallback((parentId: string | null) => {
-    let list = folders.filter((f) => (f.parentId ?? null) === parentId)
-    if (matchedIds) list = list.filter((f) => matchedIds.has(f.id))
-    return list.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'))
-  }, [folders, matchedIds])
-
-  const toggle = (id: string) => {
-    setExpanded((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-  }
-
-  /** 递归渲染文件夹树 */
-  const renderNode = (folder: MaterialFolder, depth: number): React.ReactNode => {
-    const children = childrenOf(folder.id)
-    const isOpen = expanded.has(folder.id) || Boolean(matchedIds)
-    const count = countOf(folder.id)
-    return (
-      <div key={folder.id}>
-        <div
-          className={`mat-tree-row${activeFolder === folder.id ? ' active' : ''}`}
-          style={{ paddingLeft: 10 + depth * 14 }}
-          role="treeitem"
-          aria-expanded={children.length > 0 ? isOpen : undefined}
-          aria-selected={activeFolder === folder.id}
-        >
-          {/* 展开箭头：有子级才显示，占位对齐 */}
-          <button
-            type="button"
-            className={`mat-tree-caret${children.length === 0 ? ' ghost' : ''}${isOpen ? ' open' : ''}`}
-            onClick={(event) => { event.stopPropagation(); if (children.length > 0) toggle(folder.id) }}
-            aria-label={isOpen ? `收起 ${folder.name}` : `展开 ${folder.name}`}
-            tabIndex={-1}
-          >
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
-              <path d="m9 5 7 7-7 7" />
-            </svg>
-          </button>
-          <button type="button" className="mat-tree-main" onClick={() => onFolder(activeFolder === folder.id ? null : folder.id)} title={folder.name}>
-            <span className="mat-tree-folder-glyph"><FolderGlyph open={isOpen && children.length > 0} /></span>
-            <span className="mat-tree-name">{folder.name}</span>
-            {count > 0 && <em className="mat-tree-count">{count}</em>}
-          </button>
-        </div>
-        {isOpen && children.length > 0 && (
-          <div className="mat-tree-children" role="group">
-            {children.map((child) => renderNode(child, depth + 1))}
-          </div>
-        )}
-      </div>
-    )
-  }
 
   /* 添加菜单：新建文件夹（根级）/ 上传文件 / 上传文件夹（目录内所有文件） */
   const addItems = [
@@ -171,7 +87,7 @@ export function CollectionsSidebar({
           <path d="M12 10.5v5M9.5 13h5" />
         </svg>
       ),
-      onSelect: () => { setSearchOpen(false); setCreatingIn(null) },
+      onSelect: () => { setSearchOpen(false); setCreating(true) },
     },
     {
       key: 'upload-files',
@@ -197,7 +113,6 @@ export function CollectionsSidebar({
     },
   ]
 
-  const rootChildren = childrenOf(null)
   const allCount = materials.length
 
   return (
@@ -250,42 +165,17 @@ export function CollectionsSidebar({
             />
           )}
 
-          {/* 树：根级「所有素材」+ 文件夹嵌套 */}
-          <nav className="mat-tree" role="tree" aria-label="素材文件夹树">
-            <div
-              className={`mat-tree-row${activeFolder === null ? ' active' : ''}`}
-              style={{ paddingLeft: 10 }}
-              role="treeitem"
-              aria-selected={activeFolder === null}
-            >
-              <span className="mat-tree-caret ghost" aria-hidden="true" />
-              <button type="button" className="mat-tree-main" onClick={() => onFolder(null)}>
-                <span className="mat-tree-folder-glyph"><FolderGlyph /></span>
-                <span className="mat-tree-name">所有素材</span>
-                <em className="mat-tree-count">{allCount}</em>
-              </button>
-            </div>
-            {rootChildren.map((folder) => renderNode(folder, 1))}
-            {creatingIn === null && (
-              <input
-                ref={draftRef}
-                autoFocus
-                className="mat-tree-row mat-tree-new-input"
-                style={{ paddingLeft: 24 }}
-                placeholder="文件夹名称，回车确认"
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') { event.preventDefault(); void submitFolder(null) }
-                  if (event.key === 'Escape') { setCreatingIn(undefined); setDraft('') }
-                }}
-                onBlur={() => void submitFolder(null)}
-              />
-            )}
-            {!matchedIds && rootChildren.length === 0 && creatingIn !== null && (
-              <div className="mat-tree-empty">还没有文件夹</div>
-            )}
-          </nav>
+          <MaterialFolderTree
+            folders={folders}
+            materials={materials}
+            activeFolder={activeFolder}
+            onFolder={onFolder}
+            creating={creating}
+            draft={draft}
+            onDraft={setDraft}
+            onSubmit={() => void submitFolder()}
+            onCancelCreate={() => setCreating(false)}
+          />
         </>
       ) : (
         <>

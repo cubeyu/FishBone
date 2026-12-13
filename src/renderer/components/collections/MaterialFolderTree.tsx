@@ -1,0 +1,114 @@
+import { buildTree, type TreeDir } from '../knowledge/tree'
+import { FolderOption } from '../knowledge/TreeView'
+import { folderSmall } from '../knowledge/icons'
+import type { Material, MaterialFolder } from '../../../shared/models'
+
+/** 树节点事件：面板据此切换选中文件夹 / 触发上传 */
+export const MATERIAL_TREE_EVENT = 'fb:material-tree-action'
+export const MATERIALS_CHANGED_EVENT = 'fb:materials-changed'
+export const emitMaterialsChanged = () => window.dispatchEvent(new Event(MATERIALS_CHANGED_EVENT))
+
+/** 把扁平文件夹列表转成 TreeDir 树（folderId 路径用 id 编码：「/」+ id） */
+function folderTree(folders: MaterialFolder[]): TreeDir {
+  const root: TreeDir = { name: '', path: '', dirs: [], files: [] }
+  const byId = new Map(folders.map((f) => [f.id, f]))
+  const dirOf = (id: string): TreeDir => {
+    const cached = root.dirs.find((d) => d.path === id)
+    if (cached) return cached
+    const f = byId.get(id)
+    if (!f) return root
+    const node: TreeDir = { name: f.name, path: id, dirs: [], files: [] }
+    return node
+  }
+  /* 两遍：先建节点，再按 parentId 挂树 */
+  const nodes = new Map<string, TreeDir>()
+  for (const f of folders) nodes.set(f.id, { name: f.name, path: f.id, dirs: [], files: [] })
+  for (const f of folders) {
+    const node = nodes.get(f.id)!
+    const parent = f.parentId ? nodes.get(f.parentId) : root
+    ;(parent ?? root).dirs.push(node)
+  }
+  void dirOf
+  return root
+}
+
+/** 素材收藏第二栏的文件夹树（复用知识库 TreeView 的 FolderOption：引导线/箭头/选中态同一套） */
+export function MaterialFolderTree({
+  folders,
+  materials,
+  activeFolder,
+  onFolder,
+  creating,
+  draft,
+  onDraft,
+  onSubmit,
+  onCancelCreate,
+}: {
+  folders: MaterialFolder[]
+  materials: Material[]
+  /** 当前选中文件夹 id；null = 所有素材 */
+  activeFolder: string | null
+  onFolder: (id: string | null) => void
+  /** 内联新建输入是否显示（根级） */
+  creating: boolean
+  draft: string
+  onDraft: (value: string) => void
+  onSubmit: () => void
+  onCancelCreate: () => void
+}) {
+  const tree = folderTree(folders)
+  /* FolderOption 用 path 做选中比对，直接用文件夹 id 作为 path */
+  const selected = activeFolder ?? ''
+  const countOf = (id: string) => materials.filter((m) => m.folderId === id).length
+
+  return (
+    <nav className="mat-tree" role="tree" aria-label="素材文件夹树">
+      {/* 根级「所有素材」：与 FolderOption 同款行样式 */}
+      <button
+        type="button"
+        className={`kb-dir-option${selected === '' ? ' active' : ''}`}
+        style={{ paddingLeft: 8 }}
+        onClick={() => onFolder(null)}
+      >
+        <span className="kb-dir-option-icon">{folderSmall}</span>
+        所有素材
+        <em className="mat-tree-root-count">{materials.length}</em>
+      </button>
+      {tree.dirs.map((node) => (
+        <div key={node.path} style={{ position: 'relative' }}>
+          <FolderOption
+            node={node}
+            depth={0}
+            selected={selected}
+            onSelect={(id) => onFolder(id === activeFolder ? null : id)}
+          />
+          {/* FolderOption 不带计数，叠一个右对齐徽标（按名找到 id 对应计数） */}
+          {(() => {
+            const folder = folders.find((f) => f.id === node.path)
+            const count = folder ? countOf(folder.id) : 0
+            if (count <= 0) return null
+            return <em className="mat-tree-badge" style={{ top: 0 }}>{count}</em>
+          })()}
+        </div>
+      ))}
+      {creating && (
+        <input
+          autoFocus
+          className="mat-tree-new-input"
+          style={{ marginLeft: 8 }}
+          placeholder="文件夹名称，回车确认"
+          value={draft}
+          onChange={(event) => onDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') { event.preventDefault(); onSubmit() }
+            if (event.key === 'Escape') { onDraft(''); onCancelCreate() }
+          }}
+          onBlur={() => onSubmit()}
+        />
+      )}
+      {!creating && folders.length === 0 && <div className="mat-tree-empty">还没有文件夹</div>}
+    </nav>
+  )
+}
+
+export { buildTree }

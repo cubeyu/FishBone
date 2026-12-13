@@ -8960,3 +8960,18 @@ button.stat-card:hover { background: var(--fill-hover); transform: translateY(-1
 /* 旧版列表样式由树视图取代，清理占位 */
 .collections-folders-label, .collections-folder-add, .collections-folders,
 .collections-folder, .collections-folder-glyph, .collections-folder-input { all: unset; }
+
+/* 素材文件夹树（复用知识库 FolderOption 行样式）：计数徽标与根级计数 */
+.mat-tree .kb-dir-option { position: relative; padding-right: 30px; }
+.mat-tree-root-count, .mat-tree-badge {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-style: normal;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.mat-tree-badge { position: static; transform: none; margin-left: auto; }
+.mat-tree .kb-dir-option { display: flex; align-items: center; }
+.mat-tree .kb-dir-option .kb-dir-option-icon { margin-right: 0; }

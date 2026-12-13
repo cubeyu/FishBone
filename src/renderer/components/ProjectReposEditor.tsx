@@ -129,6 +129,8 @@ export function ProjectReposEditor({ repos, onChange, toolbarSlot, defaultDir }:
           }
           added.push({ path: root, source: 'auto', kind: 'git', parent: dir })
         }
+        /* 新发现的仓库要真正入列：added 只负责计数与探测，不拼进 next 会出现「新增 7 个」但列表不显示 */
+        if (added.length > 0) next.push(...added)
         if (added.length > 0 || next.length !== repos.length) onChange(next)
         for (const repo of added) probeOne(repo.path)
 

@@ -108,6 +108,12 @@ export class ActivityFeed {
     if (!columns.some((column) => column.name === 'resourceId')) {
       this.db.exec('ALTER TABLE operations ADD COLUMN resourceId TEXT')
     }
+    /* statsed：这条明细是否已计入天 / 小时统计。记在明细上比记「回填水位」可靠：
+       两个进程并发 bump / 回填都靠 SQLite 写锁串行，同一行不会被计两次。 */
+    if (!columns.some((column) => column.name === 'statsed')) {
+      this.db.exec('ALTER TABLE operations ADD COLUMN statsed INTEGER NOT NULL DEFAULT 0')
+      this.db.exec('CREATE INDEX IF NOT EXISTS operations_statsed ON operations(statsed)')
+    }
     const changeColumns = this.db.prepare('PRAGMA table_info(activity_changes)').all() as Array<{ name: string }>
     if (!changeColumns.some((column) => column.name === 'client')) {
       this.db.exec('ALTER TABLE activity_changes ADD COLUMN client TEXT')
@@ -122,46 +128,105 @@ export class ActivityFeed {
       END;`)
     this.db.prepare('INSERT OR IGNORE INTO feed_meta VALUES(1,0,?)').run(randomBytes(32))
     this.key = (this.db.prepare('SELECT secret FROM feed_meta').get() as { secret: Buffer }).secret
-    this.backfillDailyStats()
-    this.backfillHourlyStats()
+    this.repairStats()
+    this.backfillStats()
   }
   /**
-   * 统计表上线时把现存明细回填进去（只做一次：feed_meta 记了标记就不再跑）。
-   * 之后新记录由 finish() 实时累加；明细被滚动删除 / 手动清理都不影响统计。
-   * 用 SUM 聚合 + INSERT OR IGNORE，多进程同时启动也不会重复计。
+   * v0.14.0～v0.18.1 的 bump 语句列数不匹配（11 列 10 值），finish() 每次都整事务回滚：
+   * 明细卡在 unknown，天 / 小时统计再没写入过；而回填没有一次性标记，又被每个 MCP 请求重跑，
+   * 小时表里堆了大量重复行。这里做一次带标记的修复：
+   * - 只清理「明细还留着」的日期范围，更早的历史统计保留（明细已滚掉的区间无法重建）
+   * - 用现存明细重建两张表；当时的 unknown 都是 bump 抛错的已完成调用，计入成功
+   * - 全部现存明细标记 statsed=1，之后交给增量回填与实时 bump
    */
-  /**
-   * 小时表上线时把今天以前的现存明细回填进去（stats_meta 记了标记就不再跑）。
-   * 今天 0 点之后的记录由 finish() 实时累加，不动，避免与并发写入重复计。
-   */
-  private backfillHourlyStats(): void {
-    this.db.exec(`CREATE TABLE IF NOT EXISTS stats_meta(singleton INTEGER PRIMARY KEY CHECK(singleton=1), backfilled INTEGER NOT NULL)`)
-    const startOfDay = new Date()
-    startOfDay.setHours(0, 0, 0, 0)
+  private repairStats(): void {
+    this.db.exec(`CREATE TABLE IF NOT EXISTS stats_meta(singleton INTEGER PRIMARY KEY CHECK(singleton=1), backfilled INTEGER NOT NULL DEFAULT 0, repaired INTEGER NOT NULL DEFAULT 0)`)
+    const metaColumns = this.db.prepare('PRAGMA table_info(stats_meta)').all() as Array<{ name: string }>
+    if (!metaColumns.some((column) => column.name === 'repaired')) {
+      this.db.exec('ALTER TABLE stats_meta ADD COLUMN repaired INTEGER NOT NULL DEFAULT 0')
+    }
+    if (!this.db.prepare('SELECT 1 FROM stats_meta WHERE singleton=1').get()) {
+      this.db.prepare('INSERT INTO stats_meta(singleton,backfilled,repaired) VALUES(1,0,0)').run()
+    }
+    const pending = () => !(this.db.prepare('SELECT repaired FROM stats_meta WHERE singleton=1').get() as { repaired: number }).repaired
+    if (!pending()) return
     this.db
-      .prepare(
-        `INSERT OR IGNORE INTO activity_hourly_stats
-          (hour,source,client,projectId,domain,action,total,ok,failed,partial,durationMs)
-         SELECT strftime('%Y-%m-%d %H', updatedAt/1000, 'unixepoch', 'localtime'), source, client, projectId, domain, action,
-           COUNT(*), SUM(phase='succeeded'), SUM(phase='failed'), SUM(phase='partial'), SUM(MAX(0, updatedAt-startedAt))
-         FROM operations WHERE phase<>'started' AND updatedAt < ?
-         GROUP BY 1,2,3,4,5,6`,
-      )
-      .run(startOfDay.getTime())
+      .transaction(() => {
+        /* 并发进程可能已经修完，事务内再确认一次 */
+        if (!pending()) return
+        const first = this.db
+          .prepare("SELECT MIN(date(updatedAt/1000,'unixepoch','localtime')) AS day FROM operations WHERE phase<>'started'")
+          .get() as { day: string | null }
+        if (first.day) {
+          /* 最早那天明细可能已被 7 天滚动删掉一部分，重建会低估——保留它的旧统计，只重建完整覆盖的日子 */
+          this.db.prepare('DELETE FROM activity_daily_stats WHERE day > ?').run(first.day)
+          this.db.prepare('DELETE FROM activity_hourly_stats WHERE hour >= ?').run(first.day)
+          /* unknown 是本 bug 造成的「已完成但结果丢失」，统一计入成功 */
+          this.db
+            .prepare(
+              `INSERT INTO activity_daily_stats
+                (day,source,client,projectId,domain,action,total,ok,failed,partial,durationMs)
+               SELECT strftime('%Y-%m-%d', updatedAt/1000, 'unixepoch', 'localtime'), source, COALESCE(client,''), COALESCE(projectId,''), domain, action,
+                 COUNT(*), SUM(phase IN ('succeeded','unknown')), SUM(phase='failed'), SUM(phase='partial'), SUM(MAX(0, updatedAt-startedAt))
+               FROM operations WHERE phase<>'started' AND date(updatedAt/1000,'unixepoch','localtime') > ?
+               GROUP BY 1,2,3,4,5,6`,
+            )
+            .run(first.day)
+          this.db
+            .prepare(
+              `INSERT INTO activity_hourly_stats
+                (hour,source,client,projectId,domain,action,total,ok,failed,partial,durationMs)
+               SELECT strftime('%Y-%m-%d %H', updatedAt/1000, 'unixepoch', 'localtime'), source, COALESCE(client,''), COALESCE(projectId,''), domain, action,
+                 COUNT(*), SUM(phase IN ('succeeded','unknown')), SUM(phase='failed'), SUM(phase='partial'), SUM(MAX(0, updatedAt-startedAt))
+               FROM operations WHERE phase<>'started'
+               GROUP BY 1,2,3,4,5,6`,
+            )
+            .run()
+          this.db.prepare("UPDATE operations SET statsed=1 WHERE phase<>'started'").run()
+        }
+        this.db.prepare('UPDATE stats_meta SET repaired=1, backfilled=1 WHERE singleton=1').run()
+      })
+      .immediate()
   }
-
-  private backfillDailyStats(): void {
-    this.db.exec(`CREATE TABLE IF NOT EXISTS stats_meta(singleton INTEGER PRIMARY KEY CHECK(singleton=1), backfilled INTEGER NOT NULL)`)
-    const done = (this.db.prepare('SELECT backfilled FROM stats_meta WHERE singleton=1').get() as { backfilled: number } | undefined)?.backfilled
-    if (done) return
+  /**
+   * 把还没计入统计的明细补进天 / 小时表。
+   * 靠明细上的 statsed 标记去重：finish() 实时 bump 时同一事务里置 1，
+   * 这里只捞 statsed=0 的行，多进程 / 每请求新建实例都重复执行也不会重复计。
+   */
+  private backfillStats(): void {
+    const pending = (this.db.prepare("SELECT COUNT(*) AS n FROM operations WHERE phase<>'started' AND statsed=0").get() as { n: number }).n
+    if (pending === 0) return
     this.db
-      .exec(`INSERT OR IGNORE INTO activity_daily_stats
-        (day,source,client,projectId,domain,action,total,ok,failed,partial,durationMs)
-        SELECT strftime('%Y-%m-%d', updatedAt/1000, 'unixepoch', 'localtime'), source, client, projectId, domain, action,
-          COUNT(*), SUM(phase='succeeded'), SUM(phase='failed'), SUM(phase='partial'), SUM(MAX(0, updatedAt-startedAt))
-        FROM operations WHERE phase<>'started'
-        GROUP BY 1,2,3,4,5,6`)
-    this.db.prepare('INSERT OR REPLACE INTO stats_meta VALUES(1,1)').run()
+      .transaction(() => {
+        const ids = this.db
+          .prepare("SELECT id FROM operations WHERE phase<>'started' AND statsed=0")
+          .all() as Array<{ id: string }>
+        if (!ids.length) return
+        const placeholders = ids.map(() => '?').join(',')
+        const mark = () => this.db.prepare(`UPDATE operations SET statsed=1 WHERE id IN (${placeholders})`).run(...ids.map((row) => row.id))
+        this.db
+          .prepare(`INSERT INTO activity_daily_stats(day,source,client,projectId,domain,action,total,ok,failed,partial,durationMs)
+             SELECT strftime('%Y-%m-%d', updatedAt/1000, 'unixepoch', 'localtime'), source, COALESCE(client,''), COALESCE(projectId,''), domain, action,
+               COUNT(*), SUM(phase='succeeded'), SUM(phase='failed'), SUM(phase='partial'), SUM(MAX(0, updatedAt-startedAt))
+             FROM operations WHERE id IN (${placeholders})
+             GROUP BY 1,2,3,4,5,6
+             ON CONFLICT(day,source,client,projectId,domain,action) DO UPDATE SET
+               total=total+excluded.total, ok=ok+excluded.ok, failed=failed+excluded.failed,
+               partial=partial+excluded.partial, durationMs=durationMs+excluded.durationMs`)
+          .run(...ids.map((row) => row.id))
+        this.db
+          .prepare(`INSERT INTO activity_hourly_stats(hour,source,client,projectId,domain,action,total,ok,failed,partial,durationMs)
+             SELECT strftime('%Y-%m-%d %H', updatedAt/1000, 'unixepoch', 'localtime'), source, COALESCE(client,''), COALESCE(projectId,''), domain, action,
+               COUNT(*), SUM(phase='succeeded'), SUM(phase='failed'), SUM(phase='partial'), SUM(MAX(0, updatedAt-startedAt))
+             FROM operations WHERE id IN (${placeholders})
+             GROUP BY 1,2,3,4,5,6
+             ON CONFLICT(hour,source,client,projectId,domain,action) DO UPDATE SET
+               total=total+excluded.total, ok=ok+excluded.ok, failed=failed+excluded.failed,
+               partial=partial+excluded.partial, durationMs=durationMs+excluded.durationMs`)
+          .run(...ids.map((row) => row.id))
+        mark()
+      })
+      .immediate()
   }
   private seq(): number {
     return (
@@ -275,6 +340,8 @@ export class ActivityFeed {
           durationMs: Math.max(0, now - row.startedAt),
           client: row.client,
         })
+        /* 同一事务里标记已计入，避免任何回填路径再把这条计一遍 */
+        this.db.prepare('UPDATE operations SET statsed=1 WHERE id=?').run(id)
       })
       .immediate()
   }
@@ -288,16 +355,20 @@ export class ActivityFeed {
     const ok = input.phase === 'succeeded' ? 1 : 0
     const failed = input.phase === 'failed' ? 1 : 0
     const partial = input.phase === 'partial' ? 1 : 0
+    /* 主键含可空列：SQLite 里 NULL 互不相等，ON CONFLICT 永远不命中，
+       空值必须归一成空串，否则同桶每次调用都新增一行（行数膨胀但总数仍对） */
+    const client = input.client ?? ''
+    const projectId = input.projectId ?? ''
     const columns = 'source,client,projectId,domain,action,total,ok,failed,partial,durationMs'
     const bump = (table: 'activity_daily_stats' | 'activity_hourly_stats', bucket: string, column: 'day' | 'hour') =>
       this.db
         .prepare(
           `INSERT INTO ${table}(${column},${columns})
-           VALUES(?,?,?,?,?,1,?,?,?,?)
+           VALUES(?,?,?,?,?,?,1,?,?,?,?)
            ON CONFLICT(${column},source,client,projectId,domain,action) DO UPDATE SET
              total=total+1, ok=ok+excluded.ok, failed=failed+excluded.failed, partial=partial+excluded.partial, durationMs=durationMs+excluded.durationMs`,
         )
-        .run(bucket, this.source, input.client, input.projectId, input.domain, input.action, ok, failed, partial, input.durationMs)
+        .run(bucket, this.source, client, projectId, input.domain, input.action, ok, failed, partial, input.durationMs)
     bump('activity_daily_stats', dayKey(input.at), 'day')
     bump('activity_hourly_stats', hourKey(input.at), 'hour')
   }
@@ -365,9 +436,9 @@ export class ActivityFeed {
     const { since, until, projectId, client } = options
     if (since !== undefined) { where.push(`${bucket} >= ?`); params.push(byHour ? hourKey(since) : dayKey(since)) }
     if (until !== undefined) { where.push(`${bucket} <= ?`); params.push(byHour ? `${hourKey(until)}~` : dayKey(until)) }
-    if (projectId === null) where.push('projectId IS NULL')
-    else if (projectId !== undefined) { where.push('projectId = ?'); params.push(projectId) }
-    if (client) { where.push('client = ?'); params.push(client) }
+    if (projectId === null) where.push("COALESCE(projectId,'') = ''")
+    else if (projectId !== undefined) { where.push("COALESCE(projectId,'') = ?"); params.push(projectId) }
+    if (client) { where.push("COALESCE(client,'') = ?"); params.push(client) }
     const filter = where.length ? `WHERE ${where.join(' AND ')}` : ''
     const sum = (rows: Array<Record<string, number>>) => rows.reduce<CallStatsTotals>((acc, row) => ({
       total: acc.total + row.total,
@@ -384,7 +455,7 @@ export class ActivityFeed {
         .all(...params) as Array<Record<string, number>>)
       .map((row) => ({ key: String(row.key), ...sum([row]) }))
     const clients = (this.db
-      .prepare(`SELECT DISTINCT client FROM ${table} ${filter ? `${filter} AND` : 'WHERE'} client IS NOT NULL AND client <> ''`)
+      .prepare(`SELECT DISTINCT client FROM ${table} ${filter ? `${filter} AND` : 'WHERE'} COALESCE(client,'') <> ''`)
       .all(...params) as Array<{ client: string }>).length
     const total = sum(this.db
       .prepare(`SELECT total, ok, failed, partial, durationMs FROM ${table} ${filter}`)
@@ -421,7 +492,7 @@ export class ActivityFeed {
   /** 统计表里出现过的凭证名，按最近使用排序 */
   statsClients(): string[] {
     return (this.db
-      .prepare("SELECT client FROM activity_daily_stats WHERE client IS NOT NULL AND client <> '' GROUP BY client ORDER BY MAX(day) DESC")
+      .prepare("SELECT client FROM activity_daily_stats WHERE COALESCE(client,'') <> '' GROUP BY client ORDER BY MAX(day) DESC")
       .all() as Array<{ client: string }>).map((row) => row.client)
   }
 

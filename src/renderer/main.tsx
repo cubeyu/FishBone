@@ -497,6 +497,9 @@ function App(): React.JSX.Element {
   /* 代码页签手动同步：点击后扎账并把信号传给 CodeStatsPage 重拉 */
   const [codeSyncTick, setCodeSyncTick] = useState(0)
   const [codeSyncing, setCodeSyncing] = useState(false)
+  /* 仓库采集进度：主进程每采完一仓推一次（同步按钮显示「同步中 n/m」） */
+  const [codeSyncProgress, setCodeSyncProgress] = useState<{ done: number; total: number; current: string | null } | null>(null)
+  useEffect(() => window.desktopApi?.git.onSnapshotProgress(setCodeSyncProgress), [])
   /* 最近同步时刻（毫秒）：进页签时从快照库取，手动同步后更新 */
   const [lastSyncAt, setLastSyncAt] = useState<number | null>(null)
   const runCodeSync = () => {
@@ -507,7 +510,10 @@ function App(): React.JSX.Element {
         setCodeSyncTick((t) => t + 1)
         setLastSyncAt(Date.now())
       })
-      .finally(() => setCodeSyncing(false))
+      .finally(() => {
+        setCodeSyncing(false)
+        setCodeSyncProgress(null)
+      })
   }
   /* 相对时间文案 */
   const lastSyncLabel = lastSyncAt === null ? '' : (() => {
@@ -2655,10 +2661,14 @@ function App(): React.JSX.Element {
                     type="button"
                     className="task-create"
                     disabled={codeSyncing}
-                    title="立即同步全部仓库：拉取最新 git 状态并更新快照"
+                    title={codeSyncing && codeSyncProgress?.current
+                      ? `正在采集 ${codeSyncProgress.current.split('/').pop()}…`
+                      : '立即同步全部仓库：拉取最新 git 状态并更新快照'}
                     onClick={runCodeSync}
                   >
-                    <IconCloudDownload size={14} />{codeSyncing ? '同步中…' : '同步'}
+                    <IconCloudDownload size={14} />{codeSyncing
+                      ? (codeSyncProgress && codeSyncProgress.total > 0 ? `同步中 ${codeSyncProgress.done}/${codeSyncProgress.total}` : '同步中…')
+                      : '同步'}
                   </button>
                   <button type="button" className="task-create" onClick={() => { void openEdit(active, 'dev') }}>
                     <Icon name="mcp" size={14} />{active.gitRepos?.some((r) => (r.kind ?? 'git') === 'git') ? '管理仓库' : '去绑定仓库'}

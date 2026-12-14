@@ -35,6 +35,7 @@ export function GitHeatmap({ repoPaths }: Props) {
   const [source, setSource] = useState<'snapshot' | 'git'>('snapshot')
   const [range, setRange] = useState<90 | 365>(365)
   const [loading, setLoading] = useState(true)
+  const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [hover, setHover] = useState<{ cell: { day: string; point: HeatmapPoint | null; level: 0 | 1 | 2 | 3 | 4 }; x: number; y: number; below?: boolean } | null>(null)
   const repoKey = repoPaths.join('\n')
@@ -48,21 +49,38 @@ export function GitHeatmap({ repoPaths }: Props) {
     const paths = repoKey ? repoKey.split('\n') : []
     if (paths.length === 0) { setDaily([]); setLoading(false); return }
     let alive = true
+    let pollTimer: ReturnType<typeof setTimeout> | null = null
+    const POLL_MS = 2000
+    const POLL_MAX = 30 /* 2s × 30 = 60s：给后台首算大仓的 git log 留足时间 */
+
+    /* 进页纯读库：库里有什么先画什么（pending = 数据不全，后台补算中）；
+       轮询等后台补算落库，拿到完整数据（pending=false）就收手 */
+    const fetchOnce = (attempt: number) => {
+      window.desktopApi?.git.heatmap(paths, range)
+        .then((result) => {
+          if (!alive) return
+          if (result?.ok) {
+            setTotal(result.total); setDaily(result.daily); setError('')
+            setSource(result.source ?? 'git')
+            const isPending = result.pending === true
+            setPending(isPending)
+            setLoading(false)
+            if (isPending && attempt < POLL_MAX) {
+              pollTimer = setTimeout(() => fetchOnce(attempt + 1), POLL_MS)
+            }
+          } else {
+            setDaily([]); setError(result?.error ?? '读取失败'); setPending(false); setLoading(false)
+          }
+        })
+        .catch(() => {
+          if (!alive) return
+          setDaily([]); setError('读取失败'); setPending(false); setLoading(false)
+        })
+    }
     setLoading(true)
     /* 延迟一帧再请求：让 KPI/趋势（git.summary）先走，热力图不抢首屏 */
-    const timer = setTimeout(() => {
-    window.desktopApi?.git.heatmap(paths, range)
-      .then((result) => {
-        if (!alive) return
-        if (result?.ok) {
-          setTotal(result.total); setDaily(result.daily); setError('')
-          setSource(result.source ?? 'git')
-        } else { setDaily([]); setError(result?.error ?? '读取失败') }
-      })
-      .catch(() => { if (alive) { setDaily([]); setError('读取失败') } })
-      .finally(() => { if (alive) setLoading(false) })
-    }, 60)
-    return () => { alive = false; clearTimeout(timer) }
+    const timer = setTimeout(() => fetchOnce(0), 60)
+    return () => { alive = false; clearTimeout(timer); if (pollTimer) clearTimeout(pollTimer) }
   }, [repoKey, range])
 
   /* 布局：格子按周分列（列内索引 0..6 = 周一..周日）。
@@ -121,11 +139,12 @@ export function GitHeatmap({ repoPaths }: Props) {
   if (repoPaths.length === 0) return null
 
   return (
-    <section className="dash-panel dash-heatmap">
+    <section className="dash-panel dash-heatmap" data-pending={pending ? 'true' : 'false'}>
       <div className="dash-panel-head">
         <span className="dash-panel-title">
           提交热力图
           <em className="dash-heatmap-total">近 {range === 90 ? '90' : '365'} 天 {total} 次提交</em>
+          {pending && <em className="dash-git-meta">历史数据后台补算中，稍后自动完整…</em>}
         </span>
         <span className="dash-panel-tools dash-range" role="group" aria-label="热力图时间窗">
           {([90, 365] as const).map((value) => (

@@ -1,42 +1,14 @@
 import { IconCloudDownload } from '@tabler/icons-react'
-import { Icon } from '../common/ui'
 import { useEffect, useMemo, useState } from 'react'
 import type { Project } from '../../../shared/models'
 import { HomeTrendChart, type TrendDay } from '../HomeTrendChart'
 import { GroupedStatsTable, type GroupedColumn, type GroupedRow } from '../common/GroupedStatsTable'
 import { GitHeatmap } from '../common/GitHeatmap'
 import { StatCards } from '../common/StatCard'
-
-interface RepoSummary {
-  path: string
-  name: string
-  branch: string | null
-  ahead: number | null
-  behind: number | null
-  today: { commits: number; additions: number; deletions: number }
-  commits30d: number
-  lastCommitAt: number | null
-  /** 该行快照的扎账时刻（毫秒）——数据更新时间 */
-  updatedAt: number
-  uncommitted: { additions: number; deletions: number; files: number }
-}
-interface MultiStats {
-  today: { commits: number; additions: number; deletions: number }
-  days: Array<{ day: string; commits: number; additions: number; deletions: number }>
-  commits30d: number
-  uncommitted: { additions: number; deletions: number; files: number }
-  lastCommitAt: number | null
-  repos: RepoSummary[]
-  errors: Array<{ path: string; error: string }>
-}
-interface HistoryPoint {
-  key: string
-  label: string
-  weekday?: string
-  commits: number
-  additions: number
-  deletions: number
-}
+import {
+  type HistoryPoint, type MultiStats, type TrendDays,
+  CODE_SERIES, TREND_RANGES, fmtLines, historyToTrendDays, loadGitHistory, loadGitStats, relativeTime, toTrendDays,
+} from '../common/git-stats'
 
 interface Props {
   /** 全部项目：收集它们绑定的仓库做跨项目汇总 */
@@ -46,30 +18,6 @@ interface Props {
 /* 模块级缓存：tab 切换导致组件重挂载时直接复用上次快照数据（毫秒级），
    后台拉新后静默覆盖。缓存 key = 仓库路径集。 */
 let cachedStats: { key: string; data: MultiStats } | null = null
-
-const fmtLines = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n))
-
-function relativeTime(ts: number | null): string {
-  if (!ts) return '—'
-  const diff = Date.now() - ts
-  if (diff < 3600000) return `${Math.max(1, Math.floor(diff / 60000))} 分钟前`
-  if (diff < 86400000) return `${Math.floor(diff / 3600000)} 小时前`
-  return `${Math.floor(diff / 86400000)} 天前`
-}
-
-const DAY_LABEL = ['日', '一', '二', '三', '四', '五', '六']
-const CODE_SERIES = [
-  { key: 'commits', label: '提交', unit: '次' },
-  { key: 'additions', label: '新增', unit: '行', axis: 'right' },
-  { key: 'deletions', label: '删除', unit: '行', axis: 'right' },
-] as const
-
-const TREND_RANGES = [
-  { days: 1, label: '1 天' },
-  { days: 7, label: '7 天' },
-  { days: 30, label: '30 天' },
-] as const
-type TrendDays = (typeof TREND_RANGES)[number]['days']
 
 /** repoPath → 所属项目名（表格里显示「项目 / 仓库」两行） */
 function projectOfRepos(projects: Project[]): Map<string, Project> {
@@ -94,6 +42,9 @@ export function CockpitCodePage({ projects }: Props) {
   /* 点同步：对全部仓库立即扎账（跑 git 更新快照），带进行中状态 */
   const [refreshTick, setRefreshTick] = useState(0)
   const [syncing, setSyncing] = useState(false)
+  /* 仓库采集进度：主进程每采完一仓推一次（同步按钮显示「同步中 n/m」） */
+  const [syncProgress, setSyncProgress] = useState<{ done: number; total: number; current: string | null } | null>(null)
+  useEffect(() => window.desktopApi?.git.onSnapshotProgress(setSyncProgress), [])
 
   /* 全部项目仓库去重：同一路径被两个项目绑定只算一次；只算 git 条目（设计文件单独展示） */
   const repoPaths = useMemo(() => {
@@ -106,87 +57,28 @@ export function CockpitCodePage({ projects }: Props) {
   const repoKey = repoPaths.join('\n')
   const projectByRepo = useMemo(() => projectOfRepos(projects), [projects])
 
-  /* 进页数据流（快照优先，零等待 git）：
-     1. 模块缓存命中 → 同步渲染
-     2. git.summary（纯读 SQLite，~60ms）→ 渲染；主进程发现本小时没扎账会后台补
-     3. 补扎完成后（summary 返回的 currentHour ≠ snapshotHour 时延迟重拉）→ 静默刷新
-     git 实时统计（~3s）只在后台扎账时跑，页面永远不阻塞。 */
+  /* 进页数据流：模块缓存命中同步渲染，否则纯读快照库；缺口才轮询（详见 loadGitStats） */
   useEffect(() => {
     const paths = repoKey ? repoKey.split('\n') : []
     if (paths.length === 0) { setStats(null); setLoading(false); return }
-    let alive = true
-    const api = window.desktopApi
-
-    /* 缓存命中直接用 */
     if (cachedStats && cachedStats.key === repoKey) {
       setStats(cachedStats.data)
       setLoading(false)
     } else {
       setLoading(true)
     }
-
-    api?.git.summary(paths).then((snap) => {
-      if (!alive || !snap.summary) { setLoading(false); return }
-      const repos: RepoSummary[] = snap.summary.repos.map((r) => ({
-        path: r.path, name: r.name, branch: r.branch, ahead: r.ahead, behind: r.behind,
-        today: { commits: r.todayCommits, additions: r.todayAdditions, deletions: r.todayDeletions },
-        commits30d: r.commits30d, lastCommitAt: r.lastCommitAt, updatedAt: r.updatedAt,
-        uncommitted: { additions: r.uncommittedAdditions, deletions: r.uncommittedDeletions, files: r.uncommittedFiles },
-      }))
-      /* 7 天曲线：多仓按日合并 */
-      const dayMap = new Map<string, { day: string; commits: number; additions: number; deletions: number }>()
-      for (const r of snap.summary.repos) {
-        for (const d of r.days7) {
-          const entry = dayMap.get(d.day) ?? { day: d.day, commits: 0, additions: 0, deletions: 0 }
-          entry.commits += d.commits; entry.additions += d.additions; entry.deletions += d.deletions
-          dayMap.set(d.day, entry)
-        }
-      }
-      const data: MultiStats = {
-        today: {
-          commits: repos.reduce((sum, r) => sum + r.today.commits, 0),
-          additions: repos.reduce((sum, r) => sum + r.today.additions, 0),
-          deletions: repos.reduce((sum, r) => sum + r.today.deletions, 0),
-        },
-        days: [...dayMap.values()].sort((a, b) => a.day.localeCompare(b.day)),
-        commits30d: repos.reduce((sum, r) => sum + r.commits30d, 0),
-        uncommitted: {
-          additions: repos.reduce((sum, r) => sum + r.uncommitted.additions, 0),
-          deletions: repos.reduce((sum, r) => sum + r.uncommitted.deletions, 0),
-          files: repos.reduce((sum, r) => sum + r.uncommitted.files, 0),
-        },
-        lastCommitAt: repos.reduce<number | null>((max, r) => r.lastCommitAt && (!max || r.lastCommitAt > max) ? r.lastCommitAt : max, null),
-        repos, errors: [],
-      }
-      if (!alive) return
-      setStats(data)
-      setError('')
-      setLoading(false)
-      cachedStats = { key: repoKey, data }
-      /* 本小时快照缺失（刚启动/隔小时回来）：后台补扎完成后重拉一次 */
-      if (snap.snapshotHour !== snap.currentHour) {
-        setTimeout(() => {
-          if (!alive) return
-          api?.git.summary(paths).then((fresh) => {
-            if (!alive || !fresh.summary || fresh.snapshotHour === snap.snapshotHour) return
-            /* 补扎后有新数据：触发一次重拉（复用本 effect 逻辑） */
-            setRefreshTick((t) => t + 1)
-          }).catch(() => undefined)
-        }, 2500)
-      }
-    }).catch(() => { if (alive) setLoading(false) })
-    return () => { alive = false }
+    return loadGitStats(
+      paths,
+      (data) => { setStats(data); setError(''); setLoading(false); cachedStats = { key: repoKey, data } },
+      () => setLoading(false),
+    )
   }, [repoKey, refreshTick])
 
-  /* 1/30 天走快照 history（回退 git log）；7 天直接用实时 stats.days */
+  /* 1/30 天走快照 history（回退 git log）；7 天直接用 stats.days */
   useEffect(() => {
     const paths = repoKey ? repoKey.split('\n') : []
     if (paths.length === 0 || trendDays === 7) { setHistoryPoints(null); return }
-    let alive = true
-    window.desktopApi?.git.history(paths, trendDays)
-      .then((result) => { if (alive) setHistoryPoints(result?.ok ? result.points : null) })
-      .catch(() => { if (alive) setHistoryPoints(null) })
-    return () => { alive = false }
+    return loadGitHistory(paths, trendDays, setHistoryPoints)
   }, [repoKey, trendDays])
 
   const toggleSeries = (key: string) => setHiddenSeries((prev) => {
@@ -214,8 +106,8 @@ export function CockpitCodePage({ projects }: Props) {
       <div className="cockpit calls-page">
       <section className="dash-panel">
         <div className="dash-git-bind">
-          <span className="dash-git-error">{error || '仓库不可用'}</span>
-          <span>到各项目的「编辑项目 → 开发配置」检查仓库路径。</span>
+          <span className="dash-git-error">{error || '仓库数据还没采集完成'}</span>
+          <span>刚绑定的仓库几分钟内会自动采集，或点右上角「同步」立即采集；若一直提示，再到各项目的「编辑项目 → 开发配置」检查路径。</span>
         </div>
       </section>
       </div>
@@ -227,17 +119,8 @@ export function CockpitCodePage({ projects }: Props) {
   const boundProjects = new Set(repoPaths.map((p) => projectByRepo.get(p)?.id).filter(Boolean)).size
 
   const trendChartData: TrendDay[] = trendDays === 7
-    ? stats.days.map((d) => {
-        const date = new Date(`${d.day}T00:00:00`)
-        return {
-          key: d.day, label: d.day.slice(5).replace('-', '/'), weekday: `周${DAY_LABEL[date.getDay()]}`,
-          commits: d.commits, additions: d.additions, deletions: d.deletions,
-        }
-      })
-    : (historyPoints ?? []).map((p) => ({
-        key: p.key, label: p.label, weekday: p.weekday ?? '',
-        commits: p.commits, additions: p.additions, deletions: p.deletions,
-      }))
+    ? toTrendDays(stats.days)
+    : historyToTrendDays(historyPoints ?? [])
 
   /* 仓库明细表：项目 × 仓库 |（分隔）| 已提交组 |（分隔）| 未提交组 |（分隔）| 最近提交 */
   /* 11 列 + 3 分隔列在面板内放得下：压缩最小宽，内容（数字短）不受影响 */
@@ -341,17 +224,21 @@ export function CockpitCodePage({ projects }: Props) {
             type="button"
             className="set-btn"
             disabled={syncing}
-            title="立即同步全部仓库：拉取最新 git 状态并更新快照"
             onClick={() => {
               if (syncing) return
               setSyncing(true)
               window.desktopApi?.git.snapshotNow()
                 .then(() => setRefreshTick((t) => t + 1))
-                .finally(() => setSyncing(false))
+                .finally(() => { setSyncing(false); setSyncProgress(null) })
             }}
+            title={syncing && syncProgress?.current
+              ? `正在采集 ${syncProgress.current.split('/').pop()}…`
+              : '立即同步全部仓库：拉取最新 git 状态并更新快照'}
           >
             <IconCloudDownload size={14} aria-hidden="true" />
-            {syncing ? '同步中…' : '同步'}
+            {syncing
+              ? (syncProgress && syncProgress.total > 0 ? `同步中 ${syncProgress.done}/${syncProgress.total}` : '同步中…')
+              : '同步'}
           </button>
         </div>
       </header>

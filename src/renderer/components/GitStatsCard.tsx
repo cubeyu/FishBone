@@ -1,31 +1,12 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ProjectRepo } from '../../shared/models'
-import { HomeTrendChart, type TrendDay, type TrendSeriesDef } from './HomeTrendChart'
-import { Icon } from './common/ui'
+import { HomeTrendChart, type TrendDay } from './HomeTrendChart'
 import { GroupedStatsTable, type GroupedColumn, type GroupedRow } from './common/GroupedStatsTable'
 import { GitHeatmap } from './common/GitHeatmap'
-
-interface DayStats { day: string; commits: number; additions: number; deletions: number }
-interface RepoSummary {
-  path: string
-  name: string
-  branch: string | null
-  ahead: number | null
-  behind: number | null
-  today: { commits: number; additions: number; deletions: number }
-  commits30d: number
-  lastCommitAt: number | null
-  uncommitted: { additions: number; deletions: number; files: number }
-}
-interface MultiStats {
-  today: { commits: number; additions: number; deletions: number }
-  days: DayStats[]
-  commits30d: number
-  uncommitted: { additions: number; deletions: number; files: number }
-  lastCommitAt: number | null
-  repos: RepoSummary[]
-  errors: Array<{ path: string; error: string }>
-}
+import {
+  type HistoryPoint, type MultiStats, type RepoSummary, type TrendDays,
+  CODE_SERIES, TREND_RANGES, fmtLines, historyToTrendDays, loadGitHistory, loadGitStats, relativeTime, toTrendDays,
+} from './common/git-stats'
 
 interface Props {
   /** 项目绑定的仓库列表；空 = 未绑定 */
@@ -34,62 +15,11 @@ interface Props {
   syncSignal?: number
 }
 
-const fmtLines = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n))
-
-/** 相对时间：最近提交的「x 分钟前」 */
-function relativeTime(ts: number | null): string {
-  if (!ts) return '—'
-  const diff = Date.now() - ts
-  if (diff < 3600000) return `${Math.max(1, Math.floor(diff / 60000))} 分钟前`
-  if (diff < 86400000) return `${Math.floor(diff / 3600000)} 小时前`
-  return `${Math.floor(diff / 86400000)} 天前`
-}
-
-const DAY_LABEL = ['日', '一', '二', '三', '四', '五', '六']
-/* 代码曲线的三维度：提交次数量纲小走左轴，新增/删除行数走右轴 */
-const CODE_SERIES: readonly TrendSeriesDef[] = [
-  { key: 'commits', label: '提交', unit: '次' },
-  { key: 'additions', label: '新增', unit: '行', axis: 'right' },
-  { key: 'deletions', label: '删除', unit: '行', axis: 'right' },
-]
-
-/** 把 git 日统计转成 HomeTrendChart 需要的行：label 月/日、weekday 周几 */
-function toTrendDays(days: DayStats[]): TrendDay[] {
-  return days.map((d) => {
-    const date = new Date(`${d.day}T00:00:00`)
-    return {
-      key: d.day,
-      label: d.day.slice(5).replace('-', '/'),
-      weekday: `周${DAY_LABEL[date.getDay()]}`,
-      commits: d.commits,
-      additions: d.additions,
-      deletions: d.deletions,
-    }
-  })
-}
-
-/** git:history 返回的点（快照优先回退 git log） */
-interface HistoryPoint {
-  key: string
-  label: string
-  weekday?: string
-  commits: number
-  additions: number
-  deletions: number
-}
-
-/** 时间窗选项：1 天 = 小时点，7/30 天 = 日点 */
-const TREND_RANGES = [
-  { days: 1, label: '1 天' },
-  { days: 7, label: '7 天' },
-  { days: 30, label: '30 天' },
-] as const
-type TrendDays = (typeof TREND_RANGES)[number]['days']
-
 /**
  * 项目概况「代码」页签：布局与「数据」模块同构——
  * KPI 行（今日提交/新增/删除、近 30 天、仓库数）→ 主工作面（7 天代码趋势 | 各仓库表 + 未提交改动）
  * → 页尾统计说明。未绑定时收起为一行引导；仓库失效时给出重新绑定入口。
+ * 数据逻辑（类型/映射/轮询）在 common/git-stats.ts，与驾驶舱代码页共用。
  */
 export function CodeStatsPage({ repos, syncSignal = 0 }: Props) {
   const [stats, setStats] = useState<MultiStats | null>(null)
@@ -110,97 +40,19 @@ export function CodeStatsPage({ repos, syncSignal = 0 }: Props) {
   useEffect(() => {
     const paths = repoKey ? repoKey.split('\n') : []
     if (paths.length === 0 || trendDays === 7) { setHistoryPoints(null); return }
-    let alive = true
-    window.desktopApi?.git.history(paths, trendDays)
-      .then((result) => { if (alive) setHistoryPoints(result?.ok ? result.points : null) })
-      .catch(() => { if (alive) setHistoryPoints(null) })
-    return () => { alive = false }
+    return loadGitHistory(paths, trendDays, setHistoryPoints)
   }, [repoKey, trendDays, syncSignal])
 
-  /* 进页数据流（与首页控制舱同源）：git.summary 纯读快照库毫秒级返回；
-     本小时没扎账由主进程后台补，2.5s 后重拉一次静默刷新。git 实时统计不再阻塞页面 */
+  /* 进页数据流：纯读快照库，缺口才轮询（详见 loadGitStats） */
   useEffect(() => {
     const paths = repoKey ? repoKey.split('\n') : []
     if (paths.length === 0) { setStats(null); setLoading(false); return }
-    let alive = true
-    const api = window.desktopApi
     setLoading(true)
-    api?.git.summary(paths).then((snap) => {
-      if (!alive || !snap.summary) { if (alive) setLoading(false); return }
-      const repos: RepoSummary[] = snap.summary.repos.map((r) => ({
-        path: r.path, name: r.name, branch: r.branch, ahead: r.ahead, behind: r.behind,
-        today: { commits: r.todayCommits, additions: r.todayAdditions, deletions: r.todayDeletions },
-        commits30d: r.commits30d, lastCommitAt: r.lastCommitAt,
-        uncommitted: { additions: r.uncommittedAdditions, deletions: r.uncommittedDeletions, files: r.uncommittedFiles },
-      }))
-      const dayMap = new Map<string, DayStats>()
-      for (const r of snap.summary.repos) {
-        for (const d of r.days7) {
-          const entry = dayMap.get(d.day) ?? { day: d.day, commits: 0, additions: 0, deletions: 0 }
-          entry.commits += d.commits; entry.additions += d.additions; entry.deletions += d.deletions
-          dayMap.set(d.day, entry)
-        }
-      }
-      setStats({
-        today: {
-          commits: repos.reduce((sum, r) => sum + r.today.commits, 0),
-          additions: repos.reduce((sum, r) => sum + r.today.additions, 0),
-          deletions: repos.reduce((sum, r) => sum + r.today.deletions, 0),
-        },
-        days: [...dayMap.values()].sort((a, b) => a.day.localeCompare(b.day)),
-        commits30d: repos.reduce((sum, r) => sum + r.commits30d, 0),
-        uncommitted: {
-          additions: repos.reduce((sum, r) => sum + r.uncommitted.additions, 0),
-          deletions: repos.reduce((sum, r) => sum + r.uncommitted.deletions, 0),
-          files: repos.reduce((sum, r) => sum + r.uncommitted.files, 0),
-        },
-        lastCommitAt: repos.reduce<number | null>((max, r) => r.lastCommitAt && (!max || r.lastCommitAt > max) ? r.lastCommitAt : max, null),
-        repos, errors: [],
-      })
-      setError('')
-      setLoading(false)
-      /* 本小时快照缺失：后台补扎完成后重拉一次 */
-      if (snap.snapshotHour !== snap.currentHour) {
-        setTimeout(() => {
-          if (!alive) return
-          api?.git.summary(paths).then((fresh) => {
-            if (!alive || !fresh.summary || fresh.snapshotHour === snap.snapshotHour) return
-            /* 补扎后有新数据：直接用 fresh 更新 */
-            const repos2: RepoSummary[] = fresh.summary.repos.map((r) => ({
-              path: r.path, name: r.name, branch: r.branch, ahead: r.ahead, behind: r.behind,
-              today: { commits: r.todayCommits, additions: r.todayAdditions, deletions: r.todayDeletions },
-              commits30d: r.commits30d, lastCommitAt: r.lastCommitAt,
-              uncommitted: { additions: r.uncommittedAdditions, deletions: r.uncommittedDeletions, files: r.uncommittedFiles },
-            }))
-            const dayMap2 = new Map<string, DayStats>()
-            for (const r of fresh.summary.repos) {
-              for (const d of r.days7) {
-                const entry = dayMap2.get(d.day) ?? { day: d.day, commits: 0, additions: 0, deletions: 0 }
-                entry.commits += d.commits; entry.additions += d.additions; entry.deletions += d.deletions
-                dayMap2.set(d.day, entry)
-              }
-            }
-            setStats({
-              today: {
-                commits: repos2.reduce((sum, r) => sum + r.today.commits, 0),
-                additions: repos2.reduce((sum, r) => sum + r.today.additions, 0),
-                deletions: repos2.reduce((sum, r) => sum + r.today.deletions, 0),
-              },
-              days: [...dayMap2.values()].sort((a, b) => a.day.localeCompare(b.day)),
-              commits30d: repos2.reduce((sum, r) => sum + r.commits30d, 0),
-              uncommitted: {
-                additions: repos2.reduce((sum, r) => sum + r.uncommitted.additions, 0),
-                deletions: repos2.reduce((sum, r) => sum + r.uncommitted.deletions, 0),
-                files: repos2.reduce((sum, r) => sum + r.uncommitted.files, 0),
-              },
-              lastCommitAt: repos2.reduce<number | null>((max, r) => r.lastCommitAt && (!max || r.lastCommitAt > max) ? r.lastCommitAt : max, null),
-              repos: repos2, errors: [],
-            })
-          }).catch(() => undefined)
-        }, 2500)
-      }
-    }).catch(() => { if (alive) setLoading(false) })
-    return () => { alive = false }
+    return loadGitStats(
+      paths,
+      (data) => { setStats(data); setError(''); setLoading(false) },
+      () => setLoading(false),
+    )
   }, [repoKey, syncSignal])
 
   /* 未绑定：一行引导，不占页面空间 */
@@ -222,8 +74,8 @@ export function CodeStatsPage({ repos, syncSignal = 0 }: Props) {
     return (
       <section className="dash-panel">
         <div className="dash-git-bind">
-          <span className="dash-git-error">{error || '仓库不可用'}</span>
-          <span>点右上角「管理仓库」检查绑定路径。</span>
+          <span className="dash-git-error">{error || '仓库数据还没采集完成'}</span>
+          <span>刚绑定的仓库几分钟内会自动采集，或点右上角「同步」立即采集；若一直提示，再到「管理仓库」检查绑定路径。</span>
         </div>
       </section>
     )
@@ -234,14 +86,7 @@ export function CodeStatsPage({ repos, syncSignal = 0 }: Props) {
   /* 趋势数据源：7 天用 stats.days（实时）；1/30 天用 history 快照点（可能还没回来 → 空图） */
   const trendChartData: TrendDay[] = trendDays === 7
     ? toTrendDays(stats.days)
-    : (historyPoints ?? []).map((p) => ({
-        key: p.key,
-        label: p.label,
-        weekday: p.weekday ?? '',
-        commits: p.commits,
-        additions: p.additions,
-        deletions: p.deletions,
-      }))
+    : historyToTrendDays(historyPoints ?? [])
   /* KPI 的 7 天迷你柱：只有提交量适合做火花线 */
   const spark = stats.days.map((d) => d.commits)
 

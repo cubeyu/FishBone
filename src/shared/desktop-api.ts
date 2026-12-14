@@ -506,8 +506,8 @@ export interface DesktopApi {
       /** true = 库里数据不全，已开始后台补算；daily 是已有部分，轮询等补齐 */
       pending?: boolean
     }>
-    /** 立即扎账一轮：等这一轮跑完再返回（并发触发时与在跑的轮次合并） */
-    snapshotNow(): Promise<{ hour: string }>
+    /** 立即扎账一轮：等这一轮跑完再返回（并发触发时与在跑的轮次合并）。传 repoPaths 只扎这些仓库（项目页同步）；省略 = 全部项目仓库 */
+    snapshotNow(repoPaths?: string[]): Promise<{ hour: string }>
     /** 扎账进度：每仓完成推一次；返回取消订阅函数 */
     onSnapshotProgress(callback: (progress: { done: number; total: number; current: string | null }) => void): () => void
     /** 快照汇总（毫秒级，纯读库）：各仓最近快照含完整页面数据；后台自动补本小时的账 */

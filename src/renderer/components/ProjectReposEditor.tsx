@@ -116,22 +116,42 @@ export function ProjectReposEditor({ repos, onChange, toolbarSlot, defaultDir }:
         const roots = new Set(found)
         if (probeRoot) roots.add(probeRoot)
 
-        const known = new Set(repos.map((repo) => repo.path))
         const next = [...repos]
-        if (!known.has(dir)) next.push({ path: dir, source: 'manual', kind: 'folder' })
         const added: ProjectRepo[] = []
+        let changed = false
+        /* 所选目录本身就是 git 仓库根：它只能作为仓库条目存在（库里主键是 projectId+path，
+           同一路径不能再存一条 folder）；历史误存成 folder 的旧数据在这里就地改回 git 条目 */
+        const dirIsRepo = roots.has(dir)
+        const dirIndex = next.findIndex((repo) => repo.path === dir)
+        if (dirIsRepo) {
+          if (dirIndex < 0) {
+            added.push({ path: dir, source: 'manual', kind: 'git' })
+          } else if (next[dirIndex].kind === 'folder') {
+            const { parent: _dropped, ...rest } = next[dirIndex]
+            next[dirIndex] = { ...rest, kind: 'git' }
+            changed = true
+          }
+        } else if (dirIndex < 0) {
+          next.push({ path: dir, source: 'manual', kind: 'folder' })
+          changed = true
+        }
+        const known = new Set(repos.map((repo) => repo.path))
         for (const root of roots) {
+          if (root === dir) continue /* 目录自身已在上面处理 */
           if (known.has(root)) {
             /* 旧独立条目收编进文件夹：更新 parent 指向 */
             const idx = next.findIndex((r) => r.path === root)
-            if (idx >= 0 && next[idx].parent !== dir) next[idx] = { ...next[idx], parent: dir }
+            if (idx >= 0 && next[idx].parent !== dir) {
+              next[idx] = { ...next[idx], parent: dir }
+              changed = true
+            }
             continue
           }
           added.push({ path: root, source: 'auto', kind: 'git', parent: dir })
         }
         /* 新发现的仓库要真正入列：added 只负责计数与探测，不拼进 next 会出现「新增 7 个」但列表不显示 */
         if (added.length > 0) next.push(...added)
-        if (added.length > 0 || next.length !== repos.length) onChange(next)
+        if (added.length > 0 || changed) onChange(next)
         for (const repo of added) probeOne(repo.path)
 
         const repoCount = added.filter((r) => (r.kind ?? 'git') === 'git').length

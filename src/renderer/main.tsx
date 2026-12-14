@@ -505,7 +505,9 @@ function App(): React.JSX.Element {
   const runCodeSync = () => {
     if (codeSyncing) return
     setCodeSyncing(true)
-    window.desktopApi?.git.snapshotNow()
+    /* 项目页「同步」只采当前项目绑定的 git 仓库；全部仓库的全量同步在驾驶舱代码页 */
+    const paths = (active?.gitRepos ?? []).filter((r) => (r.kind ?? 'git') === 'git').map((r) => r.path)
+    window.desktopApi?.git.snapshotNow(paths)
       .then(() => {
         setCodeSyncTick((t) => t + 1)
         setLastSyncAt(Date.now())
@@ -2663,7 +2665,7 @@ function App(): React.JSX.Element {
                     disabled={codeSyncing}
                     title={codeSyncing && codeSyncProgress?.current
                       ? `正在采集 ${codeSyncProgress.current.split('/').pop()}…`
-                      : '立即同步全部仓库：拉取最新 git 状态并更新快照'}
+                      : '立即同步当前项目的仓库：拉取最新 git 状态并更新快照'}
                     onClick={runCodeSync}
                   >
                     <IconCloudDownload size={14} />{codeSyncing

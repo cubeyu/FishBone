@@ -149,33 +149,46 @@ let activityCache: ActivitySnapshot = emptyActivitySnapshot()
 const gitSnapshots = openGitSnapshotStore(userDataDir)
 let gitSnapshotTimer: NodeJS.Timeout | null = null
 
-/** 扎账一轮：收集全部项目的仓库去重后逐仓采快照（async 并发 3，不阻塞主进程）；
- * 采不到的仓跳过。同一时刻只跑一轮（手动同步 / 整点 / 自动补扎共享同一个 Promise，
- * 并发触发直接复用在跑的那轮）。每仓完成广播 git:snapshot-progress 给渲染层显示进度 */
-let gitTickPromise: Promise<boolean> | null = null
-function runGitSnapshotTick(): Promise<boolean> {
-  if (gitTickPromise) return gitTickPromise
-  gitTickPromise = (async () => {
+/** 全部项目绑定的 git 仓库路径去重（folder 是一对多绑定的容器条目，不采集；设计文件同理不进 git 统计） */
+function allGitRepoPaths(): string[] {
+  const paths = new Set<string>()
+  for (const project of database.listProjects()) {
+    for (const repo of project.gitRepos ?? []) {
+      if ((repo.kind ?? 'git') === 'git') paths.add(repo.path)
+    }
+  }
+  return [...paths]
+}
+
+/** 扎账一轮：逐仓采快照（async 并发 3，不阻塞主进程）；采不到的仓跳过。
+ * onlyPaths 给定时只采这些仓库（项目页「同步」），省略 = 全部项目仓库（整点扎账 / 驾驶舱）。
+ * 同一时刻只跑一轮：在跑的一轮覆盖本次请求的仓库就直接复用；不覆盖则等它收尾后再跑自己的，
+ * 不能把「只采子集」的请求误当成整轮（否则别的项目仓库会被漏掉）。每仓完成广播进度 */
+let gitTick: { promise: Promise<boolean>; paths: Set<string>; full: boolean } | null = null
+function runGitSnapshotTick(onlyPaths?: string[]): Promise<boolean> {
+  const requested = onlyPaths && onlyPaths.length > 0 ? [...new Set(onlyPaths)] : null
+  if (gitTick) {
+    const covered = requested === null ? gitTick.full : requested.every((p) => gitTick!.paths.has(p))
+    if (covered) return gitTick.promise
+    return gitTick.promise.then(() => runGitSnapshotTick(onlyPaths))
+  }
+  const paths = requested ?? allGitRepoPaths()
+  if (paths.length === 0) return Promise.resolve(true)
+  const tick = { paths: new Set(paths), full: requested === null } as { paths: Set<string>; full: boolean; promise: Promise<boolean> }
+  tick.promise = (async () => {
     try {
-      const paths = new Set<string>()
-      for (const project of database.listProjects()) {
-        for (const repo of project.gitRepos ?? []) {
-          /* folder 是一对多绑定的容器条目，不采集（采必失败）；设计文件同理不进 git 统计 */
-          if ((repo.kind ?? 'git') === 'git') paths.add(repo.path)
-        }
-      }
-      if (paths.size === 0) return true
       const send = (p: GitSnapshotProgress) => mainWindow?.webContents.send('git:snapshot-progress', p)
-      const count = await takeGitSnapshots(gitSnapshots, [...paths], readGitSnapshot, send)
-      return count > 0 || paths.size === 0
+      const count = await takeGitSnapshots(gitSnapshots, paths, readGitSnapshot, send)
+      return count > 0 || paths.length === 0
     } catch {
       /* 快照失败不影响主流程，下小时再试 */
       return false
     } finally {
-      gitTickPromise = null
+      if (gitTick === tick) gitTick = null
     }
   })()
-  return gitTickPromise
+  gitTick = tick
+  return tick.promise
 }
 
 /* 页面触发的自动补扎（请求的仓库快照有缺口时）：排队去重 + 节流，
@@ -1011,9 +1024,10 @@ function registerIpc(): void {
   ipcMain.handle('git:heatmap', (_event, repoPaths: string[], days: 90 | 365) =>
     queryGitHeatmap(gitSnapshots, repoPaths, { days }))
 
-  /* 手动触发一次扎账（同步按钮）：等这一轮跑完再返回，让按钮态与真实进度同步 */
-  ipcMain.handle('git:snapshot-now', async () => {
-    await runGitSnapshotTick()
+  /* 手动触发一次扎账（同步按钮）：等这一轮跑完再返回，让按钮态与真实进度同步。
+     repoPaths 给定时只采这些仓库（项目页「同步」＝ 当前项目的 git 仓库）；省略 = 全部仓库 */
+  ipcMain.handle('git:snapshot-now', async (_event, repoPaths?: string[]) => {
+    await runGitSnapshotTick(Array.isArray(repoPaths) ? repoPaths : undefined)
     return { hour: localHourKey(Date.now()) }
   })
 

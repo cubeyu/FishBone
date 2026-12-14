@@ -229,7 +229,7 @@ const api: DesktopApi = {
     stats: (repoPaths) => ipcRenderer.invoke('git:stats', repoPaths),
     heatmap: (repoPaths, days) => ipcRenderer.invoke('git:heatmap', repoPaths, days),
     history: (repoPaths, days) => ipcRenderer.invoke('git:history', repoPaths, days),
-    snapshotNow: () => ipcRenderer.invoke('git:snapshot-now'),
+    snapshotNow: (repoPaths?: string[]) => ipcRenderer.invoke('git:snapshot-now', repoPaths),
     summary: (repoPaths) => ipcRenderer.invoke('git:summary', repoPaths),
     onSnapshotProgress: (callback) => {
       const listener = (_event: unknown, progress: Parameters<typeof callback>[0]) => callback(progress)

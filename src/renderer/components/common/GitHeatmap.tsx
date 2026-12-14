@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { Popover } from './Popover'
 
 interface HeatmapPoint {
   day: string
@@ -40,9 +41,13 @@ export function GitHeatmap({ repoPaths, repoLabels }: Props) {
   const [loading, setLoading] = useState(true)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
-  const [hover, setHover] = useState<{ cell: { day: string; point: HeatmapPoint | null; level: 0 | 1 | 2 | 3 | 4 }; x: number; y: number; below?: boolean; repos: Array<{ label: string; commits: number }> } | null>(null)
+  const [hover, setHover] = useState<{
+    cell: { day: string; point: HeatmapPoint | null; level: 0 | 1 | 2 | 3 | 4 }
+    /** 视口坐标锚点（格子中心），tooltip 走 Popover portal 到 body，不被表格/面板遮挡 */
+    point: { x: number; y: number }
+    repos: Array<{ label: string; commits: number }>
+  } | null>(null)
   const repoKey = repoPaths.join('\n')
-  const tipHostRef = useRef<HTMLDivElement | null>(null)
   const todayKey = useMemo(() => {
     const d = new Date()
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -168,7 +173,7 @@ export function GitHeatmap({ repoPaths, repoLabels }: Props) {
       ) : error && daily.length === 0 ? (
         <p className="dash-git-hint">{error}</p>
       ) : (
-        <div className="dash-heatmap-scroll" ref={tipHostRef}>
+        <div className="dash-heatmap-scroll">
           <div className="dash-heatmap-grid" role="img" aria-label={`近 ${range} 天 ${total} 次提交的热力图`}>
             {/* 月份标签行：与格子行同一套列宽，标签落在每月首日所在列（左对齐 = 对齐月起点） */}
             <div className="dash-heatmap-row is-months" style={{ gridTemplateColumns: `34px repeat(${weeks.length}, 1fr)` }}>
@@ -207,12 +212,12 @@ export function GitHeatmap({ repoPaths, repoLabels }: Props) {
                       key={`${dow}-${col}`}
                       onMouseEnter={(e) => {
                         const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
-                        const host = tipHostRef.current?.getBoundingClientRect()
-                        if (!host) return
-                        /* 坐标相对滚动容器；卡片尺寸已知（约 170x52），clamp 保证完整可见 */
-                        const x = Math.max(90, Math.min(rect.left - host.left + rect.width / 2, host.width - 90))
-                        const showBelow = rect.top - host.top < 80
-                        setHover({ cell, x, y: showBelow ? rect.bottom - host.top + 8 : rect.top - host.top - 8, below: showBelow, repos: dayRepos })
+                        /* 视口坐标：格子中心底边，交给 Popover 做翻转/收边 */
+                        setHover({
+                          cell,
+                          point: { x: rect.left + rect.width / 2, y: rect.bottom },
+                          repos: dayRepos,
+                        })
                       }}
                       onMouseLeave={() => setHover(null)}
                     />
@@ -229,54 +234,57 @@ export function GitHeatmap({ repoPaths, repoLabels }: Props) {
               <span>多</span>
             </div>
           </div>
-          {/* hover 卡片：absolute 定位在滚动容器内，跟随格子位置 */}
-          {hover && (
-            <div
-              className="dash-heatmap-tip"
-              style={{
-                left: hover.x,
-                top: hover.y,
-                transform: hover.below ? 'translate(-50%, 0)' : 'translate(-50%, -100%)',
-              }}
-              role="tooltip"
-            >
-              <div className="dash-heatmap-tip-day">
-                {hover.cell.day} 周{DAY_LABEL[new Date(`${hover.cell.day}T00:00:00`).getDay()]}
-                {!hover.cell.point && (
-              <em className="dash-heatmap-tip-out">
-                {hover.cell.day > todayKey ? '（未来）' : '（窗口外）'}
-              </em>
-            )}
-              </div>
-              {hover.cell.point ? (
-                <div className="dash-heatmap-tip-num">
-                  {hover.cell.point.commits} 次提交
-                  {hover.cell.point.additions > 0 || hover.cell.point.deletions > 0 ? (
-                    <span className="dash-heatmap-tip-delta">
-                      <em className="is-add">+{hover.cell.point.additions}</em>
-                      <em className="is-del">−{hover.cell.point.deletions}</em>
-                    </span>
-                  ) : null}
-                </div>
-              ) : (
-                <div className="dash-heatmap-tip-num is-zero">无提交数据</div>
-              )}
-              {/* 多仓拆分：项目绑了多个仓就显示（单仓项目的合计就是它本身，不重复）；
-                  每仓一行只列当日有提交的仓，跨仓时显示「项目 · 仓库」 */}
-              {perRepo.length > 1 && hover.repos.length > 0 && (
-                <div className="dash-heatmap-tip-repos">
-                  {hover.repos.map((r) => (
-                    <span className="dash-heatmap-tip-repo" key={r.label}>
-                      <em>{r.label}</em>
-                      <b>{r.commits} 次</b>
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
         </div>
       )}
+
+      {/* hover 卡片：portal 到 body 顶层，不被仓库表格 / 面板遮挡；贴边自动翻转与收进窗口 */}
+      <Popover
+        open={hover !== null}
+        point={hover?.point ?? null}
+        autoWidth
+        minWidth={170}
+        maxWidth={320}
+        estimatedHeight={hover && perRepo.length > 1 && hover.repos.length > 0 ? 60 + hover.repos.length * 18 : 60}
+        className="dash-heatmap-tip-layer"
+      >
+        {hover && (
+          <div className="dash-heatmap-tip" role="tooltip">
+            <div className="dash-heatmap-tip-day">
+              {hover.cell.day} 周{DAY_LABEL[new Date(`${hover.cell.day}T00:00:00`).getDay()]}
+              {!hover.cell.point && (
+                <em className="dash-heatmap-tip-out">
+                  {hover.cell.day > todayKey ? '（未来）' : '（窗口外）'}
+                </em>
+              )}
+            </div>
+            {hover.cell.point ? (
+              <div className="dash-heatmap-tip-num">
+                {hover.cell.point.commits} 次提交
+                {hover.cell.point.additions > 0 || hover.cell.point.deletions > 0 ? (
+                  <span className="dash-heatmap-tip-delta">
+                    <em className="is-add">+{hover.cell.point.additions}</em>
+                    <em className="is-del">−{hover.cell.point.deletions}</em>
+                  </span>
+                ) : null}
+              </div>
+            ) : (
+              <div className="dash-heatmap-tip-num is-zero">无提交数据</div>
+            )}
+            {/* 多仓拆分：项目绑了多个仓就显示（单仓项目的合计就是它本身，不重复）；
+                每仓一行只列当日有提交的仓，跨仓时显示「项目 · 仓库」 */}
+            {perRepo.length > 1 && hover.repos.length > 0 && (
+              <div className="dash-heatmap-tip-repos">
+                {hover.repos.map((r) => (
+                  <span className="dash-heatmap-tip-repo" key={r.label}>
+                    <em>{r.label}</em>
+                    <b>{r.commits} 次</b>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </Popover>
     </section>
   )
 }

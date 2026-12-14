@@ -8438,14 +8438,12 @@ button.stat-card:hover { background: var(--fill-hover); transform: translateY(-1
 .dash-heatmap-cell:not(.l0) { cursor: pointer; }
 .dash-heatmap-cell:hover { outline: 1.5px solid var(--ink); outline-offset: 0.5px; }
 .dash-heatmap-scroll { position: relative; }
+/* hover 卡片是纯展示，不要 popover 层的滚动条（仓库多时按内容高度展开） */
+.dash-heatmap-tip-layer { overflow: visible; padding: 7px 10px; border-radius: 8px; }
+/* hover 卡片：外壳样式由 .popover-layer 承担（portal 到 body，z-index 90 压过表格/面板），
+   这里只管内容排版 */
 .dash-heatmap-tip {
-  position: absolute;
-  z-index: 60; pointer-events: none;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 7px 10px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  pointer-events: none;
   display: grid; gap: 2px;
   white-space: nowrap;
 }

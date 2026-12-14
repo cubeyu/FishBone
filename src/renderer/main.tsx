@@ -1500,6 +1500,7 @@ function App(): React.JSX.Element {
           else if (activeProject === updated.id) selectProject(remaining[0].id)
         }
         writeManifest(updated)
+        syncNewlyBoundRepos(updated.gitRepos, projectsRef.current.find((p) => p.id === editingId)?.gitRepos)
       }
     } else {
       const project = await api.projects.create(payload)
@@ -1509,9 +1510,20 @@ function App(): React.JSX.Element {
       setExpanded(project.id)
       setModule('home')
       writeManifest(project)
+      syncNewlyBoundRepos(project.gitRepos, undefined)
     }
     setModalMode(null)
     return true
+  }
+
+  /** 保存时把新绑定的 git 仓库立即采一次快照（与添加时触发的那个轮次主进程会合并），
+   * 代码页直接读库就有数据，不用先看到「仓库数据还没采集完成」再等自动补扎 */
+  function syncNewlyBoundRepos(nextRepos: Project['gitRepos'], prevRepos: Project['gitRepos']) {
+    const gitPaths = (repos: Project['gitRepos']) =>
+      (repos ?? []).filter((repo) => (repo.kind ?? 'git') === 'git').map((repo) => repo.path)
+    const before = new Set(gitPaths(prevRepos))
+    const newly = gitPaths(nextRepos).filter((repoPath) => !before.has(repoPath))
+    if (newly.length > 0) window.desktopApi?.git.snapshotNow(newly).catch(() => undefined)
   }
 
   function pickIcon() {

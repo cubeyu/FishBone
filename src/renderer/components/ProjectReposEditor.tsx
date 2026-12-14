@@ -153,6 +153,14 @@ export function ProjectReposEditor({ repos, onChange, toolbarSlot, defaultDir }:
         if (added.length > 0) next.push(...added)
         if (added.length > 0 || changed) onChange(next)
         for (const repo of added) probeOne(repo.path)
+        /* 新加入的仓库立即采一次快照：不等整点 / 进页自动补扎，代码页打开就有数据，
+           不再先闪一段「仓库数据还没采集完成」。后台跑，不阻塞弹窗 */
+        const newlyBound = new Set(added.map((repo) => repo.path))
+        if (dirIsRepo && dirIndex >= 0) newlyBound.add(dir)
+        const collectPaths = [...newlyBound].filter((repoPath) => (next.find((r) => r.path === repoPath)?.kind ?? 'git') === 'git')
+        if (collectPaths.length > 0) {
+          window.desktopApi?.git.snapshotNow(collectPaths).catch(() => undefined)
+        }
 
         const repoCount = added.filter((r) => (r.kind ?? 'git') === 'git').length
         setScanNote(roots.size === 0

@@ -169,13 +169,17 @@ export function loadGitStats(
 
   const missing = (rows: GitSummaryRepo[]) => repoPaths.filter((p) => !rows.some((r) => r.path === p))
 
+  /* 轮询耗尽（主进程补扎一直没落库）：必须收口，否则页面永远停在「正在统计」。
+     库里已有部分数据就用它（onStats 已调过），一点数据都没有则走 onFail 空态 */
+  let gotAny = false
   const poll = (attempt: number) => {
-    if (!alive || attempt >= POLL_MAX) return
+    if (!alive) return
+    if (attempt >= POLL_MAX) { if (!gotAny) onFail(); return }
     timer = setTimeout(() => {
       if (!alive) return
       api?.git.summary(repoPaths).then((fresh) => {
         if (!alive) return
-        if (fresh.summary) onStats(toStats(fresh.summary.repos))
+        if (fresh.summary) { gotAny = true; onStats(toStats(fresh.summary.repos)) }
         if (!fresh.summary || missing(fresh.summary.repos).length > 0) poll(attempt + 1)
       }).catch(() => { if (alive) poll(attempt + 1) })
     }, POLL_MS)
@@ -183,7 +187,7 @@ export function loadGitStats(
 
   api?.git.summary(repoPaths).then((snap) => {
     if (!alive) return
-    if (snap.summary) onStats(toStats(snap.summary.repos))
+    if (snap.summary) { gotAny = true; onStats(toStats(snap.summary.repos)) }
     if (!snap.summary || missing(snap.summary.repos).length > 0) poll(0)
   }).catch(() => { if (alive) onFail() })
 

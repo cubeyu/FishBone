@@ -86,10 +86,12 @@ if (process.env.VITE_DEV_SERVER_URL && !process.env.FISHBONE_SHARED_PROFILE && !
   app.setPath('userData', devUserData)
 }
 
-/* 可用 FISHBONE_USER_DATA 隔离数据目录（自动化测试用），生产默认走系统 userData */
+/* 可用 FISHBONE_USER_DATA 隔离数据目录（自动化测试用）：同时重定向 Electron userData，
+   单实例锁/缓存都随之隔离，才能与正在运行的正式版并存（否则锁同目录会直接 quit） */
 const userDataDir = process.env.FISHBONE_USER_DATA
   ? (fs.mkdirSync(process.env.FISHBONE_USER_DATA, { recursive: true }), process.env.FISHBONE_USER_DATA)
   : app.getPath('userData')
+if (process.env.FISHBONE_USER_DATA) app.setPath('userData', userDataDir)
 const databasePath = path.join(userDataDir, 'fishbone.sqlite')
 
 /**

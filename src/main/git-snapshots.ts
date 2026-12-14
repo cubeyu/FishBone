@@ -403,8 +403,17 @@ export interface GitHeatmapResult {
   source: 'snapshot' | 'git'
   /** 按日聚合（升序，含空日） */
   daily: GitHeatmapPoint[]
+  /** 每仓每日提交数（与 daily 同轴同序），hover 按仓库拆分显示用 */
+  repos: GitHeatmapRepoDaily[]
   /** true = 库里数据不全（首次/新仓库/久未打开），已开始后台补算；daily 只是已有部分，前端轮询等补齐 */
   pending?: boolean
+}
+
+/** 单仓与 daily 同轴的提交数序列（index 对齐 daily，hover 按天取值） */
+export interface GitHeatmapRepoDaily {
+  path: string
+  name: string
+  daily: number[]
 }
 
 /* git 直算结果持久缓存（sqlite），内存 only-in-flight 去重；详见 readThroughDailyMap */
@@ -420,7 +429,7 @@ export async function queryGitHeatmap(
 ): Promise<GitHeatmapResult> {
   const { days } = options
   if (repoPaths.length === 0) {
-    return { ok: false, error: '没有绑定仓库', total: 0, days, source: 'snapshot', daily: [] }
+    return { ok: false, error: '没有绑定仓库', total: 0, days, source: 'snapshot', daily: [], repos: [] }
   }
 
   const merged = new Map<string, GitHeatmapPoint>()
@@ -462,7 +471,14 @@ export async function queryGitHeatmap(
       void heatmapFromGit(store, repoPaths, days).catch(() => undefined)
       const points = partialHeatmapPoints(days, repoPaths, caches, snapshotByRepo)
       const total = points.reduce((sum, p) => sum + p.commits, 0)
-      return { ok: true, total, days, source: 'snapshot', daily: points, pending: true }
+      /* 部分数据也要带每仓序列（已缓存仓用日聚合，未缓存仓用快照差值），hover 拆分不缺席 */
+      const repos = repoPaths.map((repoPath, i) => ({
+        path: repoPath,
+        name: repoPath.split('/').pop() || repoPath,
+        daily: points.map((p) => caches[i]?.daily.get(p.day)?.commits
+          ?? snapshotByRepo.get(repoPath)?.get(p.day)?.commits ?? 0),
+      }))
+      return { ok: true, total, days, source: 'snapshot', daily: points, repos, pending: true }
     }
     /* 持久缓存已覆盖窗口：只剩尾部 3 天热身重算，百毫秒级 */
     return await heatmapFromGit(store, repoPaths, days)
@@ -479,7 +495,13 @@ export async function queryGitHeatmap(
     const entry = merged.get(key)
     points.push(entry ?? { day: key, commits: 0, additions: 0, deletions: 0 })
   }
-  return { ok: true, total, days, source: 'snapshot', daily: points }
+  /* 每仓序列与 points 同轴：hover 拆分显示用 */
+  const repos = repoPaths.map((repoPath) => ({
+    path: repoPath,
+    name: repoPath.split('/').pop() || repoPath,
+    daily: points.map((p) => snapshotByRepo.get(repoPath)?.get(p.day)?.commits ?? 0),
+  }))
+  return { ok: true, total, days, source: 'snapshot', daily: points, repos }
 }
 
 /** 热力图窗口起点：今天往回 days 天，再退到所在周的周一（首列无补位空窗） */
@@ -556,7 +578,13 @@ async function heatmapFromGit(store: GitSnapshotStore, repoPaths: string[], days
     total += commits
     points.push({ day: key, commits, additions, deletions })
   }
-  return { ok: true, total, days, source: 'git', daily: points }
+  /* 每仓序列与 points 同轴：hover 拆分显示用 */
+  const repos = repoPaths.map((repoPath, i) => ({
+    path: repoPath,
+    name: repoPath.split('/').pop() || repoPath,
+    daily: points.map((p) => maps[i].get(p.day)?.commits ?? 0),
+  }))
+  return { ok: true, total, days, source: 'git', daily: points, repos }
 }
 
 /** 回退路径：直接从 git 直算聚合（与实时统计同口径），供快照不足的趋势图使用 */

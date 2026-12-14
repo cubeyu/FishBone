@@ -152,7 +152,6 @@ export function CodeStatsPage({ repos, syncSignal = 0 }: Props) {
 
       {/* 提交热力图：GitHub 风贡献格子（90 天 / 1 年），多仓按日聚合 */}
       <GitHeatmap repoPaths={repoKey ? repoKey.split('\n') : []} />
-
       {/* 仓库分析：通用分组统计表（与调用记录「按项目统计」同组件同色调） */}
       <RepoStatsTable repos={stats.repos} errors={stats.errors} />
 

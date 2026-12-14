@@ -10,6 +10,8 @@ interface HeatmapPoint {
 interface Props {
   /** 项目绑定的仓库路径（去重） */
   repoPaths: string[]
+  /** 仓库显示名（hover 拆分行）：path → 「项目 · 仓库名」；省略用路径末段 */
+  repoLabels?: Record<string, string>
 }
 
 const DAY_LABEL = ['日', '一', '二', '三', '四', '五', '六']
@@ -29,15 +31,16 @@ function levelOf(commits: number, thresholds: [number, number, number]): 0 | 1 |
  * 格子色阶按当日提交数分 5 档；月份标签锚定每月首日所在周列；
  * hover 出卡片（日期/提交数/增删行）。数据走 git:heatmap（快照优先回退 git）。
  */
-export function GitHeatmap({ repoPaths }: Props) {
+export function GitHeatmap({ repoPaths, repoLabels }: Props) {
   const [total, setTotal] = useState(0)
   const [daily, setDaily] = useState<HeatmapPoint[]>([])
+  const [perRepo, setPerRepo] = useState<Array<{ path: string; name: string; daily: number[] }>>([])
   const [source, setSource] = useState<'snapshot' | 'git'>('snapshot')
   const [range, setRange] = useState<90 | 365>(365)
   const [loading, setLoading] = useState(true)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
-  const [hover, setHover] = useState<{ cell: { day: string; point: HeatmapPoint | null; level: 0 | 1 | 2 | 3 | 4 }; x: number; y: number; below?: boolean } | null>(null)
+  const [hover, setHover] = useState<{ cell: { day: string; point: HeatmapPoint | null; level: 0 | 1 | 2 | 3 | 4 }; x: number; y: number; below?: boolean; repos: Array<{ label: string; commits: number }> } | null>(null)
   const repoKey = repoPaths.join('\n')
   const tipHostRef = useRef<HTMLDivElement | null>(null)
   const todayKey = useMemo(() => {
@@ -62,6 +65,7 @@ export function GitHeatmap({ repoPaths }: Props) {
           if (result?.ok) {
             setTotal(result.total); setDaily(result.daily); setError('')
             setSource(result.source ?? 'git')
+            setPerRepo(result.repos ?? [])
             const isPending = result.pending === true
             setPending(isPending)
             setLoading(false)
@@ -188,6 +192,15 @@ export function GitHeatmap({ repoPaths }: Props) {
                 {(row % 2 !== 0) && <span className="dash-heatmap-dow" />}
                 {weeks.map((week, col) => {
                   const cell = week[row]
+                  /* hover 拆分：多仓时按天取各仓提交数，只显示有提交的仓库 */
+                  const dayRepos = cell
+                    ? perRepo
+                      .map((r) => ({
+                        label: repoLabels?.[r.path] ?? r.name,
+                        commits: r.daily[daily.findIndex((d) => d.day === cell.day)] ?? 0,
+                      }))
+                      .filter((r) => r.commits > 0)
+                    : []
                   return (
                     <span
                       className={`dash-heatmap-cell l${cell.level}`}
@@ -199,7 +212,7 @@ export function GitHeatmap({ repoPaths }: Props) {
                         /* 坐标相对滚动容器；卡片尺寸已知（约 170x52），clamp 保证完整可见 */
                         const x = Math.max(90, Math.min(rect.left - host.left + rect.width / 2, host.width - 90))
                         const showBelow = rect.top - host.top < 80
-                        setHover({ cell, x, y: showBelow ? rect.bottom - host.top + 8 : rect.top - host.top - 8, below: showBelow })
+                        setHover({ cell, x, y: showBelow ? rect.bottom - host.top + 8 : rect.top - host.top - 8, below: showBelow, repos: dayRepos })
                       }}
                       onMouseLeave={() => setHover(null)}
                     />
@@ -247,6 +260,17 @@ export function GitHeatmap({ repoPaths }: Props) {
                 </div>
               ) : (
                 <div className="dash-heatmap-tip-num is-zero">无提交数据</div>
+              )}
+              {/* 多仓拆分：每仓一行（只列有提交的），跨仓时显示「项目 · 仓库」 */}
+              {hover.repos.length > 1 && (
+                <div className="dash-heatmap-tip-repos">
+                  {hover.repos.map((r) => (
+                    <span className="dash-heatmap-tip-repo" key={r.label}>
+                      <em>{r.label}</em>
+                      <b>{r.commits} 次</b>
+                    </span>
+                  ))}
+                </div>
               )}
             </div>
           )}

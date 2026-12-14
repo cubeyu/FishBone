@@ -8455,6 +8455,11 @@ button.stat-card:hover { background: var(--fill-hover); transform: translateY(-1
 .dash-heatmap-tip-delta .is-add { font-style: normal; color: var(--type-ok, #217551); }
 .dash-heatmap-tip-out { font-style: normal; opacity: 0.75; }
 .dash-heatmap-tip-num.is-zero { font-weight: 500; color: var(--muted); }
+/* hover 拆分行：每仓一行（标签左、提交数右），只列有提交的仓库 */
+.dash-heatmap-tip-repos { display: grid; gap: 1px; margin-top: 3px; padding-top: 4px; border-top: 1px solid var(--line); }
+.dash-heatmap-tip-repo { display: flex; justify-content: space-between; gap: 14px; font-size: 11px; line-height: 1.5; }
+.dash-heatmap-tip-repo em { font-style: normal; color: var(--muted); max-width: 210px; overflow: hidden; text-overflow: ellipsis; }
+.dash-heatmap-tip-repo b { font-weight: 600; color: var(--ink); }
 .dash-heatmap-tip-delta .is-del { font-style: normal; color: var(--danger, #d45d5d); }
 
 

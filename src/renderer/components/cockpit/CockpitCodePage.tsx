@@ -284,8 +284,14 @@ export function CockpitCodePage({ projects }: Props) {
         </div>
       </section>
 
-      {/* 提交热力图：GitHub 风贡献格子（90 天 / 1 年），多仓按日聚合 */}
-      <GitHeatmap repoPaths={repoPaths} />
+      {/* 提交热力图：hover 拆分显示「项目 · 仓库」，第一行合计 */}
+      <GitHeatmap
+        repoPaths={repoPaths}
+        repoLabels={Object.fromEntries(repoPaths.map((p) => {
+          const project = projectByRepo.get(p)
+          return [p, project ? `${project.name} · ${p.split('/').pop() || p}` : p.split('/').pop() || p]
+        }))}
+      />
 
       {/* 仓库明细：项目 × 仓库，全列可排序 */}
       <GroupedStatsTable

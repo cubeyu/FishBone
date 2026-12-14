@@ -501,6 +501,8 @@ export interface DesktopApi {
       /** snapshot = 快照差值（毫秒级）；git = git log 直算兜底 */
       source: 'snapshot' | 'git'
       daily: Array<{ day: string; commits: number; additions: number; deletions: number }>
+      /** 每仓每日提交数（与 daily 同轴同序），hover 按仓库拆分显示用 */
+      repos: Array<{ path: string; name: string; daily: number[] }>
       /** true = 库里数据不全，已开始后台补算；daily 是已有部分，轮询等补齐 */
       pending?: boolean
     }>

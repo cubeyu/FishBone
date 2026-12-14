@@ -8464,9 +8464,8 @@ button.stat-card:hover { background: var(--fill-hover); transform: translateY(-1
 
 /* ═══ 收藏板块（素材收藏 + 项目收藏）═══ */
 
-/* 功能栏双星入口：颜色跟 rail 其他图标走 currentColor */
-.fn-collections { color: var(--rail-icon); }
-.fn-collections:hover { color: var(--rail-icon-active); }
+/* 功能栏双星入口：未选中固定灰 #808080（与首页/项目/灵感/设置一致），选中跟随主题色 */
+.fn-collections:not(.active) { color: #808080; }
 .fn-collections.active { color: var(--rail-icon-active); }
 
 /* 第二栏：与灵感侧栏同底的玻璃面板 */

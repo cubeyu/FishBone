@@ -12,15 +12,18 @@ process.env.FISHBONE_USER_DATA = profile
 process.env.FISHBONE_ALLOW_MULTI = '1'
 delete process.env.VITE_DEV_SERVER_URL
 let advance = 0
+// 先单独观察渲染端完整的三段待机；主进程随机撒娇最快 55 秒，可能抢占最后一段。
+let hostStart = Infinity
 const { AmbientClock } = require('../dist/shared/pet-ambient.js')
 for (const name of ['sample','reset']) {
   const fn = AmbientClock.prototype[name]
-  AmbientClock.prototype[name] = function(now,...args) { return fn.call(this, now + advance,...args) }
+  AmbientClock.prototype[name] = function(now,...args) { return fn.call(this, Math.max(0, now - hostStart) + advance,...args) }
 }
 require('../dist/main/main.js')
 const wait = ms=>new Promise(resolve=>setTimeout(resolve,ms))
 async function until(name, check) {
-  const deadline=Date.now()+15000
+  // 四轮 4 秒呼吸之后才开始小动作，额外留出 20 帧和宿主调度时间。
+  const deadline=Date.now()+22000
   do {
     const value = await check()
     if (value) return value
@@ -127,13 +130,23 @@ async function verify() {
   assert.ok(Math.abs(returned.width - interactive.width) <= 1 && Math.abs(returned.sole - interactive.sole) <= 1,
     `Return to idle changed the character footprint: ${JSON.stringify({ interactive, returned })}`)
   console.log('PASS pointer entry and exit retain character registration', { standby, interactive, returned })
+  // 恢复按真实时间推进，独立验证撒娇、角落移动和工作打断。
+  hostStart=performance.now()
   advance+=91_000
   await capture('ambient-affection')
   advance+=310_000
   await until('corner walk',()=>at('ambient-corner-walk'))
   const anchor=pet.getBounds()
+  // 用绘制事件验收实际播出的帧序；慢速截图或写盘不应决定测试采到哪些帧。
+  await js(`window.cornerFrames=[]; addEventListener('pet-painted',()=>{
+    const name=document.body.dataset.pose
+    if(name!=='ambient-settle' && name!=='ambient-twig') return
+    const frame=Number(document.querySelector('[data-layer=ambient]').dataset.frame)
+    cornerFrames.push({name,frame})
+  }); true`)
   const recording=[]
   async function record() {
+    if(!process.env.FISHBONE_AMBIENT_CAPTURE) return
     const pose=await js(`({name:document.body.dataset.pose,frame:Number(document.querySelector('[data-layer=ambient]').dataset.frame)})`)
     const filename=`transition-${String(recording.length).padStart(3,'0')}.png`
     const time=Date.now(); fs.writeFileSync(path.join(output,filename),(await pet.webContents.capturePage()).toPNG())
@@ -143,14 +156,14 @@ async function verify() {
   advance+=45_000
   await until('corner settle',()=>at('ambient-settle'))
   while(await at('ambient-settle')) {await record();await wait(25)}
-  const observed=recording.filter(f=>f.name==='ambient-settle').map(f=>f.frame)
-  assert.ok(new Set(observed).size>=6 && observed.every((v,i)=>i===0 || v>=observed[i-1]),'settling pose advances once')
+  const observed=await js(`cornerFrames.filter(f=>f.name==='ambient-settle').map(f=>f.frame)`)
+  assert.ok(new Set(observed).size>=6 && observed.every((v,i)=>i===0 || v>=observed[i-1]),`settling pose advances once: ${observed}`)
   await capture('ambient-twig')
   for(let i=0;i<42;i++){await record();await wait(40)}
-  const rubFrames = recording.filter(f=>f.name==='ambient-twig').map(f=>f.frame)
+  const rubFrames=await js(`cornerFrames.filter(f=>f.name==='ambient-twig').map(f=>f.frame)`)
   assert.equal(new Set(rubFrames).size,6)
   assert.ok(rubFrames.some((v,i)=>i>0 && v===0 && rubFrames[i-1]===5),'rub loops without standing')
-  fs.writeFileSync(path.join(output,'transition.json'),JSON.stringify(recording))
+  if (recording.length) fs.writeFileSync(path.join(output,'transition.json'),JSON.stringify(recording))
   const corner=pet.getBounds()
   assert.ok(corner.y>anchor.y && corner.y+corner.height<=area.y+area.height)
   assert.ok(Math.min(corner.x-area.x,area.x+area.width-corner.x-corner.width)<=16)

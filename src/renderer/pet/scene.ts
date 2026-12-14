@@ -4,7 +4,7 @@ import { idleMotionAt, type AmbientEvent } from '../../shared/pet-ambient'
 import { loadWritingPose } from './knowledge-writing'
 import { loadGreeting } from './greeting'
 import { loadVersionCelebration, versionDurationMs, reducedVersionDurationMs, type VersionCreated } from './version-celebration'
-import { greetingFrameAt, gesturePlateAt, nextGestureBoundary, liftAt, motionTime, poseAt } from './motion'
+import { greetingFrameAt, walkFrameAt, turnFrameAt, hasEmbeddedEyes, liftFrameAt, gesturePlateAt, nextGestureBoundary, liftAt, motionTime, poseAt } from './motion'
 import { WIDTH, HEIGHT, names, parts, registerAlpha, setHitFrame, rigFrame, type RigFrame, type Walk, type Lid } from './rig'
 
 type Feedback = 'requirement' | 'inspiration'
@@ -49,12 +49,12 @@ waveCanvas.setAttribute('aria-hidden', 'true')
 waveCanvas.hidden = true
 waveCanvas.style.transformOrigin = '0 0'
 layers.prepend(waveCanvas)
-const canvasHitFrame: RigFrame = { idle: { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 } }
+const canvasHitFrame: RigFrame = { standing: { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 } }
 
 function hideRigLayers() {
   for (const image of images) image.hidden = true
   waveCanvas.hidden = flourish.hidden = true
-  delete document.body.dataset.waveFrame
+  delete document.body.dataset.waveFrame; delete document.body.dataset.actionFrame
 }
 
 let greeting: Awaited<ReturnType<typeof loadGreeting>> | undefined
@@ -85,7 +85,7 @@ let frameId = 0
 let poseTimer = 0
 let previous = 0
 let hideTimer = 0
-let paint: ((frame: RigFrame, waveFrame?: number) => void) | undefined
+let paint: ((frame: RigFrame, actionFrame?: number, waveFrame?: number) => void) | undefined
 let held = false
 let liftFrom = 0
 let liftStart = -Infinity
@@ -110,7 +110,6 @@ function isWorking() { return ['read', 'write', 'attention'].includes(document.b
 let disposed = false
 const stopped: Walk = { phase: 0, direction: 1, active: false }
 let walking = stopped
-let traveled = false
 let blinkStart = -Infinity
 let blinkTimer = 0
 function resetBlink() {
@@ -129,10 +128,11 @@ function blinking(time: number): Lid {
 }
 function walk(event: Walk) {
   if (!event || !Number.isFinite(event.phase) || typeof event.active !== 'boolean' ||
-    (event.direction !== -1 && event.direction !== 1)) return
-  if (!walking.active || !event.active) traveled = false
-  if (event.active && event.phase !== 0) traveled = true
-  walking = event.active && !reduced.matches ? { ...event, phase: ((event.phase % 1) + 1) % 1 } : stopped
+    (event.direction !== -1 && event.direction !== 1) ||
+    (event.turn !== undefined && (!Number.isFinite(event.turn) || event.turn < 0 || event.turn > 1))) return
+  // 非负相位直接取余，避免加1的浮点误差把完整相位推到相邻格。
+  const phase = event.phase % 1
+  walking = event.active && !reduced.matches ? { ...event, phase: phase < 0 ? phase + 1 : phase } : stopped
   if (!walking.active || idleStart !== Infinity) scheduleIdle()
   wake()
 }
@@ -220,7 +220,7 @@ function draw(time: number) {
   else if (!reduced.matches) {
     if (dizzy) state = 'dizzy'
     else if (greeting && waveFrame !== undefined) state = 'wave'
-    else if (walking.active) state = traveled ? 'walk' : 'glance'
+    else if (walking.active) state = walking.turn === undefined ? 'walk' : 'glance'
     else if (ambient.pose === 'corner-walk') state = 'ambient-corner-walk'
   }
   if (document.body.dataset.pose !== state) document.body.dataset.pose = state
@@ -232,7 +232,7 @@ function draw(time: number) {
   // Contact and posture carry the reaction; the small marker stays still at the peak.
   flourish.hidden = plate !== 'dizzyHold'
   const waveRig = state === 'wave' || (state === 'inspiration' && !reduced.matches)
-  const stepping = state === 'ambient-corner-walk' ? { phase: ambient.phase, direction: ambient.direction, active: true } : state === 'walk' ? walking : stopped
+  const stepping = state === 'ambient-corner-walk' ? { phase: ambient.phase, direction: ambient.direction, active: true, turn: ambient.turn } : (state === 'walk' || state === 'glance') ? walking : stopped
   document.body.dataset.blink = lid
   document.body.dataset.rig = waveRig ? 'wave' : 'stand'
   document.body.dataset.walkPhase = String(stepping.phase)
@@ -242,18 +242,23 @@ function draw(time: number) {
   const brace = struggle ? Math.sin(Math.PI * struggleTime / motionTime.struggle) ** 2 : 0
   if (struggle) pose.lean += 2.4 * brace * Math.sin(struggleTime * Math.PI * 4 / motionTime.struggle)
   if (state === 'walk' || state === 'glance') pose.eyeX += current.x * 2
-  const index = state === 'wave' ? waveFrame : undefined
+  // H3 帧范围互不重叠：步态0..47，挥手48..87，提起及压膝88..106，左右转身107..122。
+  const index = greeting && !reduced.matches
+    ? state === 'wave' ? 48 + waveFrame!
+      : stepping.active ? stepping.turn === undefined ? walkFrameAt(stepping.phase, stepping.direction) : turnFrameAt(stepping.turn, stepping.direction)
+        : ['held', 'struggle', 'settle'].includes(state) ? liftFrameAt(lift) : undefined
+    : undefined
+  // 动作图已包含身体升降，保留提起的旋转即可，避免叠加两次Y位移。
+  if (held || state === 'settle') pose.y = 0
   paint?.(rigFrame({
     pose,
     gesture: plate,
     nod: state === 'requirement' ? pulse : 0,
-    reach: state === 'inspiration' ? pulse : brace,
+    reach: state === 'inspiration' ? pulse : 0,
     lid,
-    walk: stepping,
+    embeddedEyes: hasEmbeddedEyes(index),
     eyeMatrix: index === undefined ? undefined : greeting?.eyeMatrices[index],
-    // The pointer-responsive stance uses the H3 idle registration.
-    useH3Standing: state === 'rest',
-  }), index)
+  }), index, state === 'wave' ? waveFrame : undefined)
   const settling = time - liftStart < (held ? motionTime.lift : motionTime.drop)
   const elapsed = state === 'dizzy' ? dizzyTime : waveTime
   const nextBoundary = nextGestureBoundary(state, elapsed)
@@ -319,7 +324,7 @@ function gesture(event: Event) {
 }
 function visibilityChanged() {
   resetBlink()
-  if (document.hidden) { publishBusy(true); endVersion(); pendingVersion = undefined; clearTimeout(poseTimer); held = false; liftFrom = 0; liftStart = -Infinity; cancelPlay(); flourish.hidden = true; waveCanvas.hidden = true; delete document.body.dataset.waveFrame }
+  if (document.hidden) { publishBusy(true); endVersion(); pendingVersion = undefined; clearTimeout(poseTimer); held = false; liftFrom = 0; liftStart = -Infinity; cancelPlay(); flourish.hidden = true; waveCanvas.hidden = true; delete document.body.dataset.waveFrame; delete document.body.dataset.actionFrame }
   scheduleIdle()
   wake()
 }
@@ -362,7 +367,7 @@ resetBlink()
 
 async function init() {
   const [ready, versionArt, writingArt, ambientSprites] = await Promise.all([
-    loadGreeting(waveCanvas).catch(error => { console.error('挥手素材加载失败', error); return undefined }),
+    loadGreeting(waveCanvas).catch(error => { console.error('H3 动作素材加载失败', error); return undefined }),
     loadVersionCelebration(frame).catch(error => { console.error('版本庆祝素材加载失败', error); return undefined }),
     loadWritingPose(frame).catch(error => { console.error('翻页素材加载失败', error); return undefined }),
     loadAmbient(frame).catch(error => { console.error('闲置动作加载失败', error); return undefined }),
@@ -383,11 +388,11 @@ async function init() {
   // Create no continuous render loop: update visible images only when a pose changes.
   images.forEach(image => { image.style.transformOrigin = '0 0' })
   const previousTransforms: string[] = []
-  paint = (state, waveFrame) => {
+  paint = (state, actionFrame, waveFrame) => {
     const sx = frame.clientWidth / WIDTH, sy = frame.clientHeight / HEIGHT
     names.forEach((name, index) => {
       const matrix = state[name], image = images[index]
-      if (!matrix || (waveFrame !== undefined && name === 'idle')) {
+      if (!matrix || (actionFrame !== undefined && name === 'standing')) {
         if (!image.hidden) image.hidden = true
         return
       }
@@ -399,15 +404,18 @@ async function init() {
       }
     })
     let mask: Uint8Array | undefined
-    if (waveFrame !== undefined && greeting && state.idle) {
-      const m = state.idle
-      mask = greeting.draw(waveFrame)
+    if (actionFrame !== undefined && greeting && state.standing) {
+      // 画布身体、站姿眼层与命中遮罩共享相同全身旋转。
+      const m = state.standing
+      mask = greeting.draw(actionFrame)
       waveCanvas.style.transform = `matrix(${m.a},${m.b},${m.c},${m.d},${m.tx * sx},${m.ty * sy})`
       waveCanvas.hidden = false
-      document.body.dataset.waveFrame = String(waveFrame)
+      document.body.dataset.actionFrame = String(actionFrame)
+      if (waveFrame !== undefined) document.body.dataset.waveFrame = String(waveFrame)
+      else delete document.body.dataset.waveFrame
     } else {
       waveCanvas.hidden = true
-      delete document.body.dataset.waveFrame
+      delete document.body.dataset.waveFrame; delete document.body.dataset.actionFrame
     }
     setHitFrame(state, mask)
   }
@@ -422,7 +430,7 @@ window.addEventListener('pagehide', () => {
   stopNearbyIdle?.(); stopAmbient?.(); ambientArt?.dispose()
   stopVersion?.(); pendingVersion = undefined; endVersion(); celebration?.dispose(); celebration = undefined
   writing?.dispose(); writing = undefined
-  greeting = undefined; waveCanvas.remove(); delete document.body.dataset.waveFrame
+  greeting = undefined; waveCanvas.remove(); delete document.body.dataset.waveFrame; delete document.body.dataset.actionFrame
   window.removeEventListener('pet-gesture', gesture)
   window.removeEventListener('pet-head-tap', headTap)
   window.removeEventListener('pet-work-state', workChanged)

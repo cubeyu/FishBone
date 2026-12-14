@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { AmbientEvent } from '../shared/pet-ambient'
+import type { AmbientEvent, Walk } from '../shared/pet-ambient'
 import type { PetInput } from '../shared/pet-input'
 import type { PetVersionCreated } from '../shared/pet-version'
 
@@ -23,7 +23,7 @@ contextBridge.exposeInMainWorld('fishbonePet', {
   setAmbientBusy: (busy: boolean) => ipcRenderer.send('pet:ambient-busy', busy),
   onVersionCreated: (callback: (event: PetVersionCreated) => void) => subscribe('pet:version-created', callback),
   onNearbyPointer: (callback: (point: { x: number; y: number } | null) => void) => subscribe('pet:nearby-pointer', callback),
-  onWalk: (callback: (event: { phase: number; direction: -1 | 1; active: boolean }) => void) => subscribe('pet:walk', callback),
+  onWalk: (callback: (event: Walk) => void) => subscribe('pet:walk', callback),
   onGaze: (callback: (point: { x: number; y: number }) => void) => subscribe('pet:gaze', callback),
   onFeedback: (callback: (kind: 'requirement' | 'inspiration') => void) => subscribe('pet:feedback', callback),
 })

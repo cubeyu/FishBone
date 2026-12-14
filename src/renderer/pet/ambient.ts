@@ -21,7 +21,8 @@ const registeredLayout = (key: IdleArt, columns: number) => ({
   columns, rows: Math.ceil(idleFrameCounts[key] / columns), width: WIDTH / 2, height: HEIGHT / 2,
 })
 const layouts = {
-  gentle: registeredLayout('gentle', 18),
+  // H3 完整烘焙眼睛与眨眼，100帧组成10×10单图集。
+  gentle: registeredLayout('gentle', 10),
   hairpin: registeredLayout('hairpin', 12),
   notebook: registeredLayout('notebook', 12),
   peek: registeredLayout('peek', 12),

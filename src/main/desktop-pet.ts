@@ -1,7 +1,7 @@
 import { app, BrowserWindow, Menu, nativeImage, screen, Tray } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
-import { AmbientClock, type AmbientPose } from '../shared/pet-ambient'
+import { AmbientClock, walkCycleDip, walkMotionAt, type AmbientPose } from '../shared/pet-ambient'
 import { petDragThresholdDip, type PetDragPhase } from '../shared/pet-input'
 import type { ActivityFeed } from './activity-feed'
 
@@ -14,7 +14,7 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
 export class DesktopPet {
   private window: BrowserWindow | null = null
   private tray: Tray | null = null
-  private timer?: ReturnType<typeof setInterval>
+  private timer?: ReturnType<typeof setTimeout>
   private loading?: Promise<void>
   private versionCursor?: number
   private trackingAllowed = false
@@ -277,25 +277,23 @@ export class DesktopPet {
       const anchorCenter = { x: this.dock.x + WIDTH / 2, y: this.dock.y + HEIGHT / 2 }
       const min = this.clampDock({ x: this.dock.x - 64, y: this.dock.y }, anchorCenter).x
       const max = this.clampDock({ x: this.dock.x + 64, y: this.dock.y }, anchorCenter).x
-      const directions = ([-1, 1] as const).filter(d => d < 0 ? bounds.x - min >= 24 : max - bounds.x >= 24)
+      const directions = ([-1, 1] as const).filter(d => d < 0 ? bounds.x - min >= walkCycleDip : max - bounds.x >= walkCycleDip)
       if (!directions.length) { this.restBetweenWalks(); return }
       const direction = directions[Math.floor(Math.random() * directions.length)]
-      // Finish on a footfall (12 DIP), and keep every outing close to the user's anchor.
+      // 每周期48 DIP，侧身接触姿收步后再倒播转身回正面。
       const available = direction < 0 ? bounds.x - min : max - bounds.x
-      const steps = Math.min(Math.floor(available / 12), 2 + Math.floor(Math.random() * 2))
-      this.walk = { from: bounds.x, to: bounds.x + steps * 12 * direction, starts: now + 280, direction }
-      win.webContents.send('pet:walk', { direction, active: true, phase: 0 })
+      const cycles = Math.min(Math.floor(available / walkCycleDip), 1 + Math.floor(Math.random() * 2))
+      this.walk = { from: bounds.x, to: bounds.x + cycles * walkCycleDip * direction, starts: now, direction }
+      win.webContents.send('pet:walk', { direction, active: true, phase: 0, turn: 0 })
       return
     }
     const { from, to, starts, direction } = this.walk
-    if (now < starts) return
-    const distance = Math.min(Math.abs(to - from), Math.floor((now - starts) * 0.026))
-    const x = from + direction * distance
-    if (x !== bounds.x) {
-      win.setPosition(x, bounds.y)
-      win.webContents.send('pet:walk', { direction, active: true, phase: distance % 24 / 24 })
-    }
-    if (x === to) this.pauseWalk()
+    // 共享时钟使原生位移、24相位和起收步转身保持同拍。
+    const motion = walkMotionAt(now - starts, Math.abs(to - from))
+    const x = Math.round(from + direction * motion.travel) // 原生窗口只接收整数DIP。
+    if (x !== bounds.x) win.setPosition(x, bounds.y)
+    win.webContents.send('pet:walk', { direction, active: true, phase: motion.phase, turn: motion.turn })
+    if (motion.done) this.pauseWalk()
   }
 
   private resetAmbient(): void {
@@ -314,14 +312,14 @@ export class DesktopPet {
     }
     if (sample.pose === 'corner-walk' || sample.pose !== this.lastAmbient) {
       if (sample.pose !== 'rest' && this.walk) this.pauseWalk()
-      win.webContents.send('pet:ambient', { pose: sample.pose, direction: sample.direction, phase: sample.phase })
+      win.webContents.send('pet:ambient', { pose: sample.pose, direction: sample.direction, phase: sample.phase, turn: sample.turn })
     }
     this.lastAmbient = sample.pose
     return sample.pose !== 'rest'
   }
 
   private stopTracking(): void {
-    clearInterval(this.timer)
+    clearTimeout(this.timer)
     this.timer = undefined
   }
 
@@ -333,7 +331,8 @@ export class DesktopPet {
     let lastPhysical = ''
     let nearbyKey = ''
     let lastPointer = ''
-    this.timer = setInterval(() => {
+    // 单次采样鼠标与窗口位置，触发散步或桌角移动后由下一轮调整频率。
+    const track = () => {
       if (!win.isVisible()) return
       const point = screen.getCursorScreenPoint()
       const bounds = win.getBounds()
@@ -373,7 +372,13 @@ export class DesktopPet {
       const gaze = { x: normalize(point.x - bounds.x - WIDTH / 2), y: normalize(point.y - bounds.y - HEIGHT * 0.35) }
       const key = `${gaze.x},${gaze.y}`
       if (key !== lastGaze) { win.webContents.send('pet:gaze', gaze); lastGaze = key }
-    }, 75)
+    }
+    // 只有走动时才按25ms唤醒，覆盖35ms转身格和约42ms步态格；静止不空转。
+    const tick = () => {
+      track()
+      if (this.timer) this.timer = setTimeout(tick, this.walk || this.lastAmbient === 'corner-walk' ? 25 : 75)
+    }
+    this.timer = setTimeout(tick, 75)
   }
 
   publishVersionNotices(through: number): void {

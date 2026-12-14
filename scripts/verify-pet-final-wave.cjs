@@ -28,7 +28,15 @@ async function verify() {
   const js = code => pet.webContents.executeJavaScript(code)
   await until('registered artwork',() => js(`document.body.dataset.petInput==='ready' && document.body.dataset.pose==='rest'`))
   if (process.env.FISHBONE_ACTION_PROOF) fs.writeFileSync(path.join(output,'desktop-standing.png'),(await pet.webContents.capturePage()).toPNG())
-  await js(`window.reviewFrames=[];new MutationObserver(()=>{ const f=document.body.dataset.waveFrame; if(f!==undefined && reviewFrames.at(-1)?.frame!==Number(f)) reviewFrames.push({frame:Number(f),at:performance.now()}) }).observe(document.body,{attributes:true,attributeFilter:['data-wave-frame']});true`)
+  // 同一次绘制内采样全图集帧和眼层；点头闭眼期间瞳孔必须隐藏。
+  await js(`window.reviewFrames=[];new MutationObserver(()=>{
+    const {waveFrame,actionFrame,blink}=document.body.dataset
+    if(waveFrame===undefined || reviewFrames.at(-1)?.frame===Number(waveFrame)) return
+    const visible=name=>!!document.querySelector('[data-layer='+name+']:not([hidden])')
+    const lid={open:'standingOpen',half:'standingHalf',closed:'standingClosed'}[blink]
+    reviewFrames.push({frame:Number(waveFrame),at:performance.now(),index:Number(actionFrame),
+      registered:visible('greetingWave') && visible(lid) && visible('standingEyes')===(blink!=='closed')})
+  }).observe(document.body,{attributes:true,attributeFilter:['data-wave-frame']});true`)
   const input = (type, x, y, dragging = false, clickCount = 1) => {
     const b = pet.getBounds()
     pet.webContents.sendInputEvent({ type, x, y, globalX: b.x + x, globalY: b.y + y, button: 'left', clickCount,
@@ -42,20 +50,51 @@ async function verify() {
     input('mouseUp', 90, 77, false, count)
   }
   const pose=()=>js('document.body.dataset.pose');const frame=()=>js('Number(document.body.dataset.waveFrame ?? -1)')
-  await tap();await until('actual wave frames',async()=>await frame()>=3);await tap();await until('second tap keeps playing',async()=>await frame()>=12)
+  await tap();await until('actual wave frames',async()=>await frame()>=3);
+  // 在同一浏览器任务内记录身体与眼皮变换，避免取样跨帧导致误报。
+  const sockets = JSON.parse(fs.readFileSync(path.join(__dirname, '../src/renderer/pet/art/production/illustrated/h3-sockets.json'), 'utf8'))
+  const registration = await js(`(() => {
+    const body = new DOMMatrix(document.querySelector('canvas[data-layer=greetingWave]').style.transform)
+    const lid = new DOMMatrix(document.querySelector('[data-layer=standingOpen]:not([hidden]),[data-layer=standingHalf]:not([hidden]),[data-layer=standingClosed]:not([hidden])').style.transform)
+    const root = document.querySelector('main')
+    return { index: Number(document.body.dataset.actionFrame), a: body.a, b: body.b, c: body.c, d: body.d,
+      dx: (lid.e - body.e) * 420 / root.clientWidth, dy: (lid.f - body.f) * 720 / root.clientHeight }
+  })()`)
+  // 眼皮只叠加当前帧逻辑眼位偏移，身体保持原有全身变换。
+  const [dx, dy] = sockets[registration.index]
+  assert.ok(Math.abs(registration.dx - registration.a * dx - registration.c * dy) < .01)
+  assert.ok(Math.abs(registration.dy - registration.b * dx - registration.d * dy) < .01)
+  await tap();await until('second tap keeps playing',async()=>await frame()>=12)
   fs.writeFileSync(path.join(output,'desktop-greeting.png'),(await pet.webContents.capturePage()).toPNG())
   await until('greeting settles',async()=>await pose()==='rest' && await frame()===-1)
-  const records=await js('reviewFrames');assert.ok(records.length>=12);assert.ok(records.every((v,i)=>i===0 || v.frame>records[i-1].frame),'repeat tap restarted playback');const duration=records.at(-1).at-records[0].at;assert.ok(duration>2100 && duration<3200,`actual playback ${duration}ms`)
+  const records=await js('reviewFrames')
+  assert.ok(records.length>=12)
+  for (const sample of records) {
+    assert.ok(sample.frame>=0 && sample.frame<40 && sample.index===48+sample.frame && sample.registered, JSON.stringify(sample))
+  }
+  assert.ok(records.every((v,i)=>i===0 || v.frame>records[i-1].frame),'repeat tap restarted playback')
+  const duration=records.at(-1).at-records[0].at
+  assert.ok(duration>1200 && duration<2100,`actual playback ${duration}ms`)
   main.hide()
   await tap();await until('next greeting',async()=>await frame()>=3);input('mouseDown',90,77);await wait(35);input('mouseMove',70,76,true)
   await until('drag interrupts wave',async()=>await pose()==='held' && await frame()===-1)
+  await until('H3 fully lifted', () => js(`document.body.dataset.actionFrame === '100' && !!document.querySelector('[data-layer=standingEyes]:not([hidden])')`))
   app.emit('activate', {}, true)
   assert.ok(!main.isVisible(), 'App activation during a desktop pet drag must not reveal the main window')
   const getCursorScreenPoint = screen.getCursorScreenPoint
   const dropBounds = pet.getBounds()
   screen.getCursorScreenPoint = () => ({ x: dropBounds.x + 70, y: dropBounds.y + 76 })
+  // 记录实际绘制的落地帧，避免短暂的压膝状态被主进程轮询跳过。
+  await js(`window.dropFrames=[]; window.dropEvents=[];
+    addEventListener('pet-gesture', event=>dropEvents.push(event.detail));
+    addEventListener('pet-painted', ()=>{
+      if(document.body.dataset.pose==='settle') dropFrames.push(Number(document.body.dataset.actionFrame))
+    });true`)
   input('mouseUp',70,76)
-  await until('drop starts', async () => await pose() === 'settle')
+  await until('drop starts', () => js('dropFrames.length>0')).catch(async error=>{
+    console.error('Drop diagnostics', await js('({dropEvents,dropFrames,pose:document.body.dataset.pose,visibility:document.visibilityState})'))
+    throw error
+  })
   app.emit('activate', {}, true)
   assert.ok(!main.isVisible(), 'App activation at the pet drop point must not reveal the main window')
   screen.getCursorScreenPoint = () => ({ x: dropBounds.x + 220, y: dropBounds.y + 250 })
@@ -64,6 +103,7 @@ async function verify() {
   main.hide()
   screen.getCursorScreenPoint = getCursorScreenPoint
   await until('release returns to rest',async()=>await pose()==='rest')
+  assert.ok(await js(`dropFrames.some(index=>index>100 && index<=106)`), '松手后应经过压膝帧')
   await tap(2)
   await wait(150)
   assert.ok(!main.isVisible(), 'Single tap and drag keep the main window hidden')

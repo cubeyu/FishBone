@@ -51,7 +51,11 @@ async function verify() {
   pet.webContents.sendInputEvent({ type: 'mouseMove', x: at.x - 45, y: at.y - 20, globalX: start.x + at.x - 45, globalY: start.y + at.y - 20, modifiers: ['leftButtonDown'] })
   await until('lift pose', () => js(pet, `gestures.includes('lift')`))
   await until('native window moved', () => pet.getBounds().x !== start.x)
-  if (!reduced) { await pose('held'); await pause(450); await pose('held') }
+  if (!reduced) {
+    await pose('held'); await pause(450); await pose('held')
+    // 提起不能复用旧reach/step，40帧挥手的调试字段也必须清空。
+    assert.ok(await js(pet, `document.body.dataset.actionFrame === '100' && document.body.dataset.waveFrame === undefined && !!document.querySelector('[data-layer=standingEyes]:not([hidden])') && !document.querySelector('[data-layer=reach]:not([hidden])')`))
+  }
   input('mouseUp', at.x, at.y)
   await until('drop', () => js(pet, `gestures.includes('drop')`))
   if (!reduced) await pose('settle')
@@ -62,7 +66,7 @@ async function verify() {
   const restored = await until('reopened window', () => page('pet'))
   assert.deepEqual(restored.getBounds(), placed)
   assert.equal(restored.isFocusable(), false)
-  if (!reduced) await until('idle pose', () => js(restored, `document.body.dataset.pose === 'idle'`), 26000)
+  if (!reduced) await until('idle pose', () => js(restored, `document.body.dataset.pose === 'ambient-gentle'`), 26000)
   await js(main, 'desktopApi.pet.set(false)')
   console.log('PASS transparent margin, tap, lift, native drag, drop and restored placement', start, placed)
 }

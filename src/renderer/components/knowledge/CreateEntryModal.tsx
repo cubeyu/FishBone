@@ -8,6 +8,8 @@ interface Props {
   kind: 'doc' | 'folder'
   name: string
   dir: string
+  /** 所在目录的可读路径（当 dir 存的是 ID 而非路径时，用它展示“创建位置”） */
+  dirLabel?: string
   busy: boolean
   folderTree: TreeDir
   onClose: () => void
@@ -18,8 +20,9 @@ interface Props {
 
 /** 新建文档 / 文件夹弹窗：名称 + 目录树选择 */
 export function CreateEntryModal({
-  open, kind, name, dir, busy, folderTree, onClose, onNameChange, onDirChange, onCreate,
+  open, kind, name, dir, dirLabel, busy, folderTree, onClose, onNameChange, onDirChange, onCreate,
 }: Props) {
+  const pickedDir = dirLabel ?? dir
   return (
       <Modal
         open={open}
@@ -62,7 +65,7 @@ export function CreateEntryModal({
             ))}
           </div>
           <p className="kb-dir-picked">
-            创建位置：<code>{dir ? `${dir}/${name.trim() || '…'}` : (name.trim() || '…')}</code>
+            创建位置：<code>{pickedDir ? `${pickedDir}/${name.trim() || '…'}` : (name.trim() || '…')}</code>
           </p>
         </div>
       </Modal>

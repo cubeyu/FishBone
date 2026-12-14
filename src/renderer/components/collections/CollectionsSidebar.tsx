@@ -69,14 +69,17 @@ export function CollectionsSidebar({
     const name = createName.trim()
     if (!name || !projectId) return
     setCreating(true)
-    const created = await window.desktopApi?.materials.foldersCreate(projectId, name, createDir || null)
-    setCreating(false)
-    if (created?.id) {
-      setCreateOpen(false)
-      setCreateName('')
-      setCreateDir('')
-      onFolder(created.id)
-      emitMaterialsChanged()
+    try {
+      const created = await window.desktopApi?.materials.foldersCreate(projectId, name, createDir || null)
+      if (created?.id) {
+        setCreateOpen(false)
+        setCreateName('')
+        setCreateDir('')
+        onFolder(created.id)
+        emitMaterialsChanged()
+      }
+    } finally {
+      setCreating(false)
     }
   }
 
@@ -94,7 +97,7 @@ export function CollectionsSidebar({
           <path d="M12 10.5v5M9.5 13h5" />
         </svg>
       ),
-      onSelect: () => { setSearchOpen(false); setCreating(true) },
+      onSelect: () => { setSearchOpen(false); setCreateOpen(true) },
     },
     {
       key: 'upload-files',

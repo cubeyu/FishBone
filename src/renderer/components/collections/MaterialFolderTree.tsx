@@ -67,6 +67,19 @@ export function MaterialFolderTree({
   /* FolderOption 用 path 做选中比对，直接用文件夹 id 作为 path */
   const selected = activeFolder ?? ''
   const countOf = (id: string) => materials.filter((m) => m.folderId === id).length
+  const createDirLabel = (() => {
+    if (!createDir) return ''
+    const byId = new Map(folders.map((f) => [f.id, f]))
+    const parts: string[] = []
+    let cur = byId.get(createDir)
+    const seen = new Set<string>()
+    while (cur && !seen.has(cur.id)) {
+      seen.add(cur.id)
+      parts.unshift(cur.name)
+      cur = cur.parentId ? byId.get(cur.parentId) : undefined
+    }
+    return parts.join('/')
+  })()
 
   return (
     <nav className="mat-tree" role="tree" aria-label="素材文件夹树">
@@ -106,6 +119,7 @@ export function MaterialFolderTree({
         kind="folder"
         name={createName}
         dir={createDir}
+        dirLabel={createDirLabel}
         busy={creating}
         folderTree={tree}
         onClose={onCreateClose}

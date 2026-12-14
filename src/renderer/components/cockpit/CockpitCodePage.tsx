@@ -1,6 +1,6 @@
 import { IconCloudDownload } from '@tabler/icons-react'
 import { useEffect, useMemo, useState } from 'react'
-import type { Project } from '../../../shared/models'
+import { isProjectIconUrl, type Project } from '../../../shared/models'
 import { HomeTrendChart, type TrendDay } from '../HomeTrendChart'
 import { GroupedStatsTable, type GroupedColumn, type GroupedRow } from '../common/GroupedStatsTable'
 import { GitHeatmap } from '../common/GitHeatmap'
@@ -124,18 +124,19 @@ export function CockpitCodePage({ projects }: Props) {
 
   /* 仓库明细表：项目 × 仓库 |（分隔）| 已提交组 |（分隔）| 未提交组 |（分隔）| 最近提交 */
   /* 11 列 + 3 分隔列：表头文字用半角括号省宽，最小宽 / 权重按「表头文字 + 排序箭头」的
-     实际需要留余量（1173px 面板下各列都放得下，箭头不再被列宽截掉） */
+     实际需要留余量（约 1160px 面板下各列都放得下，箭头不被列宽截掉）；首列左留
+     项目图标位（26px + 9px 间距），名称列宽 173px 下文字仍有 138px */
   const columns: GroupedColumn[] = [
-    { key: 'name', label: '项目 / 仓库', width: 'minmax(130px, 1.35fr)', align: 'left', sortable: true },
+    { key: 'name', label: '项目 / 仓库', width: 'minmax(173px, 2fr)', align: 'left', sortable: true },
     { key: 'todayCommits', label: '今日提交(次)', width: 'minmax(85px, 0.85fr)', sortable: true },
     { key: 'todayAdd', label: '今日新增(行)', width: 'minmax(85px, 0.85fr)', sortable: true },
     { key: 'todayDel', label: '今日删除(行)', width: 'minmax(85px, 0.85fr)', sortable: true },
-    { key: 'commits30d', label: '30 天提交(次)', width: 'minmax(91px, 0.9fr)', sortable: true },
-    { key: 'dirtyFiles', label: '未提交文件(个)', width: 'minmax(96px, 0.95fr)', sortable: true },
+    { key: 'commits30d', label: '30 天提交(次)', width: 'minmax(90px, 0.9fr)', sortable: true },
+    { key: 'dirtyFiles', label: '未提交文件(个)', width: 'minmax(95px, 0.95fr)', sortable: true },
     { key: 'dirtyAdd', label: '其中新增(行)', width: 'minmax(85px, 0.85fr)', sortable: true },
     { key: 'dirtyDel', label: '其中删除(行)', width: 'minmax(85px, 0.85fr)', sortable: true },
-    { key: 'last', label: '最近提交', width: 'minmax(65px, 0.7fr)', sortable: true },
-    { key: 'updated', label: '更新时间', width: 'minmax(65px, 0.7fr)', sortable: true },
+    { key: 'last', label: '最近提交', width: 'minmax(64px, 0.7fr)', sortable: true },
+    { key: 'updated', label: '更新时间', width: 'minmax(64px, 0.7fr)', sortable: true },
   ]
   const separatorsBefore = ['todayCommits', 'dirtyFiles', 'last']
 
@@ -160,12 +161,19 @@ export function CockpitCodePage({ projects }: Props) {
         },
         cells: {
           name: (
-            <span className="dash-code-cell-name">
-              <b>{repo.name}</b>
-              <span className="dash-code-branch">
-                <em>{project?.name ? `${project.name} · ` : ''}{repo.branch ?? '—'}</em>
-                {repo.ahead != null && repo.ahead > 0 && <i className="up" title={`本地领先上游 ${repo.ahead} 个提交未推送`}>↑{repo.ahead}</i>}
-                {repo.behind != null && repo.behind > 0 && <i className="down" title={`上游有 ${repo.behind} 个提交未拉取`}>↓{repo.behind}</i>}
+            <span className="hname">
+              <span className="h-icon" aria-hidden="true">
+                {project && isProjectIconUrl(project.icon)
+                  ? <img src={project.icon} alt="" />
+                  : ((project?.icon?.trim() || project?.name?.slice(0, 1) || repo.name.slice(0, 1)) || '项')}
+              </span>
+              <span className="dash-code-cell-name">
+                <b>{repo.name}</b>
+                <span className="dash-code-branch">
+                  <em>{project?.name ? `${project.name} · ` : ''}{repo.branch ?? '—'}</em>
+                  {repo.ahead != null && repo.ahead > 0 && <i className="up" title={`本地领先上游 ${repo.ahead} 个提交未推送`}>↑{repo.ahead}</i>}
+                  {repo.behind != null && repo.behind > 0 && <i className="down" title={`上游有 ${repo.behind} 个提交未拉取`}>↓{repo.behind}</i>}
+                </span>
               </span>
             </span>
           ),

@@ -261,8 +261,9 @@ export function GitHeatmap({ repoPaths, repoLabels }: Props) {
               ) : (
                 <div className="dash-heatmap-tip-num is-zero">无提交数据</div>
               )}
-              {/* 多仓拆分：每仓一行（只列有提交的），跨仓时显示「项目 · 仓库」 */}
-              {hover.repos.length > 1 && (
+              {/* 多仓拆分：项目绑了多个仓就显示（单仓项目的合计就是它本身，不重复）；
+                  每仓一行只列当日有提交的仓，跨仓时显示「项目 · 仓库」 */}
+              {perRepo.length > 1 && hover.repos.length > 0 && (
                 <div className="dash-heatmap-tip-repos">
                   {hover.repos.map((r) => (
                     <span className="dash-heatmap-tip-repo" key={r.label}>

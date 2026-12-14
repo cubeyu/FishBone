@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 
@@ -17,33 +17,46 @@ export interface GitRepoProbe {
   error?: string
 }
 
-/** git 命令超时：本地仓库探测不该卡界面 */
+/** git 命令超时：探测/分支/上游这类快命令 */
 const GIT_TIMEOUT_MS = 5000
+/** 30 天 numstat log：大仓实测 3s+，给足余量（异步不阻塞主进程） */
+const GIT_LOG_TIMEOUT_MS = 30000
 
-function git(cwd: string, args: string[]): { stdout: string; code: number } | null {
-  const result = spawnSync('git', args, {
-    cwd,
-    timeout: GIT_TIMEOUT_MS,
-    encoding: 'utf8',
-    /* macOS 上 Electron 打包后 PATH 不含 /usr/local/bin、Xcode 工具链，显式补上 */
-    env: { ...process.env, PATH: `${process.env.PATH}:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin` },
+/** async spawn git：绝不冻结主进程（spawnSync 会让所有窗口的 IPC 一起卡死） */
+function git(cwd: string, args: string[], timeoutMs = GIT_TIMEOUT_MS): Promise<{ stdout: string; code: number } | null> {
+  return new Promise((resolve) => {
+    const child = spawn('git', args, {
+      cwd,
+      /* macOS 上 Electron 打包后 PATH 不含 /usr/local/bin、Xcode 工具链，显式补上 */
+      env: { ...process.env, PATH: `${process.env.PATH}:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin` },
+    })
+    let out = ''
+    let settled = false
+    const finish = (value: { stdout: string; code: number } | null) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(value)
+    }
+    const timer = setTimeout(() => { child.kill('SIGKILL'); finish(null) }, timeoutMs)
+    child.stdout?.on('data', (chunk: Buffer) => { out += chunk.toString('utf8') })
+    child.on('error', () => finish(null))
+    child.on('close', (code) => finish({ stdout: out.trim(), code: code ?? -1 }))
   })
-  if (result.error || result.status === null) return null
-  return { stdout: (result.stdout ?? '').trim(), code: result.status }
 }
 
 /**
  * 探测目录是否在 git 仓库内：先看 .git 是否就在本目录（快），
  * 不是再让 git 往上找（worktree / 子目录场景）。git 未安装或超时都归为「不可用」。
  */
-export function probeGitRepo(directory: string): GitRepoProbe {
+export async function probeGitRepo(directory: string): Promise<GitRepoProbe> {
   if (!directory || !fs.existsSync(directory)) {
     return { ok: false, error: '目录不存在' }
   }
   const direct = path.join(directory, '.git')
   if (!fs.existsSync(direct)) {
     /* 所选目录可能只是仓库的子目录：用 git 往上找根 */
-    const rootResult = git(directory, ['rev-parse', '--show-toplevel'])
+    const rootResult = await git(directory, ['rev-parse', '--show-toplevel'])
     if (!rootResult || rootResult.code !== 0) {
       return { ok: false, error: '这个目录不是 git 仓库（没有找到 .git）' }
     }
@@ -52,9 +65,9 @@ export function probeGitRepo(directory: string): GitRepoProbe {
   return finishProbe(directory)
 }
 
-function finishProbe(root: string): GitRepoProbe {
-  const remote = git(root, ['remote', 'get-url', 'origin'])
-  const branch = git(root, ['rev-parse', '--abbrev-ref', 'HEAD'])
+async function finishProbe(root: string): Promise<GitRepoProbe> {
+  const remote = await git(root, ['remote', 'get-url', 'origin'])
+  const branch = await git(root, ['rev-parse', '--abbrev-ref', 'HEAD'])
   if (branch === null) {
     return { ok: false, error: 'git 命令执行失败，请确认已安装 git' }
   }
@@ -63,10 +76,7 @@ function finishProbe(root: string): GitRepoProbe {
   if (branch.code === 0) {
     branchName = branch.stdout !== 'HEAD'
       ? branch.stdout
-      : (() => {
-          const hash = git(root, ['rev-parse', '--short', 'HEAD'])
-          return hash && hash.code === 0 ? hash.stdout : null
-        })()
+      : (await git(root, ['rev-parse', '--short', 'HEAD']))?.stdout ?? null
   }
   return {
     ok: true,
@@ -127,17 +137,17 @@ function localDay(ts: number): string {
  * 仓库代码统计：一次 git log 拉近 30 天（含 numstat）在内存聚合，
  * 未提交改动单独一次 diff --numstat。大仓库也只扫 30 天，耗时可控。
  */
-export function gitRepoStats(repoPath: string): GitStatsResult {
-  const probe = probeGitRepo(repoPath)
+export async function gitRepoStats(repoPath: string): Promise<GitStatsResult> {
+  const probe = await probeGitRepo(repoPath)
   if (!probe.ok || !probe.info) return { ok: false, error: probe.error }
 
   const root = probe.info.root
   const since = Date.now() - 30 * 86400000
   /* 只取近 30 天：--since 按提交时间过滤，比全量 log 快得多 */
-  const log = git(root, [
+  const log = await git(root, [
     'log', '--since', String(Math.floor(since / 1000)), '--no-merges',
     '--pretty=format:%at', '--numstat',
-  ])
+  ], GIT_LOG_TIMEOUT_MS)
   if (log === null) return { ok: false, error: 'git log 执行失败' }
 
   /* 解析：commit 行（纯时间戳）与 numstat 行（增 删 路径）交替出现 */
@@ -186,7 +196,7 @@ export function gitRepoStats(repoPath: string): GitStatsResult {
   const todayEntry = dayMap.get(todayKey)
 
   /* 未提交改动：staged + unstaged；untracked 不算行数 */
-  const diff = git(root, ['diff', 'HEAD', '--numstat'])
+  const diff = await git(root, ['diff', 'HEAD', '--numstat'], 10000)
   let uncommitted = { additions: 0, deletions: 0, files: 0 }
   if (diff && diff.code === 0) {
     for (const line of diff.stdout.split('\n')) {
@@ -206,9 +216,9 @@ export function gitRepoStats(repoPath: string): GitStatsResult {
   /* 与上游的领先/落后：没有上游（如本地新分支）时为 null */
   let ahead: number | null = null
   let behind: number | null = null
-  const upstream = git(root, ['rev-parse', '--abbrev-ref', '@{u}'])
+  const upstream = await git(root, ['rev-parse', '--abbrev-ref', '@{u}'])
   if (upstream && upstream.code === 0) {
-    const counts = git(root, ['rev-list', '--left-right', '--count', 'HEAD...@{u}'])
+    const counts = await git(root, ['rev-list', '--left-right', '--count', 'HEAD...@{u}'], 10000)
     if (counts && counts.code === 0) {
       const [a, b] = counts.stdout.split(/\s+/).map(Number)
       if (Number.isFinite(a)) ahead = a
@@ -311,9 +321,10 @@ export interface GitMultiStatsResult {
   error?: string
 }
 
-/** 多仓聚合：逐仓跑 gitRepoStats 再合并；单仓失败不拖垮整组 */
-export function gitMultiStats(repoPaths: string[]): GitMultiStatsResult {
+/** 多仓聚合：逐仓跑 gitRepoStats 再合并；单仓失败不拖垮整组。并发跑不阻塞主进程 */
+export async function gitMultiStats(repoPaths: string[]): Promise<GitMultiStatsResult> {
   if (repoPaths.length === 0) return { ok: false, error: '没有绑定仓库' }
+  const results = await Promise.all(repoPaths.map((p) => gitRepoStats(p)))
   const merged: GitMultiStats = {
     today: { commits: 0, additions: 0, deletions: 0 },
     days: [],
@@ -324,8 +335,9 @@ export function gitMultiStats(repoPaths: string[]): GitMultiStatsResult {
     errors: [],
   }
   let anyOk = false
-  for (const repoPath of repoPaths) {
-    const result = gitRepoStats(repoPath)
+  for (let i = 0; i < repoPaths.length; i += 1) {
+    const repoPath = repoPaths[i]
+    const result = results[i]
     if (!result.ok || !result.stats) {
       merged.errors.push({ path: repoPath, error: result.error ?? '探测失败' })
       continue
@@ -396,14 +408,14 @@ export interface GitRepoSnapshotReading {
 }
 
 /** 采一个仓的快照读数：gitRepoStats 一次拿全（today/7天/30天/未提交/分支）+ 全历史提交数 */
-export function readGitSnapshot(repoPath: string): GitRepoSnapshotReading | null {
-  const result = gitRepoStats(repoPath)
+export async function readGitSnapshot(repoPath: string): Promise<GitRepoSnapshotReading | null> {
+  const result = await gitRepoStats(repoPath)
   if (!result.ok || !result.stats) return null
-  const probe = probeGitRepo(repoPath)
+  const probe = await probeGitRepo(repoPath)
   if (!probe.ok || !probe.info) return null
   const root = probe.info.root
   /* 全历史提交数：快照增量的基准（小时差值 = 该小时新提交数） */
-  const count = git(root, ['rev-list', '--count', 'HEAD'])
+  const count = await git(root, ['rev-list', '--count', 'HEAD'], 10000)
   const totalCommits = count && count.code === 0 ? Number(count.stdout) || 0 : 0
   const s = result.stats
   return {
@@ -424,18 +436,5 @@ export function readGitSnapshot(repoPath: string): GitRepoSnapshotReading | null
     commits30d: s.commits30d,
     days7: s.days,
   }
-}
-function sumNumstat(root: string, args: string[], field: 0 | 1): number {
-  const out = git(root, args)
-  if (!out || out.code !== 0) return 0
-  let sum = 0
-  for (const line of out.stdout.split('\n')) {
-    const parts = line.trim().split('\t')
-    if (parts.length >= 2) {
-      const value = Number(parts[field])
-      if (Number.isFinite(value)) sum += value
-    }
-  }
-  return sum
 }
 

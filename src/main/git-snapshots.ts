@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 
@@ -44,13 +45,18 @@ export interface GitHourlyDelta {
   deletions: number
 }
 
-/** 按日聚合的派生行 */
-export interface GitDailyDelta {
-  /** 本地日 YYYY-MM-DD */
-  day: string
+/** git 直算（numstat 口径）的按日聚合 entry */
+export interface GitDailyAgg {
   commits: number
   additions: number
   deletions: number
+}
+
+/** 持久化的 git 直算日聚合缓存：[earliestDay, latestFullDay] 连续覆盖 */
+export interface GitHeatmapCacheEntry {
+  earliestDay: string | null
+  latestFullDay: string | null
+  daily: Map<string, GitDailyAgg>
 }
 
 export interface GitSnapshotStore {
@@ -62,6 +68,10 @@ export interface GitSnapshotStore {
   latestHour(): string | null
   /** 某仓最近一条快照；没有则为 null */
   latest(repoPath: string): GitSnapshotRow | null
+  /** 读 git 直算日聚合缓存（热力图/趋势回退路径用）；没有则为 null */
+  getHeatmapCache(repoPath: string): GitHeatmapCacheEntry | null
+  /** 写回 git 直算日聚合缓存 */
+  putHeatmapCache(repoPath: string, earliestDay: string | null, latestFullDay: string | null, daily: Map<string, GitDailyAgg>): void
 }
 
 const DB_FILE = 'git-stats.sqlite'
@@ -112,7 +122,14 @@ export function openGitSnapshotStore(directory: string): GitSnapshotStore {
     recordedAt INTEGER NOT NULL,
     PRIMARY KEY(hour, repoPath)
   );
-  CREATE INDEX IF NOT EXISTS git_snapshots_repo ON git_repo_snapshots(repoPath, hour);`)
+  CREATE INDEX IF NOT EXISTS git_snapshots_repo ON git_repo_snapshots(repoPath, hour);
+  CREATE TABLE IF NOT EXISTS git_heatmap_cache(
+    repoPath TEXT PRIMARY KEY,
+    earliestDay TEXT,
+    latestFullDay TEXT,
+    dailyJson TEXT NOT NULL DEFAULT '{}',
+    updatedAt INTEGER NOT NULL DEFAULT 0
+  );`)
 
   /* 旧库补列：页面直读字段是后加的 */
   const cols = db.prepare('PRAGMA table_info(git_repo_snapshots)').all() as Array<{ name: string }>
@@ -161,6 +178,24 @@ export function openGitSnapshotStore(directory: string): GitSnapshotStore {
         'SELECT * FROM git_repo_snapshots WHERE repoPath = ? ORDER BY hour DESC LIMIT 1',
       ).get(repoPath) as GitSnapshotRow | undefined ?? null
     },
+    getHeatmapCache(repoPath) {
+      const row = db.prepare(
+        'SELECT earliestDay, latestFullDay, dailyJson FROM git_heatmap_cache WHERE repoPath = ?',
+      ).get(repoPath) as { earliestDay: string | null; latestFullDay: string | null; dailyJson: string } | undefined
+      if (!row) return null
+      const daily = new Map<string, GitDailyAgg>()
+      try {
+        for (const [day, entry] of Object.entries(JSON.parse(row.dailyJson || '{}') as Record<string, Partial<GitDailyAgg>>)) {
+          daily.set(day, { commits: entry.commits ?? 0, additions: entry.additions ?? 0, deletions: entry.deletions ?? 0 })
+        }
+      } catch { /* 缓存损坏视为无缓存 */ }
+      return { earliestDay: row.earliestDay, latestFullDay: row.latestFullDay, daily }
+    },
+    putHeatmapCache(repoPath, earliestDay, latestFullDay, daily) {
+      db.prepare(
+        'INSERT OR REPLACE INTO git_heatmap_cache(repoPath, earliestDay, latestFullDay, dailyJson, updatedAt) VALUES (?, ?, ?, ?, ?)',
+      ).run(repoPath, earliestDay, latestFullDay, JSON.stringify(Object.fromEntries(daily)), Date.now())
+    },
   }
 }
 
@@ -184,20 +219,6 @@ export function deriveHourlyDeltas(snapshots: GitSnapshotRow[]): GitHourlyDelta[
   return out
 }
 
-/** 每小时增量按日聚合 */
-export function aggregateDaily(hourly: GitHourlyDelta[]): GitDailyDelta[] {
-  const map = new Map<string, GitDailyDelta>()
-  for (const row of hourly) {
-    const day = row.hour.slice(0, 10)
-    const entry = map.get(day) ?? { day, commits: 0, additions: 0, deletions: 0 }
-    entry.commits += row.commits
-    entry.additions += row.additions
-    entry.deletions += row.deletions
-    map.set(day, entry)
-  }
-  return [...map.values()].sort((a, b) => a.day.localeCompare(b.day))
-}
-
 /* ── 扎账调度 + 历史查询 ────────────────────────────────────────────── */
 
 export interface GitHistoryOptions {
@@ -216,42 +237,68 @@ export interface GitHistoryResult {
   lastSnapshotHour: string | null
 }
 
+/** 扎账进度（渲染层同步按钮显示「同步中 n/m」用） */
+export interface GitSnapshotProgress {
+  done: number
+  total: number
+  /** 刚完成的仓库路径（null = 刚开始） */
+  current: string | null
+}
+
 /**
  * 扎账：对一组仓库各采一次快照读数并落库（同小时幂等覆盖）。
  * 返回成功扎账的仓库数；采集失败的仓库跳过（下次再试）。
+ * 并发 3（async spawn 不阻塞主进程，但避免同时拉起过多 git 进程）；
+ * 每仓完成都回调 onProgress，渲染层拿去显示进度。
  */
-export function takeGitSnapshots(
+export async function takeGitSnapshots(
   store: GitSnapshotStore,
   repoPaths: string[],
-  readReading: (repoPath: string) => import('./git-repo').GitRepoSnapshotReading | null,
-): number {
+  readReading: (repoPath: string) => Promise<import('./git-repo').GitRepoSnapshotReading | null>,
+  onProgress?: (progress: GitSnapshotProgress) => void,
+): Promise<number> {
   const now = Date.now()
   const hour = localHourKey(now)
   const rows: GitSnapshotRow[] = []
-  for (const repoPath of repoPaths) {
-    const reading = readReading(repoPath)
-    if (!reading) continue
-    rows.push({
-      hour,
-      repoPath: reading.repoPath,
-      recordedAt: now,
-      branch: reading.branch,
-      totalCommits: reading.totalCommits,
-      additions30d: reading.additions30d,
-      deletions30d: reading.deletions30d,
-      uncommittedFiles: reading.uncommittedFiles,
-      uncommittedAdditions: reading.uncommittedAdditions,
-      uncommittedDeletions: reading.uncommittedDeletions,
-      lastCommitAt: reading.lastCommitAt,
-      ahead: reading.ahead,
-      behind: reading.behind,
-      todayCommits: reading.todayCommits,
-      todayAdditions: reading.todayAdditions,
-      todayDeletions: reading.todayDeletions,
-      commits30d: reading.commits30d,
-      days7Json: JSON.stringify(reading.days7),
-    })
+  const total = repoPaths.length
+  let done = 0
+  onProgress?.({ done: 0, total, current: null })
+
+  const CONCURRENCY = 3
+  let cursor = 0
+  const worker = async () => {
+    while (cursor < repoPaths.length) {
+      const repoPath = repoPaths[cursor]
+      cursor += 1
+      const reading = await readReading(repoPath).catch(() => null)
+      done += 1
+      if (reading) {
+        rows.push({
+          hour,
+          repoPath: reading.repoPath,
+          recordedAt: now,
+          branch: reading.branch,
+          totalCommits: reading.totalCommits,
+          additions30d: reading.additions30d,
+          deletions30d: reading.deletions30d,
+          uncommittedFiles: reading.uncommittedFiles,
+          uncommittedAdditions: reading.uncommittedAdditions,
+          uncommittedDeletions: reading.uncommittedDeletions,
+          lastCommitAt: reading.lastCommitAt,
+          ahead: reading.ahead,
+          behind: reading.behind,
+          todayCommits: reading.todayCommits,
+          todayAdditions: reading.todayAdditions,
+          todayDeletions: reading.todayDeletions,
+          commits30d: reading.commits30d,
+          days7Json: JSON.stringify(reading.days7),
+        })
+      }
+      onProgress?.({ done, total, current: repoPath })
+    }
   }
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, total) }, () => worker()))
+
   if (rows.length > 0) store.record(rows)
   return rows.length
 }
@@ -263,11 +310,11 @@ const DAY_LABEL = ['日', '一', '二', '三', '四', '五', '六']
  * 自动回退 git log 直算，保证选任何窗口都有完整曲线。
  * 1 天 → 24 小时点；7/30 天 → 日点。
  */
-export function queryGitHistory(
+export async function queryGitHistory(
   store: GitSnapshotStore,
   repoPaths: string[],
   options: GitHistoryOptions,
-): GitHistoryResult {
+): Promise<GitHistoryResult> {
   if (repoPaths.length === 0) return { ok: false, error: '没有绑定仓库', granularity: 'day', points: [], lastSnapshotHour: null }
   const { days } = options
   const granularity: 'hour' | 'day' = days === 1 ? 'hour' : 'day'
@@ -295,7 +342,7 @@ export function queryGitHistory(
 
   /* 快照不足（刚启用/应用长期没开）：回退 git log 直算，不让你看到空图 */
   if (!anySnapshot) {
-    return { ...historyFromGit(repoPaths, days), granularity, lastSnapshotHour }
+    return { ...await historyFromGit(store, repoPaths, days), granularity, lastSnapshotHour }
   }
 
   /* 补齐时间轴空位 */
@@ -356,54 +403,69 @@ export interface GitHeatmapResult {
   source: 'snapshot' | 'git'
   /** 按日聚合（升序，含空日） */
   daily: GitHeatmapPoint[]
+  /** true = 库里数据不全（首次/新仓库/久未打开），已开始后台补算；daily 只是已有部分，前端轮询等补齐 */
+  pending?: boolean
 }
 
-/* git 回退的结果缓存：同仓库+窗口 5 分钟内直接复用（git log 365 天要 1-2 秒） */
-const heatmapGitCache = new Map<string, { at: number; result: GitHeatmapResult }>()
-const HEATMAP_GIT_TTL = 5 * 60 * 1000
+/* git 直算结果持久缓存（sqlite），内存 only-in-flight 去重；详见 readThroughDailyMap */
 
 /**
- * 热力图数据：快照差值按日聚合（毫秒级），快照覆盖不足时回退 git log 直算（带缓存）。
+ * 热力图数据：快照差值按日聚合（毫秒级），快照覆盖不足时回退 git log 直算（读穿持久缓存）。
  * 快照模式的时间轴对齐到「最早快照日」，更早的日子快照永远补不上 → 让 git 兜底。
  */
-export function queryGitHeatmap(
+export async function queryGitHeatmap(
   store: GitSnapshotStore,
   repoPaths: string[],
   options: GitHeatmapOptions,
-): GitHeatmapResult {
+): Promise<GitHeatmapResult> {
   const { days } = options
   if (repoPaths.length === 0) {
     return { ok: false, error: '没有绑定仓库', total: 0, days, source: 'snapshot', daily: [] }
   }
 
   const merged = new Map<string, GitHeatmapPoint>()
+  const snapshotByRepo = new Map<string, Map<string, GitHeatmapPoint>>()
   let anySnapshot = false
   let earliestDay: string | null = null
   for (const repoPath of repoPaths) {
     const snapshots = store.listSince(repoPath, '2000-01-01 00:00')
     if (snapshots.length < 2) continue
     anySnapshot = true
+    const perRepo = new Map<string, GitHeatmapPoint>()
     for (const delta of deriveHourlyDeltas(snapshots)) {
       const day = delta.hour.slice(0, 10)
       if (earliestDay === null || day < earliestDay) earliestDay = day
-      const entry = merged.get(day) ?? { day, commits: 0, additions: 0, deletions: 0 }
+      const entry = perRepo.get(day) ?? { day, commits: 0, additions: 0, deletions: 0 }
       entry.commits += delta.commits
       entry.additions += delta.additions
       entry.deletions += delta.deletions
-      merged.set(day, entry)
+      perRepo.set(day, entry)
+      const mergedEntry = merged.get(day) ?? { day, commits: 0, additions: 0, deletions: 0 }
+      mergedEntry.commits += delta.commits
+      mergedEntry.additions += delta.additions
+      mergedEntry.deletions += delta.deletions
+      merged.set(day, mergedEntry)
     }
+    snapshotByRepo.set(repoPath, perRepo)
   }
 
   /* 快照覆盖不到窗口大头（刚启用/应用没开）→ git log 直算兜底 */
   const windowStartDay = localDayKey(Date.now() - (days - 1) * 86400000)
   const coverageOk = anySnapshot && earliestDay !== null && earliestDay <= windowStartDay
   if (!coverageOk) {
-    const cacheKey = `${days}|${repoPaths.join('\n')}`
-    const cached = heatmapGitCache.get(cacheKey)
-    if (cached && Date.now() - cached.at < HEATMAP_GIT_TTL) return cached.result
-    const result = heatmapFromGit(repoPaths, days)
-    heatmapGitCache.set(cacheKey, { at: Date.now(), result })
-    return result
+    const caches = repoPaths.map((p) => store.getHeatmapCache(p))
+    const allCovered = caches.every((c) => cacheCoversWindow(c, days))
+    if (!allCovered) {
+      /* 缺口（首次绑定/新仓库/久未打开）：立刻回库里已有的（已缓存仓的日聚合 +
+         未缓存仓的快照差值）先渲染，后台补算落库（inflight 去重），前端轮询等补齐。
+         进页面永不等待 git 直算——与 git:summary 同一原则 */
+      void heatmapFromGit(store, repoPaths, days).catch(() => undefined)
+      const points = partialHeatmapPoints(days, repoPaths, caches, snapshotByRepo)
+      const total = points.reduce((sum, p) => sum + p.commits, 0)
+      return { ok: true, total, days, source: 'snapshot', daily: points, pending: true }
+    }
+    /* 持久缓存已覆盖窗口：只剩尾部 3 天热身重算，百毫秒级 */
+    return await heatmapFromGit(store, repoPaths, days)
   }
 
   /* 补齐时间轴：起点外扩到本周周一（首列补位格也在统计窗口内） */
@@ -429,43 +491,84 @@ function weekAlignedStart(days: 90 | 365): Date {
   return d
 }
 
-/** 回退路径：git log 直算（含增删行，与 historyFromGit 同口径但窗口 90/365 天） */
-function heatmapFromGit(repoPaths: string[], days: 90 | 365): GitHeatmapResult {
-  const merged = new Map<string, { commits: number; additions: number; deletions: number }>()
-  let total = 0
-  for (const repoPath of repoPaths) {
-    const result = gitLogDeltas(repoPath, days + 7)
-    for (const [key, entry] of result) {
-      const target = merged.get(key) ?? { commits: 0, additions: 0, deletions: 0 }
-      target.commits += entry.commits
-      target.additions += entry.additions
-      target.deletions += entry.deletions
-      merged.set(key, target)
-    }
+/** 持久缓存是否已盖住热力图窗口（只差尾部 3 天热身，可毫秒级接续）；
+   久未打开时 latestFullDay 落在尾部之外 → 视为缺口走后台补算 */
+function cacheCoversWindow(cached: GitHeatmapCacheEntry | null, days: 90 | 365): boolean {
+  if (!cached || !cached.earliestDay || !cached.latestFullDay) return false
+  const todayDay = localDayKey(Date.now())
+  const neededStart = shiftDay(todayDay, -(days - 1) - 7) /* weekAlignedStart 最多再退一周 */
+  const tailStart = shiftDay(todayDay, -(RECOMPUTE_TAIL_DAYS - 1))
+  return cached.earliestDay <= neededStart && cached.latestFullDay >= tailStart
+}
+
+/** 缺口时的立即可渲染数据：逐仓选源（有持久缓存的用 git 直算日聚合，
+   没有的用快照差值），按日跨仓求和；没有数据的日子补零 */
+function partialHeatmapPoints(
+  days: 90 | 365,
+  repoPaths: string[],
+  caches: Array<GitHeatmapCacheEntry | null>,
+  snapshotByRepo: Map<string, Map<string, GitHeatmapPoint>>,
+): GitHeatmapPoint[] {
+  const byDay = new Map<string, GitHeatmapPoint>()
+  const add = (day: string, entry: { commits: number; additions: number; deletions: number }) => {
+    const cur = byDay.get(day) ?? { day, commits: 0, additions: 0, deletions: 0 }
+    cur.commits += entry.commits
+    cur.additions += entry.additions
+    cur.deletions += entry.deletions
+    byDay.set(day, cur)
   }
+  repoPaths.forEach((repoPath, i) => {
+    const cache = caches[i]
+    if (cache?.daily) {
+      for (const [day, e] of cache.daily) add(day, e)
+    } else {
+      const perRepo = snapshotByRepo.get(repoPath)
+      if (perRepo) for (const [day, p] of perRepo) add(day, p)
+    }
+  })
   const points: GitHeatmapPoint[] = []
+  for (let d = new Date(weekAlignedStart(days)); d <= new Date(); d.setDate(d.getDate() + 1)) {
+    const key = localDayKey(d.getTime())
+    points.push(byDay.get(key) ?? { day: key, commits: 0, additions: 0, deletions: 0 })
+  }
+  return points
+}
+
+/** 回退路径：git 直算聚合（读穿持久缓存），按热力图窗口裁剪展示 */
+async function heatmapFromGit(store: GitSnapshotStore, repoPaths: string[], days: 90 | 365): Promise<GitHeatmapResult> {
+  const maps = await Promise.all(repoPaths.map((repoPath) => readThroughDailyMap(store, repoPath)))
+  const points: GitHeatmapPoint[] = []
+  let total = 0
   const start = weekAlignedStart(days)
   for (let d = new Date(start); d <= new Date(); d.setDate(d.getDate() + 1)) {
     const key = localDayKey(d.getTime())
-    const entry = merged.get(key)
-    const commits = entry?.commits ?? 0
+    let commits = 0
+    let additions = 0
+    let deletions = 0
+    for (const map of maps) {
+      const entry = map.get(key)
+      if (entry) {
+        commits += entry.commits
+        additions += entry.additions
+        deletions += entry.deletions
+      }
+    }
     total += commits
-    points.push({
-      day: key, commits,
-      additions: entry?.additions ?? 0, deletions: entry?.deletions ?? 0,
-    })
+    points.push({ day: key, commits, additions, deletions })
   }
   return { ok: true, total, days, source: 'git', daily: points }
 }
 
-/** 回退路径：直接从 git log 聚合（与实时统计同口径），供快照不足时使用 */
-function historyFromGit(repoPaths: string[], days: 1 | 7 | 30): GitHistoryResult {
+/** 回退路径：直接从 git 直算聚合（与实时统计同口径），供快照不足的趋势图使用 */
+async function historyFromGit(store: GitSnapshotStore, repoPaths: string[], days: 1 | 7 | 30): Promise<GitHistoryResult> {
   const granularity = days === 1 ? 'hour' : 'day'
-  const points: GitHistoryResult['points'] = []
-  const merged = new Map<string, { commits: number; additions: number; deletions: number }>()
-  for (const repoPath of repoPaths) {
-    const result = gitLogDeltas(repoPath, days)
-    for (const [key, entry] of result) {
+  const maps = await Promise.all(repoPaths.map(async (repoPath) => {
+    if (days === 1) return gitLogHourly(repoPath, Date.now() - 2 * 86400000)
+    return readThroughDailyMap(store, repoPath)
+  }))
+  const merged = new Map<string, GitDailyAgg>()
+  for (const map of maps) {
+    for (const [key, entry] of map) {
       const target = merged.get(key) ?? { commits: 0, additions: 0, deletions: 0 }
       target.commits += entry.commits
       target.additions += entry.additions
@@ -473,6 +576,7 @@ function historyFromGit(repoPaths: string[], days: 1 | 7 | 30): GitHistoryResult
       merged.set(key, target)
     }
   }
+  const points: GitHistoryResult['points'] = []
   const now = new Date()
   if (granularity === 'hour') {
     for (let i = 23; i >= 0; i -= 1) {
@@ -499,27 +603,59 @@ function historyFromGit(repoPaths: string[], days: 1 | 7 | 30): GitHistoryResult
   return { ok: true, granularity, points, lastSnapshotHour: null }
 }
 
-/** 从 git log 直接聚合每小时/每日增量（快照回退路径） */
-function gitLogDeltas(repoPath: string, days: number): Map<string, { commits: number; additions: number; deletions: number }> {
-  const out = new Map<string, { commits: number; additions: number; deletions: number }>()
-  const { spawnSync } = require('node:child_process') as typeof import('node:child_process')
-  const result = spawnSync('git', [
-    'log', '--since', String(Math.floor((Date.now() - days * 86400000) / 1000)),
-    '--no-merges', '--pretty=format:%at', '--numstat',
-  ], {
-    cwd: repoPath, timeout: 8000, encoding: 'utf8',
-    /* --numstat 按年窗口输出轻松破 1MB（默认 maxBuffer 会杀进程→热力图 365 天全空），给足余量 */
-    maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, PATH: `${process.env.PATH}:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin` },
+/* ── git 直算辅助：async spawn + 持久日聚合缓存 ─────────────────────────── */
+
+/** 缓存窗口：365 天热力图 + 7 天展示缓冲；90 天热力图与 7/30 天趋势都是它的子集 */
+const CACHE_WINDOW_DAYS = 372
+/** 每次重算最近 N 天：覆盖当日半截数据与新提交，rebase 造成的误差也压在这几天内 */
+const RECOMPUTE_TAIL_DAYS = 3
+/** 同仓库并发查询去重：快速切 90/365 或趋势+热力图同时请求时复用同一次计算 */
+const inflightDaily = new Map<string, Promise<Map<string, GitDailyAgg>>>()
+
+function shiftDay(day: string, offset: number): string {
+  const [y, m, d] = day.split('-').map(Number)
+  return localDayKey(new Date(y, m - 1, d + offset).getTime())
+}
+
+/**
+ * git log --numstat 直算（async spawn）：绝不在主进程同步等待——
+ * 年窗口输出可达数 MB，spawnSync 会冻结整个主进程（所有窗口的 IPC 一起卡死）。
+ * 超时被 kill 时返回已收到的部分数据（热力图少几天远好于白等）。
+ */
+function runGitLog(repoPath: string, args: string[], timeoutMs: number): Promise<string | null> {
+  return new Promise((resolve) => {
+    const child = spawn('git', args, {
+      cwd: repoPath,
+      /* macOS 上 Electron 打包后 PATH 不含 /usr/local/bin、homebrew，显式补上 */
+      env: { ...process.env, PATH: `${process.env.PATH}:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin` },
+    })
+    let out = ''
+    let settled = false
+    let timer: NodeJS.Timeout | undefined
+    const finish = (value: string | null) => {
+      if (settled) return
+      settled = true
+      if (timer) clearTimeout(timer)
+      resolve(value)
+    }
+    /* 超时丢弃半截输出：git log 按新→旧输出，被 kill 时的 out 是「缺最老一段」
+       的残缺数据，落库会让缓存自以为完整却永远缺尾巴 */
+    timer = setTimeout(() => { child.kill('SIGKILL'); finish(null) }, timeoutMs)
+    child.stdout?.on('data', (chunk: Buffer) => { out += chunk.toString('utf8') })
+    child.on('error', () => finish(null))
+    child.on('close', (code) => finish(code === 0 ? out : null))
   })
-  if (result.status !== 0) return out
+}
+
+/** 解析 `--pretty=format:%at --numstat` 输出：纯数字行 = 提交时间戳，其余按 numstat 聚合 */
+function parseNumstatLog(text: string, keyOf: (ts: number) => string): Map<string, GitDailyAgg> {
+  const out = new Map<string, GitDailyAgg>()
   let currentKey: string | null = null
-  for (const rawLine of (result.stdout ?? '').split('\n')) {
+  for (const rawLine of text.split('\n')) {
     const line = rawLine.trim()
     if (!line) { currentKey = null; continue }
     if (/^\d+$/.test(line)) {
-      const ts = Number(line) * 1000
-      currentKey = days === 1 ? localHourKey(ts) : localDayKey(ts)
+      currentKey = keyOf(Number(line) * 1000)
       const entry = out.get(currentKey) ?? { commits: 0, additions: 0, deletions: 0 }
       entry.commits += 1
       out.set(currentKey, entry)
@@ -539,6 +675,63 @@ function gitLogDeltas(repoPath: string, days: number): Map<string, { commits: nu
     }
   }
   return out
+}
+
+/** 日聚合直算：--since 用本地 sinceDay 的 00:00 起（含当天全天） */
+async function gitLogDaily(repoPath: string, sinceDay: string): Promise<Map<string, GitDailyAgg> | null> {
+  const [y, m, d] = sinceDay.split('-').map(Number)
+  const sinceSec = Math.floor(new Date(y, m - 1, d).getTime() / 1000)
+  const text = await runGitLog(repoPath, [
+    'log', '--since', String(sinceSec), '--no-merges', '--pretty=format:%at', '--numstat',
+  ], 60000)
+  return text === null ? null : parseNumstatLog(text, localDayKey)
+}
+
+/** 小时聚合直算（仅趋势 1 天窗口用，输出小，不值得缓存） */
+async function gitLogHourly(repoPath: string, sinceTsMs: number): Promise<Map<string, GitDailyAgg>> {
+  const text = await runGitLog(repoPath, [
+    'log', '--since', String(Math.floor(sinceTsMs / 1000)), '--no-merges', '--pretty=format:%at', '--numstat',
+  ], 8000)
+  return text === null ? new Map() : parseNumstatLog(text, localHourKey)
+}
+
+/**
+ * git 直算日聚合（读穿持久缓存）：
+ * - 首次：全窗口（372 天）直算落库，一次性开销（async，不冻结主进程）；
+ * - 日常：只重算最近 3 天（numstat 输出极小，几十毫秒）；
+ * - 应用很久没开：从上次覆盖点接续，不重算中间的空窗；
+ * - --since 输出含该时段全部提交 → 同日 entry 覆盖写即正确聚合。
+ */
+function readThroughDailyMap(store: GitSnapshotStore, repoPath: string): Promise<Map<string, GitDailyAgg>> {
+  const existing = inflightDaily.get(repoPath)
+  if (existing) return existing
+  const task = (async () => {
+    const cached = store.getHeatmapCache(repoPath)
+    const todayDay = localDayKey(Date.now())
+    const windowStart = shiftDay(todayDay, -(CACHE_WINDOW_DAYS - 1))
+    const tailStart = shiftDay(todayDay, -(RECOMPUTE_TAIL_DAYS - 1))
+    let sinceDay: string
+    let earliest: string | null
+    if (!cached || !cached.earliestDay || !cached.latestFullDay || cached.earliestDay > windowStart) {
+      sinceDay = windowStart
+      earliest = windowStart
+    } else if (cached.latestFullDay < tailStart) {
+      sinceDay = cached.latestFullDay
+      earliest = cached.earliestDay
+    } else {
+      sinceDay = tailStart
+      earliest = cached.earliestDay
+    }
+    const delta = await gitLogDaily(repoPath, sinceDay)
+    if (!delta) return cached?.daily ?? new Map<string, GitDailyAgg>() /* git 不可用：退回缓存 */
+    const daily = cached?.daily ?? new Map<string, GitDailyAgg>()
+    for (const [day, entry] of delta) daily.set(day, { ...entry })
+    store.putHeatmapCache(repoPath, earliest, todayDay, daily)
+    return daily
+  })()
+  inflightDaily.set(repoPath, task)
+  void task.catch(() => { /* 调用方自行处理错误；这里只防 unhandled rejection */ }).finally(() => { inflightDaily.delete(repoPath) })
+  return task
 }
 
 /* ── 快照直读（首页代码模块的即时数据源） ─────────────────────────── */

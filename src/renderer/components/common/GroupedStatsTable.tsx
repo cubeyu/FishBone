@@ -52,7 +52,8 @@ interface Props {
   className?: string
 }
 
-/** 三态排序表头：文字 + 箭头；激活不变色只出箭头，与版本列表 table-sort 同视觉 */
+/** 三态排序表头：文字 + 箭头；激活不变色只出箭头，与版本列表 table-sort 同视觉。
+ * 文字单独包一层：列宽不够时只把文字省略（title 里仍有完整提示），箭头永远完整显示 */
 function SortableHead({ label, active, dir, onClick, title }: {
   label: ReactNode
   active: boolean
@@ -69,7 +70,7 @@ function SortableHead({ label, active, dir, onClick, title }: {
       aria-label={`按${typeof label === 'string' ? label : ''}排序，当前${dir === null ? '未启用' : dir === 'desc' ? '降序' : '升序'}`}
       onClick={onClick}
     >
-      {label}
+      <span className="calls-sort-label">{label}</span>
       <SortGlyph state={active ? dir : null} />
     </button>
   )

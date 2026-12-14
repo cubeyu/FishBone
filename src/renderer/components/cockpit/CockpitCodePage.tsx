@@ -123,18 +123,19 @@ export function CockpitCodePage({ projects }: Props) {
     : historyToTrendDays(historyPoints ?? [])
 
   /* 仓库明细表：项目 × 仓库 |（分隔）| 已提交组 |（分隔）| 未提交组 |（分隔）| 最近提交 */
-  /* 11 列 + 3 分隔列在面板内放得下：压缩最小宽，内容（数字短）不受影响 */
+  /* 11 列 + 3 分隔列：表头文字用半角括号省宽，最小宽 / 权重按「表头文字 + 排序箭头」的
+     实际需要留余量（1173px 面板下各列都放得下，箭头不再被列宽截掉） */
   const columns: GroupedColumn[] = [
-    { key: 'name', label: '项目 / 仓库', width: 'minmax(150px, 1.4fr)', align: 'left', sortable: true },
-    { key: 'todayCommits', label: '今日提交（次）', width: 'minmax(64px, 0.8fr)', sortable: true },
-    { key: 'todayAdd', label: '今日新增（行）', width: 'minmax(72px, 0.9fr)', sortable: true },
-    { key: 'todayDel', label: '今日删除（行）', width: 'minmax(72px, 0.9fr)', sortable: true },
-    { key: 'commits30d', label: '30 天提交（次）', width: 'minmax(72px, 0.8fr)', sortable: true },
-    { key: 'dirtyFiles', label: '未提交文件（个）', width: 'minmax(76px, 0.8fr)', sortable: true },
-    { key: 'dirtyAdd', label: '其中新增（行）', width: 'minmax(76px, 0.9fr)', sortable: true },
-    { key: 'dirtyDel', label: '其中删除（行）', width: 'minmax(76px, 0.9fr)', sortable: true },
-    { key: 'last', label: '最近提交', width: 'minmax(80px, 0.9fr)', sortable: true },
-    { key: 'updated', label: '更新时间', width: 'minmax(76px, 0.9fr)', sortable: true },
+    { key: 'name', label: '项目 / 仓库', width: 'minmax(130px, 1.35fr)', align: 'left', sortable: true },
+    { key: 'todayCommits', label: '今日提交(次)', width: 'minmax(85px, 0.85fr)', sortable: true },
+    { key: 'todayAdd', label: '今日新增(行)', width: 'minmax(85px, 0.85fr)', sortable: true },
+    { key: 'todayDel', label: '今日删除(行)', width: 'minmax(85px, 0.85fr)', sortable: true },
+    { key: 'commits30d', label: '30 天提交(次)', width: 'minmax(91px, 0.9fr)', sortable: true },
+    { key: 'dirtyFiles', label: '未提交文件(个)', width: 'minmax(96px, 0.95fr)', sortable: true },
+    { key: 'dirtyAdd', label: '其中新增(行)', width: 'minmax(85px, 0.85fr)', sortable: true },
+    { key: 'dirtyDel', label: '其中删除(行)', width: 'minmax(85px, 0.85fr)', sortable: true },
+    { key: 'last', label: '最近提交', width: 'minmax(65px, 0.7fr)', sortable: true },
+    { key: 'updated', label: '更新时间', width: 'minmax(65px, 0.7fr)', sortable: true },
   ]
   const separatorsBefore = ['todayCommits', 'dirtyFiles', 'last']
 

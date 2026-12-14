@@ -159,17 +159,18 @@ export function CodeStatsPage({ repos, syncSignal = 0 }: Props) {
   )
 }
 
-/* 仓库分析表的列定义：仓库 |（分隔）| 已提交组 |（分隔）| 未提交组 |（分隔）| 最近提交 */
+/* 仓库分析表的列定义：仓库 |（分隔）| 已提交组 |（分隔）| 未提交组 |（分隔）| 最近提交
+ * 表头文字用半角括号省宽，最小宽 / 权重按「表头文字 + 排序箭头」实际需要留余量 */
 const REPO_COLUMNS: GroupedColumn[] = [
-  { key: 'name', label: '仓库', width: 'minmax(150px, 1.3fr)', align: 'left', sortable: true },
-  { key: 'todayCommits', label: '今日提交（次）', width: 'minmax(76px, 0.9fr)', sortable: true },
-  { key: 'todayAdd', label: '今日新增（行）', width: 'minmax(84px, 1fr)', sortable: true },
-  { key: 'todayDel', label: '今日删除（行）', width: 'minmax(84px, 1fr)', sortable: true },
-  { key: 'commits30d', label: '30 天提交（次）', width: 'minmax(84px, 0.9fr)', sortable: true },
-  { key: 'dirtyFiles', label: '未提交文件（个）', width: 'minmax(88px, 0.9fr)', sortable: true },
-  { key: 'dirtyAdd', label: '其中新增（行）', width: 'minmax(88px, 0.9fr)', sortable: true },
-  { key: 'dirtyDel', label: '其中删除（行）', width: 'minmax(88px, 0.9fr)', sortable: true },
-  { key: 'last', label: '最近提交', width: 'minmax(80px, 1fr)', sortable: true },
+  { key: 'name', label: '仓库', width: 'minmax(130px, 1.3fr)', align: 'left', sortable: true },
+  { key: 'todayCommits', label: '今日提交(次)', width: 'minmax(85px, 0.85fr)', sortable: true },
+  { key: 'todayAdd', label: '今日新增(行)', width: 'minmax(85px, 0.85fr)', sortable: true },
+  { key: 'todayDel', label: '今日删除(行)', width: 'minmax(85px, 0.85fr)', sortable: true },
+  { key: 'commits30d', label: '30 天提交(次)', width: 'minmax(91px, 0.9fr)', sortable: true },
+  { key: 'dirtyFiles', label: '未提交文件(个)', width: 'minmax(96px, 0.95fr)', sortable: true },
+  { key: 'dirtyAdd', label: '其中新增(行)', width: 'minmax(85px, 0.85fr)', sortable: true },
+  { key: 'dirtyDel', label: '其中删除(行)', width: 'minmax(85px, 0.85fr)', sortable: true },
+  { key: 'last', label: '最近提交', width: 'minmax(65px, 0.7fr)', sortable: true },
 ]
 const REPO_SEPARATORS = ['todayCommits', 'dirtyFiles', 'last']
 

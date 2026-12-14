@@ -501,9 +501,13 @@ export interface DesktopApi {
       /** snapshot = 快照差值（毫秒级）；git = git log 直算兜底 */
       source: 'snapshot' | 'git'
       daily: Array<{ day: string; commits: number; additions: number; deletions: number }>
+      /** true = 库里数据不全，已开始后台补算；daily 是已有部分，轮询等补齐 */
+      pending?: boolean
     }>
-    /** 立即扎账一轮（返回当前小时 key） */
+    /** 立即扎账一轮：等这一轮跑完再返回（并发触发时与在跑的轮次合并） */
     snapshotNow(): Promise<{ hour: string }>
+    /** 扎账进度：每仓完成推一次；返回取消订阅函数 */
+    onSnapshotProgress(callback: (progress: { done: number; total: number; current: string | null }) => void): () => void
     /** 快照汇总（毫秒级，纯读库）：各仓最近快照含完整页面数据；后台自动补本小时的账 */
     summary(repoPaths: string[]): Promise<{
       summary: {

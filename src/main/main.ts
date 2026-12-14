@@ -16,8 +16,8 @@ import { CaptureInbox } from './capture/capture-inbox'
 import { CaptureWindow } from './capture/capture-window'
 import { createCapturedItem } from './capture/capture-actions'
 import { measureProjectFolder } from './project-folder-size'
-import { probeGitRepo, gitRepoStats, gitMultiStats, discoverGitRepos, readGitSnapshot } from './git-repo'
-import { openGitSnapshotStore, takeGitSnapshots, queryGitHistory, queryGitHeatmap, readLatestSnapshots, localHourKey } from './git-snapshots'
+import { probeGitRepo, gitMultiStats, discoverGitRepos, readGitSnapshot } from './git-repo'
+import { openGitSnapshotStore, takeGitSnapshots, queryGitHistory, queryGitHeatmap, readLatestSnapshots, localHourKey, type GitSnapshotProgress } from './git-snapshots'
 import { ProjectDatabase } from './db/project-database'
 import { storeAttachment } from './attachment-storage'
 import { VaultService, setVaultDirectoryAccessHook } from './vault/vault-service'
@@ -147,17 +147,48 @@ let activityCache: ActivitySnapshot = emptyActivitySnapshot()
 const gitSnapshots = openGitSnapshotStore(userDataDir)
 let gitSnapshotTimer: NodeJS.Timeout | null = null
 
-/** 扎账一轮：收集全部项目的仓库去重后逐仓采快照；采不到的仓跳过 */
-function runGitSnapshotTick(): void {
-  try {
-    const paths = new Set<string>()
-    for (const project of database.listProjects()) {
-      for (const repo of project.gitRepos ?? []) paths.add(repo.path)
+/** 扎账一轮：收集全部项目的仓库去重后逐仓采快照（async 并发 3，不阻塞主进程）；
+ * 采不到的仓跳过。同一时刻只跑一轮（手动同步 / 整点 / 自动补扎共享同一个 Promise，
+ * 并发触发直接复用在跑的那轮）。每仓完成广播 git:snapshot-progress 给渲染层显示进度 */
+let gitTickPromise: Promise<boolean> | null = null
+function runGitSnapshotTick(): Promise<boolean> {
+  if (gitTickPromise) return gitTickPromise
+  gitTickPromise = (async () => {
+    try {
+      const paths = new Set<string>()
+      for (const project of database.listProjects()) {
+        for (const repo of project.gitRepos ?? []) {
+          /* folder 是一对多绑定的容器条目，不采集（采必失败）；设计文件同理不进 git 统计 */
+          if ((repo.kind ?? 'git') === 'git') paths.add(repo.path)
+        }
+      }
+      if (paths.size === 0) return true
+      const send = (p: GitSnapshotProgress) => mainWindow?.webContents.send('git:snapshot-progress', p)
+      const count = await takeGitSnapshots(gitSnapshots, [...paths], readGitSnapshot, send)
+      return count > 0 || paths.size === 0
+    } catch {
+      /* 快照失败不影响主流程，下小时再试 */
+      return false
+    } finally {
+      gitTickPromise = null
     }
-    if (paths.size > 0) takeGitSnapshots(gitSnapshots, [...paths], readGitSnapshot)
-  } catch {
-    /* 快照失败不影响主流程，下小时再试 */
-  }
+  })()
+  return gitTickPromise
+}
+
+/* 页面触发的自动补扎（请求的仓库快照有缺口时）：排队去重 + 节流，
+   避免仓库真的坏了时每次开页都白跑一轮 git；跨小时的整点补扎不走这里 */
+let autoTickQueued = false
+let lastAutoTickAt = 0
+const AUTO_TICK_MIN_INTERVAL_MS = 60 * 1000
+function scheduleGitSnapshotTick(): void {
+  if (autoTickQueued || Date.now() - lastAutoTickAt < AUTO_TICK_MIN_INTERVAL_MS) return
+  autoTickQueued = true
+  lastAutoTickAt = Date.now()
+  setTimeout(() => {
+    autoTickQueued = false
+    runGitSnapshotTick()
+  }, 50)
 }
 
 function trustedActivityPage(raw: string): boolean {
@@ -978,22 +1009,22 @@ function registerIpc(): void {
   ipcMain.handle('git:heatmap', (_event, repoPaths: string[], days: 90 | 365) =>
     queryGitHeatmap(gitSnapshots, repoPaths, { days }))
 
-  /* 手动触发一次扎账（管理仓库/刷新时调用，立即形成当前小时读数） */
-  ipcMain.handle('git:snapshot-now', () => {
-    runGitSnapshotTick()
+  /* 手动触发一次扎账（同步按钮）：等这一轮跑完再返回，让按钮态与真实进度同步 */
+  ipcMain.handle('git:snapshot-now', async () => {
+    await runGitSnapshotTick()
     return { hour: localHourKey(Date.now()) }
   })
 
-  /* 快照汇总：直接读库毫秒级返回（页面首屏）；同时后台扎一轮账刷新最新小时。
-     返回 snapshotAt 让渲染层判断数据新旧，需要精确值再走 git:stats */
+  /* 快照汇总：纯读库毫秒级返回，进页面零 git 等待；只有请求的仓库在库里
+     没有数据（刚绑定 / 从未扎账成功）才后台自动补扎一轮。整点刷新交给
+     启动扎账 + 每小时 interval + 「同步」按钮，进页面不因跨小时而跑 git */
   ipcMain.handle('git:summary', (_event, repoPaths: string[]) => {
     const summary = readLatestSnapshots(gitSnapshots, repoPaths)
-    /* 本小时还没扎过账才后台补一轮，避免每次打开页面都跑 git */
-    const currentHour = localHourKey(Date.now())
-    if (gitSnapshots.latestHour() !== currentHour) {
-      setTimeout(() => runGitSnapshotTick(), 50)
+    if (repoPaths.length > 0
+      && (summary === null || repoPaths.some((p) => !summary.repos.some((r) => r.path === p)))) {
+      scheduleGitSnapshotTick()
     }
-    return { summary, snapshotHour: summary?.hour ?? null, currentHour }
+    return { summary, snapshotHour: summary?.hour ?? null, currentHour: localHourKey(Date.now()) }
   })
 
   ipcMain.handle('dialog:pick-image', async () => {

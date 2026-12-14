@@ -231,6 +231,11 @@ const api: DesktopApi = {
     history: (repoPaths, days) => ipcRenderer.invoke('git:history', repoPaths, days),
     snapshotNow: () => ipcRenderer.invoke('git:snapshot-now'),
     summary: (repoPaths) => ipcRenderer.invoke('git:summary', repoPaths),
+    onSnapshotProgress: (callback) => {
+      const listener = (_event: unknown, progress: Parameters<typeof callback>[0]) => callback(progress)
+      ipcRenderer.on('git:snapshot-progress', listener)
+      return () => { ipcRenderer.removeListener('git:snapshot-progress', listener) }
+    },
   },
   capture: {
     getSettings: () => ipcRenderer.invoke('capture:settings:get'),

@@ -1505,15 +1505,16 @@ button { font: inherit; border: 0; background: none; cursor: pointer; color: inh
   border-left: 1px solid var(--line);
 }
 
-/* 折叠箭头 */
+/* 文件图标与同级折叠箭头共用 12px 列，14px 图标保持原尺寸居中显示。 */
+.kb-caret-svg, .kb-node-icon.doc { width: 12px; }
+.kb-node-icon.doc { justify-content: center; }
+.kb-node-icon.doc > svg { flex: none; }
 .kb-caret-svg {
   flex: none;
   color: var(--muted);
   transition: transform 0.14s ease;
 }
 .kb-caret-svg.open { transform: rotate(90deg); }
-/* 文档图标统一使用次要文字色，与文件夹图标保持一致 */
-.kb-node-icon.doc { color: var(--muted); }
 
 .kb-side-foot { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; border-top: 1px solid var(--line); }
 .kb-foot-btn {

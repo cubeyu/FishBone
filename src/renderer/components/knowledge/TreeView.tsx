@@ -64,16 +64,6 @@ export function FolderOption({
  */
 export const TREE_GUIDE = 16
 
-/** 行内边距 10 + 箭头 12 + 间距 4：这一级内容的图标列 */
-const ICON_PAD = 26
-/**
- * 文件行没有折叠箭头：图标直接占用该级箭头的位置，于是文件行的图标和名字
- * 正好对齐到父级文件夹的图标与名字。顶层文件没有父级，与同级文件夹对齐。
- */
-const fileIconPad = (depth: number): number => (
-  depth === 0 ? ICON_PAD : depth * TREE_GUIDE + 10
-)
-
 export function TreeView({
   node, depth, activePath, collapsed, forceOpen, onToggle, onPick, onPickFile, onContextMenu, access,
 }: {
@@ -88,6 +78,11 @@ export function TreeView({
   onContextMenu: (path: string, kind: 'file' | 'dir', event: React.MouseEvent) => void
   access?: (path: string) => VaultAccess
 }) {
+  // 抵消祖先目录的缩进，让选中高亮仍铺满整行。
+  const indent = depth * TREE_GUIDE
+  // 包括根目录在内，同级文件图标和文件夹箭头共用第一列。
+  const rowStyle = { marginLeft: -indent, paddingLeft: indent + 10, width: `calc(100% + ${indent}px)` }
+
   return (
     <>
       {node.dirs.map((dir) => {
@@ -96,13 +91,13 @@ export function TreeView({
           <div key={dir.path} className="kb-dir-group">
             <button
               className="kb-dir"
-              style={{ marginLeft: -depth * TREE_GUIDE, paddingLeft: depth * TREE_GUIDE + 10, width: `calc(100% + ${depth * TREE_GUIDE}px)` }}
+              style={rowStyle}
               onClick={() => onToggle(dir.path)}
               onContextMenu={(event) => onContextMenu(dir.path, 'dir', event)}
             >
               <svg
                 className={`kb-caret-svg${isCollapsed ? '' : ' open'}`}
-                width="12" height="12" viewBox="0 0 24 24" fill="none"
+                height="12" viewBox="0 0 24 24" fill="none"
                 stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
               >
                 <path d="m9 6 6 6-6 6" />
@@ -145,7 +140,7 @@ export function TreeView({
           <button
             key={file.path}
             className={`kb-file kb-file-${kind}${activePath === file.path ? ' active' : ''}`}
-            style={{ marginLeft: -depth * TREE_GUIDE, paddingLeft: fileIconPad(depth), width: `calc(100% + ${depth * TREE_GUIDE}px)` }}
+            style={rowStyle}
             title={file.ext ? `${file.path}（${file.ext}）` : file.path}
             onClick={() => onPickFile(file)}
             onContextMenu={(event) => onContextMenu(file.path, 'file', event)}

@@ -1,3 +1,6 @@
+import { t } from '../../messages/dashboard'
+import { enumLabel } from '../../i18n'
+import { useLocale } from '../../use-locale'
 import { IconActivity, IconAlertTriangle, IconCheck, IconChevronRight, IconCircleCheck, IconClock, IconInbox, IconLayersIntersect, IconPlus, IconRefresh, IconTag } from '@tabler/icons-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { isProjectIconUrl } from '../../../shared/models'
@@ -56,18 +59,26 @@ const isTodo = (kind: TaskKind, row: Requirement | Bug) => {
   return row.status === 'open'
 }
 
-const REQ_STATUS_LABEL: Record<string, string> = {
-  inbox: '收集箱', evaluating: '待评估', planned: '已排期', doing: '进行中', verifying: '待验证',
-  done: '已完成', dropped: '已放弃',
+/** 本地状态表只存语义键，翻译时读取当前语言。 */
+const REQ_STATUS_LABEL: Record<string, Parameters<typeof t>[0]> = {
+  inbox: 'inbox', evaluating: 'evaluating', planned: 'planned', doing: 'inProgress', verifying: 'verifying',
+  done: 'done', dropped: 'dropped',
 }
-const BUG_STATUS_LABEL: Record<string, string> = {
-  open: '待修复', in_progress: '修复中', pending_verify: '待验证', verified: '已验证',
-  cannot_repro: '无法复现', wontfix: '不修复',
+const BUG_STATUS_LABEL: Record<string, Parameters<typeof t>[0]> = {
+  open: 'open', in_progress: 'fixing', pending_verify: 'verifying', verified: 'verified',
+  cannot_repro: 'cannotReproduce', wontfix: 'wontFix',
 }
-const statusLabelOf = (kind: TaskKind, row: Requirement | Bug) =>
-  (kind === 'requirements' ? REQ_STATUS_LABEL : BUG_STATUS_LABEL)[row.status ?? ''] ?? (row.status ?? '')
+/** 将任务种类与状态转换为展示标签，未知状态原样保留。 */
+const statusLabelOf = (kind: TaskKind, row: Requirement | Bug) => {
+  const key = (kind === 'requirements' ? REQ_STATUS_LABEL : BUG_STATUS_LABEL)[row.status ?? '']
+  return key ? t(key) : row.status ?? ''
+}
 
 const DAY = 86_400_000
+/** SQLite 任务列表保留 updateTime，内存模型返回 updatedAt；两种语言取同一时间戳。 */
+function taskUpdatedAt(row: (Requirement | Bug) & { updateTime?: string }): string {
+  return row.updatedAt || row.updateTime || ''
+}
 /** 今天 0 点（本地时区） */
 const startOfToday = () => {
   const now = new Date()
@@ -116,7 +127,7 @@ function ProgressStat({ completed, total, today, kind }: { completed: number; to
     <span className={`stat ${kind}`}>
       <span className="stat-value">
         <b>{completed}</b> / {total}
-        {today > 0 && <em>今日 +{today}</em>}
+        {today > 0 && <em>{t('todayIncrement', { count: today })}</em>}
       </span>
       <span className="stat-track" aria-hidden="true">
         {total > 0 && <span style={{ width: `${completed / total * 100}%` }} />}
@@ -129,10 +140,12 @@ const VERIFY_WARN_DAYS = 3
 const STALE_DAYS = 7
 
 export function CockpitPage({ projects, onOpenTask, onOpenProject, onOpenTaskList, refreshSignal }: Props) {
+  /** 语言只使待办展示标签重新派生，不改变任务筛选和查询。 */
+  const locale = useLocale()
   const [tasks, setTasks] = useState<Array<{ projectId: string; kind: TaskKind; rows: Array<Requirement | Bug> }>>([])
   const [versions, setVersions] = useState<Array<{ projectId: string; rows: ReleaseVersionWithBuilds[] }>>([])
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<string | (() => string)>('')
 
   /** 已经成功加载过：后续刷新（后台写入触发）就不再进 loading 态，避免骨架屏反复闪 */
   const loadedOnceRef = useRef(false)
@@ -178,7 +191,7 @@ export function CockpitPage({ projects, onOpenTask, onOpenProject, onOpenTaskLis
       setVersions(results.map(({ projectId, vers }) => ({ projectId, rows: vers })))
       loadedOnceRef.current = true
     } catch (reason) {
-      setError((reason as Error).message || '读取数据失败')
+      setError(() => () => (reason as Error).message || t('loadFailed'))
     } finally {
       setLoading(false)
     }
@@ -231,35 +244,35 @@ export function CockpitPage({ projects, onOpenTask, onOpenProject, onOpenTaskLis
       .filter(({ kind, row }) => !isClosed(kind, row))
       .map(({ projectId, kind, row }) => {
         const blocked = isBlocking(kind, row)
-        const waiting = daysSince(row.updatedAt)
+        const waiting = daysSince(taskUpdatedAt(row))
         return {
           key: `${kind}-${row.id}`,
           projectId,
-          projectName: projectNameById.get(projectId) ?? '未命名项目',
+          projectName: projectNameById.get(projectId) ?? t('unnamedProject'),
           kind,
           row,
           rank: rankOf(kind, row),
           blocked,
           waiting,
-          waitingLabel: waiting === 0 ? '今天' : `${waiting} 天`,
+          waitingLabel: waiting === 0 ? t('today') : t(waiting === 1 ? 'oneDay' : 'dayCount', { p0: waiting }),
         }
       })
     items.sort((a, b) => {
       if (a.blocked !== b.blocked) return a.blocked ? -1 : 1
       if (a.rank !== b.rank) return a.rank - b.rank
       if (a.waiting !== b.waiting) return b.waiting - a.waiting
-      return (b.row.updatedAt ?? '').localeCompare(a.row.updatedAt ?? '')
+      return taskUpdatedAt(b.row).localeCompare(taskUpdatedAt(a.row))
     })
     return items.slice(0, 8)
-  }, [scopedAll, versionById, projectNameById])
+  }, [scopedAll, versionById, projectNameById, locale])
 
   const health = useMemo<ProjectHealth[]>(() => {
     return scopeProjects.map((project) => {
       const projectTasks = all.filter((item) => item.projectId === project.id)
       const requirements = projectTasks.filter((item) => item.kind === 'requirements')
       const bugs = projectTasks.filter((item) => item.kind === 'bugs')
-      const doneRequirementsToday = requirements.filter(({ row }) => row.status === 'done' && isToday(row.updatedAt)).length
-      const doneBugsToday = bugs.filter(({ row }) => row.status === 'verified' && isToday(row.updatedAt)).length
+      const doneRequirementsToday = requirements.filter(({ row }) => row.status === 'done' && isToday(taskUpdatedAt(row))).length
+      const doneBugsToday = bugs.filter(({ row }) => row.status === 'verified' && isToday(taskUpdatedAt(row))).length
       /* 放弃 / 不修复 / 无法复现 不计入分母，否则完成率会被无效条目稀释 */
       const activeRequirements = requirements.filter(({ row }) => row.status !== 'dropped')
       const activeBugs = bugs.filter(({ row }) => !['wontfix', 'cannot_repro'].includes(row.status ?? ''))
@@ -270,7 +283,7 @@ export function CockpitPage({ projects, onOpenTask, onOpenProject, onOpenTaskLis
       const projectVersions = versions.find((group) => group.projectId === project.id)?.rows ?? []
       const latest = [...projectVersions].sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''))[0] ?? null
       const stamps = [
-        ...projectTasks.map(({ row }) => row.updatedAt),
+        ...projectTasks.map(({ row }) => taskUpdatedAt(row)),
         ...projectVersions.map((version) => version.updatedAt),
       ].filter(Boolean) as string[]
       const lastChangeDays = stamps.length
@@ -281,7 +294,7 @@ export function CockpitPage({ projects, onOpenTask, onOpenProject, onOpenTaskLis
   }, [scopeProjects, all, versions, versionById])
 
   const staleCount = useMemo(
-    () => scopedAll.filter(({ kind, row }) => !isClosed(kind, row) && daysSince(row.updatedAt) >= STALE_DAYS).length,
+    () => scopedAll.filter(({ kind, row }) => !isClosed(kind, row) && daysSince(taskUpdatedAt(row)) >= STALE_DAYS).length,
     [scopedAll],
   )
   const unassignedCount = useMemo(
@@ -289,60 +302,60 @@ export function CockpitPage({ projects, onOpenTask, onOpenProject, onOpenTaskLis
     [scopedAll],
   )
   const verifyOld = useMemo(
-    () => scopedAll.filter(({ kind, row }) => isVerifying(kind, row) && daysSince(row.updatedAt) >= VERIFY_WARN_DAYS).length,
+    () => scopedAll.filter(({ kind, row }) => isVerifying(kind, row) && daysSince(taskUpdatedAt(row)) >= VERIFY_WARN_DAYS).length,
     [scopedAll],
   )
 
   const staleProject = health.find((item) => (item.lastChangeDays ?? 0) >= STALE_DAYS)
   const staleProjects = health.filter((item) => (item.lastChangeDays ?? 0) >= STALE_DAYS).length
-  const headline = todos.length
-    ? `今天，先处理这 ${todos.length} 件`
-    : '今天没有待处理的事'
+  const headline = projects.length === 0
+    ? t('welcomeTitle')
+    : todos.length ? t('todayTodoCount', { p0: todos.length }) : t('noTodoToday')
   const reason = [
-    counts.blocked ? `${counts.blocked} 个 Bug 卡着发布` : '',
-    counts.verify ? `${counts.verify} 条等你验收` : '',
-    staleProject ? `${staleProject.project.name} 已经 ${staleProject.lastChangeDays} 天没动` : '',
+    counts.blocked ? t('blockingBugCount', { p0: counts.blocked }) : '',
+    counts.verify ? t('awaitingVerification', { p0: counts.verify }) : '',
+    staleProject ? t('staleProject', { p0: staleProject.project.name, p1: staleProject.lastChangeDays ?? 0 }) : '',
   ].filter(Boolean).join(' · ')
 
-  const dateLabel = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' }).format(new Date())
+  const dateLabel = new Intl.DateTimeFormat(locale, { month: 'long', day: 'numeric', weekday: 'long' }).format(new Date())
 
   const firstProject = scopeProjects[0]
   const isLoading = Boolean(firstProject) && loading
   const hasRisks = Boolean(firstProject) && (counts.blocked + staleCount + staleProjects + unassignedCount + counts.verify > 0)
   const summary = isLoading
-    ? '正在汇总各项目数据…'
+    ? t('loadingProjects')
     : firstProject
-      ? reason || '没有需要优先处理的事项'
-      : '新建项目后，这里会汇总需求、BUG 和版本进度'
+      ? reason || t('noPriorityItems')
+      : t('newProjectHint')
 
   return (
     <div className="cockpit">
       <header className="calls-head cockpit-head-row">
         <div className="cockpit-head-text">
           <div className="cockpit-date">{dateLabel}</div>
-          <h1>{isLoading && todos.length === 0 ? '正在汇总项目' : headline}</h1>
+          <h1>{isLoading && todos.length === 0 ? t('summarizingProjects') : headline}</h1>
           <p className="cockpit-sub">{summary}</p>
         </div>
-        <div className="calls-actions">
-          <button type="button" className="set-btn" onClick={load} disabled={isLoading || !firstProject}><IconRefresh size={14} aria-hidden="true" />刷新</button>
-        </div>
+        {firstProject && <div className="calls-actions">
+          <button type="button" className="set-btn" onClick={load} disabled={isLoading || !firstProject}><IconRefresh size={14} aria-hidden="true" />{t('refresh')}</button>
+        </div>}
       </header>
 
-      {/* 工具条：聚焦项目 chips + 虚线添加按钮（加项目进聚焦） */}
-      <div className="calls-toolbar">
-        <div className="cockpit-focus-chips" role="list" aria-label="当前聚焦的项目">
+      {/* 这里只筛选已有项目。空库只保留顶栏真正的新建入口。 */}
+      {projects.length > 0 && <div className="calls-toolbar">
+        <div className="cockpit-focus-chips" role="list" aria-label={t('focusedProjects')}>
           {scopeProjects.map((project) => (
               <button
                 type="button"
                 className="cockpit-focus-chip"
                 key={project.id}
-                title="点击取消聚焦该项目"
+                title={t('unfocusProject')}
                 onClick={() => setFocusIds((current) => current.filter((id) => id !== project.id))}
               >
                 <span className="p-icon" aria-hidden="true">
                   {isProjectIconUrl(project.icon)
                     ? <img src={project.icon} alt="" />
-                    : (project.icon?.trim() || project.name.slice(0, 1) || '项')}
+                    : (project.icon?.trim() || project.name.slice(0, 1) || t('items'))}
                 </span>
                 <span>{project.name}</span>
               </button>
@@ -351,15 +364,14 @@ export function CockpitPage({ projects, onOpenTask, onOpenProject, onOpenTaskLis
               align="left"
               width={230}
               maxHeight={320}
-              triggerTitle="勾选要专注的项目，统计、待办与风险雷达只看这几个；不勾看全部"
+              triggerTitle={t('focusHint')}
               trigger={(
                 <button type="button" className="cockpit-focus-add">
-                  <IconPlus size={14} aria-hidden="true" />添加项目
-                </button>
+                  <IconPlus size={14} aria-hidden="true" />{t('addProject')}</button>
               )}
               items={[
                 ...(focusIds.length > 0 ? [{
-                  key: '__all__', label: '全部项目', checked: false,
+                  key: '__all__', label: t('allProjects'), checked: false,
                   icon: <IconCheck size={14} style={{ opacity: 0 }} aria-hidden="true" />,
                   onSelect: () => setFocusIds([]),
                 }] : []),
@@ -379,16 +391,16 @@ export function CockpitPage({ projects, onOpenTask, onOpenProject, onOpenTaskLis
               ]}
             />
         </div>
-      </div>
+      </div>}
 
-      {error && <div className="cockpit-error" role="alert">{error}</div>}
+      {error && <div className="cockpit-error" role="alert">{typeof error === 'function' ? error() : error}</div>}
 
       <div className="cockpit-stats">
         {[
-            { key: 'todo', label: '待我处理', value: counts.todo, hint: '收集箱 / 待评估 / 已排期', tone: 'blue', Icon: IconInbox },
-            { key: 'doing', label: '进行中', value: counts.doing, hint: '修复中 / 开发中', tone: 'yellow', Icon: IconActivity },
-            { key: 'verify', label: '待验证', value: counts.verify, hint: `${verifyOld} 条超过 ${VERIFY_WARN_DAYS} 天`, tone: 'green', Icon: IconCircleCheck },
-            { key: 'blocked', label: '阻断发布', value: counts.blocked, hint: counts.blocked ? '有 Bug 未关，暂不建议发版' : '没有阻塞项', tone: counts.blocked ? 'red' : 'neutral', Icon: IconAlertTriangle },
+            { key: 'todo', label: t('myTodo'), value: counts.todo, hint: t('todoStatuses'), tone: 'blue', Icon: IconInbox },
+            { key: 'doing', label: t('inProgress'), value: counts.doing, hint: t('doingStatuses'), tone: 'yellow', Icon: IconActivity },
+            { key: 'verify', label: t('verifying'), value: counts.verify, hint: t('overdueVerification', { p0: verifyOld, p1: VERIFY_WARN_DAYS }), tone: 'green', Icon: IconCircleCheck },
+            { key: 'blocked', label: t('blockingRelease'), value: counts.blocked, hint: counts.blocked ? t('releaseBlockedHint') : t('noBlockers'), tone: counts.blocked ? 'red' : 'neutral', Icon: IconAlertTriangle },
           ].map((item) => (
             <div className={`cockpit-stat ${item.tone}`} key={item.key}>
               <div className="k"><item.Icon size={16} aria-hidden="true" />{item.label}</div>
@@ -401,13 +413,13 @@ export function CockpitPage({ projects, onOpenTask, onOpenProject, onOpenTaskLis
       <div className="cockpit-grid">
         <section className="cockpit-card">
           <div className="cockpit-card-head">
-            <h2 className="t">今日待办</h2>
-            <div className="c">按「阻断 → 优先级 → 等待时长」排序</div>
+            <h2 className="t">{t('todayTodo')}</h2>
+            <div className="c">{t('todoSortHint')}</div>
           </div>
           {isLoading && todos.length === 0 ? (
-            <div className="cockpit-empty-row" role="status">汇总中…</div>
+            <div className="cockpit-empty-row" role="status">{t('summarizing')}</div>
           ) : todos.length === 0 ? (
-            <Empty title="暂无待办" />
+            <Empty title={t('noTodo')} />
           ) : todos.map((item) => (
             <button
               type="button"
@@ -417,18 +429,18 @@ export function CockpitPage({ projects, onOpenTask, onOpenProject, onOpenTaskLis
             >
               <span className={`cockpit-pri r${Math.min(item.rank, 3)}`}>
                 {item.kind === 'requirements'
-                  ? ((item.row as Requirement).priority ?? 'P2')
-                  : optionLabel(BUG_SEVERITY_OPTIONS, (item.row as Bug).severity ?? 'major')}
+                  ? enumLabel((item.row as Requirement).priority ?? 'P2', '')
+                  : enumLabel((item.row as Bug).severity ?? 'major', optionLabel(BUG_SEVERITY_OPTIONS, (item.row as Bug).severity ?? 'major'))}
               </span>
               <span className="cockpit-todo-body">
                 <span className="tt">{item.row.title}</span>
                 <span className="meta">
                   <span className="pdot" />{item.projectName}
-                  <span className="sep">·</span>{item.kind === 'bugs' ? 'BUG' : '需求'}
+                  <span className="sep">·</span>{t(item.kind === 'bugs' ? 'bug' : 'requirement')}
                   <span className="sep">·</span>{statusLabelOf(item.kind, item.row)}
-                  {item.blocked && <span className="flag danger">阻断发布</span>}
-                  {isVerifying(item.kind, item.row) && <span className="flag warn">等你验收</span>}
-                  {!item.blocked && item.waiting >= STALE_DAYS && <span className="flag">{item.waiting} 天没动</span>}
+                  {item.blocked && <span className="flag danger">{t('blockingRelease')}</span>}
+                  {isVerifying(item.kind, item.row) && <span className="flag warn">{t('awaitingReview')}</span>}
+                  {!item.blocked && item.waiting >= STALE_DAYS && <span className="flag">{t('taskStaleDays', { days: item.waiting })}</span>}
                 </span>
               </span>
               <span className="cockpit-todo-right">{item.waitingLabel}<IconChevronRight size={14} aria-hidden="true" /></span>
@@ -438,69 +450,69 @@ export function CockpitPage({ projects, onOpenTask, onOpenProject, onOpenTaskLis
 
         <section className="cockpit-card">
           <div className="cockpit-card-head">
-            <h2 className="t">风险雷达</h2>
-            {hasRisks && <div className="c">点开进入对应项目</div>}
+            <h2 className="t">{t('riskRadar')}</h2>
+            {hasRisks && <div className="c">{t('openProjectHint')}</div>}
           </div>
           {firstProject && hasRisks ? (
             <>
               <button type="button" className="cockpit-risk" onClick={() => onOpenProject(firstProject.id)}>
                 <span className="ric danger"><IconAlertTriangle size={17} aria-hidden="true" /></span>
                 <span className="body">
-                  <span className="tt"><b>{counts.blocked}</b> 条 Bug 阻断当前版本</span>
-                  <span className="d">{counts.blocked ? '任一未关，对应版本不建议发布' : '没有阻塞项'}</span>
+                  <span className="tt">{t('blockedBugs', { count: counts.blocked })}</span>
+                  <span className="d">{counts.blocked ? t('openBugRisk') : t('noBlockers')}</span>
                 </span>
               </button>
               <button type="button" className="cockpit-risk" onClick={() => onOpenTaskList(health[0]?.project.id ?? firstProject.id)}>
                 <span className="ric warn"><IconClock size={17} aria-hidden="true" /></span>
                 <span className="body">
-                  <span className="tt"><b>{staleCount + staleProjects}</b> 项超过 {STALE_DAYS} 天没动</span>
+                  <span className="tt">{t('staleItems', { count: staleCount + staleProjects, days: STALE_DAYS })}</span>
                   <span className="d">
                     {staleCount + staleProjects === 0
-                      ? '暂无停滞条目'
-                      : `${staleCount} 条任务 · ${staleProjects} 个项目${staleProject ? `（最久 ${staleProject.project.name}）` : ''}`}
+                      ? t('noStaleItems')
+                      : t('staleCounts', { p0: staleCount, p1: staleProjects, p2: staleProject ? t('oldestProject', { p0: staleProject.project.name }) : '' })}
                   </span>
                 </span>
               </button>
               <button type="button" className="cockpit-risk" onClick={() => onOpenTaskList(health[0]?.project.id ?? firstProject.id)}>
                 <span className="ric info"><IconTag size={17} aria-hidden="true" /></span>
                 <span className="body">
-                  <span className="tt"><b>{unassignedCount}</b> 条需求没挂版本</span>
-                  <span className="d">不会进入任何发版范围</span>
+                  <span className="tt">{t('unassignedCount', { count: unassignedCount })}</span>
+                  <span className="d">{t('unassignedHint')}</span>
                 </span>
               </button>
               <button type="button" className="cockpit-risk" onClick={() => onOpenTaskList(health[0]?.project.id ?? firstProject.id)}>
                 <span className="ric warn"><IconLayersIntersect size={17} aria-hidden="true" /></span>
                 <span className="body">
-                  <span className="tt"><b>{counts.verify}</b> 条待验证堆积</span>
-                  <span className="d">{verifyOld ? `${verifyOld} 条超过 ${VERIFY_WARN_DAYS} 天` : '都在正常范围内'}</span>
+                  <span className="tt">{t('verifyCount', { count: counts.verify })}</span>
+                  <span className="d">{verifyOld ? t('overdueVerification', { p0: verifyOld, p1: VERIFY_WARN_DAYS }) : t('normalRange')}</span>
                 </span>
               </button>
             </>
           ) : isLoading ? (
-            <div className="cockpit-empty-row" role="status">汇总中…</div>
+            <div className="cockpit-empty-row" role="status">{t('summarizing')}</div>
           ) : (
-            <Empty title="暂无风险" />
+            <Empty title={t('noRisks')} />
           )}
         </section>
       </div>
 
       <section className="cockpit-card cockpit-health">
         <div className="cockpit-card-head">
-          <h2 className="t">项目进度</h2>
-          <div className="c">按「最久没改动」排序</div>
+          <h2 className="t">{t('projectProgress')}</h2>
+          <div className="c">{t('healthSortHint')}</div>
         </div>
         <div className="cockpit-hrow head">
-          <span>项目</span><span>需求统计</span><span>BUG 统计</span><span>版本</span><span>最近改动</span>
+          <span>{t('project')}</span><span>{t('requirementStats')}</span><span>{t('bugStats')}</span><span>{t('version')}</span><span>{t('lastChange')}</span>
         </div>
         {health.length === 0 ? (
-          <Empty title="还没有项目" hint="点击左侧「项目」，新建一个项目" />
+          <Empty title={t('noProjects')} hint={t('createProjectHint')} />
         ) : health.map((item) => (
           <button type="button" className="cockpit-hrow" key={item.project.id} onClick={() => onOpenProject(item.project.id)}>
             <span className="hname">
               <span className="h-icon">
                 {isProjectIconUrl(item.project.icon)
                   ? <img src={item.project.icon} alt="" />
-                  : ((item.project.icon?.trim() || item.project.name.slice(0, 1)) || '项')}
+                  : ((item.project.icon?.trim() || item.project.name.slice(0, 1)) || t('items'))}
               </span>
               <span className="h-name">{item.project.name}</span>
             </span>
@@ -508,10 +520,10 @@ export function CockpitPage({ projects, onOpenTask, onOpenProject, onOpenTaskLis
             <ProgressStat kind="bugs" completed={item.bugsDone} total={item.bugsTotal} today={item.doneBugsToday} />
             <span className="ver">
               {item.version ? `v${item.version.version}` : '—'}
-              <span className="st">{item.version ? VERSION_STATUS_LABELS[item.version.status] : '没有版本'}</span>
+              <span className="st">{item.version ? enumLabel(item.version.status, VERSION_STATUS_LABELS[item.version.status]) : t('noVersion')}</span>
             </span>
             <span className={`stale${(item.lastChangeDays ?? 0) >= STALE_DAYS ? ' over' : ''}`}>
-              {item.lastChangeDays == null ? '—' : item.lastChangeDays === 0 ? '今天' : `${item.lastChangeDays} 天前`}
+              {item.lastChangeDays == null ? '—' : item.lastChangeDays === 0 ? t('today') : t(item.lastChangeDays === 1 ? 'oneDayAgo' : 'daysAgo', { p0: item.lastChangeDays })}
             </span>
           </button>
         ))}

@@ -1,3 +1,4 @@
+import { t } from '../messages/dashboard'
 import { useEffect, useState } from 'react'
 import type { ProjectRepo } from '../../shared/models'
 import { HomeTrendChart, type TrendDay } from './HomeTrendChart'
@@ -60,22 +61,22 @@ export function CodeStatsPage({ repos, syncSignal = 0 }: Props) {
     return (
       <section className="dash-panel dash-code-empty">
         <div className="dash-git-bind">
-          <span>绑定本地 Git 仓库后，这里显示今日提交与代码量；支持一个项目多个仓库。点右上角「去绑定仓库」添加。</span>
+          <span>{t('bindRepoHint')}</span>
         </div>
       </section>
     )
   }
 
   if (loading) {
-    return <p className="dash-git-hint">正在统计代码…</p>
+    return <p className="dash-git-hint">{t('loadingRepoStats')}</p>
   }
 
   if (error || !stats) {
     return (
       <section className="dash-panel">
         <div className="dash-git-bind">
-          <span className="dash-git-error">{error || '仓库数据还没采集完成'}</span>
-          <span>刚绑定的仓库几分钟内会自动采集，或点右上角「同步」立即采集；若一直提示，再到「管理仓库」检查绑定路径。</span>
+          <span className="dash-git-error">{error || t('repoPending')}</span>
+          <span>{t('collectRepoHint')}</span>
         </div>
       </section>
     )
@@ -95,11 +96,11 @@ export function CodeStatsPage({ repos, syncSignal = 0 }: Props) {
       {/* KPI 行：与数据页同款大数字卡；纯展示因此不带点击 */}
       <section className="dash-kpis">
         {[
-          { key: 'commit', label: '今日提交（次）', num: String(stats.today.commits), sub: `近 7 天 ${stats.days.reduce((sum, d) => sum + d.commits, 0)} 次`, spark },
-          { key: 'add', label: '今日新增（行）', num: `+${fmtLines(stats.today.additions)}`, sub: `${uncommittedRepos.length ? `${uncommittedRepos.length} 个仓库有未提交` : '工作区干净'}`, spark: null },
-          { key: 'del', label: '今日删除（行）', num: `−${fmtLines(stats.today.deletions)}`, sub: '按行统计，不含二进制', spark: null },
-          { key: '30d', label: '近 30 天提交（次）', num: String(stats.commits30d), sub: `平均 ${(stats.commits30d / 30).toFixed(1)} 次/天`, spark: null },
-          { key: 'repo', label: '仓库（个）', num: String(stats.repos.length), sub: stats.errors.length ? `${stats.errors.length} 个不可用` : '全部可用', spark: null },
+          { key: 'commit', label: t('todayCommits'), num: String(stats.today.commits), sub: t('weekCommitsCount', { p0: stats.days.reduce((sum, d) => sum + d.commits, 0) }), spark },
+          { key: 'add', label: t('todayAdditions'), num: `+${fmtLines(stats.today.additions)}`, sub: `${uncommittedRepos.length ? t('uncommittedRepos', { p0: uncommittedRepos.length }) : t('cleanWorkspace')}`, spark: null },
+          { key: 'del', label: t('todayDeletions'), num: `−${fmtLines(stats.today.deletions)}`, sub: t('lineStatsHint'), spark: null },
+          { key: '30d', label: t('monthCommits'), num: String(stats.commits30d), sub: t('averageCommits', { p0: (stats.commits30d / 30).toFixed(1) }), spark: null },
+          { key: 'repo', label: t('repositoriesCount'), num: String(stats.repos.length), sub: stats.errors.length ? t('unavailableCount', { p0: stats.errors.length }) : t('allAvailable'), spark: null },
         ].map((kpi) => (
           <div className={`dash-kpi dash-kpi--${kpi.key} is-static`} key={kpi.key}>
             <span className="dash-kpi-label">{kpi.label}</span>
@@ -122,9 +123,9 @@ export function CodeStatsPage({ repos, syncSignal = 0 }: Props) {
       <section className="dash-main dash-code-main">
         <div className="dash-panel dash-panel--wide">
           <div className="dash-panel-head">
-            <span className="dash-panel-title">代码趋势</span>
+            <span className="dash-panel-title">{t('codeTrend')}</span>
             <span className="dash-panel-tools dash-trend-tools">
-              <span className="dash-range" role="group" aria-label="趋势时间窗">
+              <span className="dash-range" role="group" aria-label={t('trendWindow')}>
                 {TREND_RANGES.map((item) => (
                   <button
                     type="button"
@@ -132,18 +133,18 @@ export function CodeStatsPage({ repos, syncSignal = 0 }: Props) {
                     className={trendDays === item.days ? 'active' : ''}
                     aria-pressed={trendDays === item.days}
                     onClick={() => setTrendDays(item.days)}
-                  >{item.label}</button>
+                  >{t('lastDays', { p0: item.days })}</button>
                 ))}
               </span>
-              <em className="dash-git-meta">最近提交 {relativeTime(stats.lastCommitAt)}</em>
+              <em className="dash-git-meta">{t('lastCommit')}{relativeTime(stats.lastCommitAt)}</em>
             </span>
           </div>
           <HomeTrendChart
             days={trendChartData}
             series={CODE_SERIES}
-            noun="代码活动"
-            rangeLabel={trendDays === 1 ? '最近 24 小时' : `最近 ${trendDays} 天`}
-            emptyHint="这个时间窗内没有提交，提交后这里会画出曲线"
+            noun={t('codeActivity')}
+            rangeLabel={trendDays === 1 ? t('last24Hours') : t('lastDays', { p0: trendDays })}
+            emptyHint={t('noCommitsHint')}
             hiddenKeys={hiddenSeries}
             onToggleKey={toggleSeries}
           />
@@ -162,15 +163,15 @@ export function CodeStatsPage({ repos, syncSignal = 0 }: Props) {
 /* 仓库分析表的列定义：仓库 |（分隔）| 已提交组 |（分隔）| 未提交组 |（分隔）| 最近提交
  * 表头文字用半角括号省宽，最小宽 / 权重按「表头文字 + 排序箭头」实际需要留余量 */
 const REPO_COLUMNS: GroupedColumn[] = [
-  { key: 'name', label: '仓库', width: 'minmax(130px, 1.3fr)', align: 'left', sortable: true },
-  { key: 'todayCommits', label: '今日提交(次)', width: 'minmax(85px, 0.85fr)', sortable: true },
-  { key: 'todayAdd', label: '今日新增(行)', width: 'minmax(85px, 0.85fr)', sortable: true },
-  { key: 'todayDel', label: '今日删除(行)', width: 'minmax(85px, 0.85fr)', sortable: true },
-  { key: 'commits30d', label: '30 天提交(次)', width: 'minmax(91px, 0.9fr)', sortable: true },
-  { key: 'dirtyFiles', label: '未提交文件(个)', width: 'minmax(96px, 0.95fr)', sortable: true },
-  { key: 'dirtyAdd', label: '其中新增(行)', width: 'minmax(85px, 0.85fr)', sortable: true },
-  { key: 'dirtyDel', label: '其中删除(行)', width: 'minmax(85px, 0.85fr)', sortable: true },
-  { key: 'last', label: '最近提交', width: 'minmax(65px, 0.7fr)', sortable: true },
+  { key: 'name', get label() { return t('repository') }, width: 'minmax(130px, 1.3fr)', align: 'left', sortable: true },
+  { key: 'todayCommits', get label() { return t('todayCommitsColumn') }, width: 'minmax(85px, 0.85fr)', sortable: true },
+  { key: 'todayAdd', get label() { return t('todayAdditionsColumn') }, width: 'minmax(85px, 0.85fr)', sortable: true },
+  { key: 'todayDel', get label() { return t('todayDeletionsColumn') }, width: 'minmax(85px, 0.85fr)', sortable: true },
+  { key: 'commits30d', get label() { return t('monthCommitsColumn') }, width: 'minmax(91px, 0.9fr)', sortable: true },
+  { key: 'dirtyFiles', get label() { return t('uncommittedFiles') }, width: 'minmax(96px, 0.95fr)', sortable: true },
+  { key: 'dirtyAdd', get label() { return t('uncommittedAdditions') }, width: 'minmax(85px, 0.85fr)', sortable: true },
+  { key: 'dirtyDel', get label() { return t('uncommittedDeletions') }, width: 'minmax(85px, 0.85fr)', sortable: true },
+  { key: 'last', get label() { return t('lastCommit') }, width: 'minmax(65px, 0.7fr)', sortable: true },
 ]
 const REPO_SEPARATORS = ['todayCommits', 'dirtyFiles', 'last']
 
@@ -202,8 +203,8 @@ function RepoStatsTable({ repos, errors }: {
               <b>{repo.name}</b>
               <span className="dash-code-branch">
                 <em>{repo.branch ?? '—'}</em>
-                {repo.ahead != null && repo.ahead > 0 && <i className="up" title={`本地领先上游 ${repo.ahead} 个提交未推送`}>↑{repo.ahead}</i>}
-                {repo.behind != null && repo.behind > 0 && <i className="down" title={`上游有 ${repo.behind} 个提交未拉取`}>↓{repo.behind}</i>}
+                {repo.ahead != null && repo.ahead > 0 && <i className="up" title={t('unpushedCommits', { p0: repo.ahead })}>↑{repo.ahead}</i>}
+                {repo.behind != null && repo.behind > 0 && <i className="down" title={t('unpulledCommits', { p0: repo.behind })}>↓{repo.behind}</i>}
               </span>
             </span>
           ),
@@ -231,7 +232,7 @@ function RepoStatsTable({ repos, errors }: {
       title: item.path,
       className: 'is-error',
       cells: {
-        name: <span className="dash-code-cell-name"><b>{item.path.split('/').pop() || item.path}</b><em className="dash-code-branch-err">不可用 · {item.error}</em></span>,
+        name: <span className="dash-code-cell-name"><b>{item.path.split('/').pop() || item.path}</b><em className="dash-code-branch-err">{t('unavailablePrefix')}{item.error}</em></span>,
       },
     })),
   ]
@@ -240,9 +241,9 @@ function RepoStatsTable({ repos, errors }: {
       columns={REPO_COLUMNS}
       separatorsBefore={REPO_SEPARATORS}
       rows={rows}
-      ariaLabel="各仓库提交与未提交统计"
+      ariaLabel={t('repoStats')}
       className="dash-code-repos"
-      emptyText="没有可统计的仓库"
+      emptyText={t('noRepos')}
       defaultSort={{ key: 'commits30d', dir: 'desc' }}
     />
   )

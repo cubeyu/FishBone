@@ -6,7 +6,7 @@
  */
 import type { TrendDay } from './components/HomeTrendChart'
 
-const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+import { shellT } from './messages/shell'
 
 export interface TrendSeriesInput {
   /** 各序列的时间戳；key 同时用作 TrendDay 上的字段名与 CSS 类名 */
@@ -52,6 +52,8 @@ export function buildTrendSeries({ series, windowDays, now = Date.now() }: Trend
   }
 
   const trend: TrendDay[] = []
+  // 各语言共用当地日期分桶，仅周标题和星期标签随偏好变化。
+  const weekdays = shellT('weekdays').split(' ')
   for (let index = Math.ceil(spanDays / bucketSize) - 1; index >= 0; index -= 1) {
     const newestOffset = index * bucketSize
     const oldestOffset = Math.min(newestOffset + bucketSize - 1, spanDays - 1)
@@ -65,7 +67,7 @@ export function buildTrendSeries({ series, windowDays, now = Date.now() }: Trend
     const oldest = dayFromToday(oldestOffset)
     point.key = bucketSize === 1 ? dayKeyOf(oldest) : `w-${dayKeyOf(oldest)}`
     point.label = `${oldest.getMonth() + 1}/${oldest.getDate()}`
-    point.weekday = bucketSize === 1 ? WEEKDAYS[oldest.getDay()] : '当周合计'
+    point.weekday = bucketSize === 1 ? shellT('weekday', { day: weekdays[oldest.getDay()] }) : shellT('weekTotal')
     trend.push(point)
   }
 

@@ -1,3 +1,5 @@
+import { settingsT as t } from '../messages/settings'
+import { useLocale } from '../use-locale'
 import { useMemo } from 'react'
 import type { CallStats } from '../../shared/activity'
 import { StatCards } from './common/StatCard'
@@ -16,7 +18,8 @@ interface Props {
 
 /** 曲线配色沿用趋势图那三个 key（req / bug / ins 已有曲线、面积、点的样式） */
 const PALETTE = ['req', 'bug', 'ins'] as const
-const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+/** 读取当前语言的显示标签；业务标识保持原值。 */
+function getWeekdays() { return [t('sun'), t('mon'), t('tue'), t('wed'), t('thu'), t('fri'), t('sat')] }
 
 const formatDuration = (ms: number) => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`)
 
@@ -78,7 +81,7 @@ function toTrendDays(
       const entry: TrendDay = {
         key: row.key,
         label: hourly ? `${hourPart}:00` : `${date.getMonth() + 1}/${date.getDate()}`,
-        weekday: hourly ? `${hourPart} 点` : WEEKDAYS[date.getDay()],
+        weekday: hourly ? t('hourLabel', { hour: hourPart }) : getWeekdays()[date.getDay()],
       }
       for (const item of PALETTE) entry[item] = 0
       byDay.set(row.key, entry)
@@ -94,7 +97,7 @@ function toTrendDays(
     for (let hour = 0; hour < 24; hour += 1) {
       const key = `${datePart} ${String(hour).padStart(2, '0')}`
       if (byDay.has(key)) continue
-      const entry: TrendDay = { key, label: `${String(hour).padStart(2, '0')}:00`, weekday: `${String(hour).padStart(2, '0')} 点` }
+      const entry: TrendDay = { key, label: `${String(hour).padStart(2, '0')}:00`, weekday: t('hourLabel', { hour: String(hour).padStart(2, '0') }) }
       for (const item of PALETTE) entry[item] = 0
       days.push(entry)
     }
@@ -103,14 +106,16 @@ function toTrendDays(
   return { days, series }
 }
 
-export function CallRecordStats({ stats, view, rangeLabel = '选中时间范围' }: Props) {
+export function CallRecordStats({ stats, view, rangeLabel = t('selectedTimeRange') }: Props) {
+  // 语言参与趋势标签缓存，切换时只重算展示数据，不重新读取统计。
+  const locale = useLocale()
   const domainTrend = useMemo(
     () => (stats ? toTrendDays(stats.byDayDomain ?? [], 'domain', DOMAIN_LABELS) : { days: [], series: [] }),
-    [stats],
+    [stats, locale],
   )
   const actionTrend = useMemo(
     () => (stats ? toTrendDays(stats.byDayAction ?? [], 'action', ACTION_LABELS) : { days: [], series: [] }),
-    [stats],
+    [stats, locale],
   )
   if (!stats) return null
   const successRate = stats.total > 0 ? Math.round((stats.ok / stats.total) * 1000) / 10 : 0
@@ -120,48 +125,48 @@ export function CallRecordStats({ stats, view, rangeLabel = '选中时间范围'
   return (
     <div className={`calls-stats${view ? ` is-${view}` : ''}`}>
       {showCards && (
-        <StatCards className="stat-cards--4" ariaLabel="调用统计指标" items={[
+        <StatCards className="stat-cards--4" ariaLabel={t('callStatistics')} items={[
           {
-            key: 'total', label: '调用次数', value: String(stats.total),
-            sub: `成功 ${stats.ok}${stats.failed > 0 ? ` · 失败 ${stats.failed}` : ''}${stats.partial > 0 ? ` · 部分 ${stats.partial}` : ''}`,
+            key: 'total', label: t('totalCalls'), value: String(stats.total),
+            sub: t('succeeded2', { ok: stats.ok, failed: stats.failed > 0 ? t('failed2', { count: stats.failed }) : '', partial: stats.partial > 0 ? t('partial', { count: stats.partial }) : '' }),
           },
           {
-            key: 'rate', label: '成功率',
+            key: 'rate', label: t('successRate'),
             value: stats.total > 0 ? `${successRate}%` : '—',
             tone: successRate < 90 && stats.total > 0 ? 'warn' : undefined,
-            sub: '失败与部分成功都算未成功',
+            sub: t('failedAndPartialCallsCountAsUnsuccessful'),
           },
           {
-            key: 'avg', label: '平均耗时',
+            key: 'avg', label: t('averageDuration'),
             value: stats.total > 0 ? formatDuration(avgDuration) : '—',
-            sub: '从开始到结束',
+            sub: t('fromStartToFinish'),
           },
-          { key: 'clients', label: '活跃凭证', value: String(stats.clients), sub: '不含桌面端' },
+          { key: 'clients', label: t('activeCredentials'), value: String(stats.clients), sub: t('excludesDesktop') },
         ]} />
       )}
       {showCharts && (
         <div className="calls-stat-charts">
           <div className="calls-stat-chart">
-            <div className="calls-stat-chart-title">按领域</div>
+            <div className="calls-stat-chart-title">{t('byDomain')}</div>
             <div className="calls-stat-plot">
               <HomeTrendChart
                 days={domainTrend.days}
                 series={domainTrend.series}
-                noun="调用"
+                noun={t('calls')}
                 rangeLabel={rangeLabel}
-                emptyHint="选中时间范围内没有调用记录"
+                emptyHint={t('noCallRecordsInTheSelectedTimeRange')}
               />
             </div>
           </div>
           <div className="calls-stat-chart">
-            <div className="calls-stat-chart-title">按动作</div>
+            <div className="calls-stat-chart-title">{t('byAction')}</div>
             <div className="calls-stat-plot">
               <HomeTrendChart
                 days={actionTrend.days}
                 series={actionTrend.series}
-                noun="调用"
+                noun={t('calls')}
                 rangeLabel={rangeLabel}
-                emptyHint="选中时间范围内没有调用记录"
+                emptyHint={t('noCallRecordsInTheSelectedTimeRange')}
               />
             </div>
           </div>

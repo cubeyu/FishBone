@@ -1,3 +1,4 @@
+import { projectsT as t } from '../messages/projects'
 import { useEffect, useId, useState } from 'react'
 import type { Project } from '../../shared/models'
 import './ProjectStorageList.css'
@@ -5,15 +6,15 @@ import './ProjectStorageList.css'
 type FolderSize = Awaited<ReturnType<NonNullable<Window['desktopApi']>['projects']['folderSize']>>
 
 function sizeLabel(result?: FolderSize): string {
-  if (!result) return '计算中…'
-  if (result.status === 'missing') return '目录不存在'
-  if (result.status === 'unavailable' || result.bytes === null) return '无法统计'
+  if (!result) return t('calculating')
+  if (result.status === 'missing') return t('folderNotFound')
+  if (result.status === 'unavailable' || result.bytes === null) return t('couldNotCalculate')
   const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']
   let amount = result.bytes
   let unit = 0
   while (amount >= 1000 && unit < units.length - 1) { amount /= 1000; unit++ }
   const size = `${Number(amount.toFixed(1))} ${units[unit]}`
-  return result.status === 'partial' ? `${size}（部分统计）` : size
+  return result.status === 'partial' ? t('partial', { size: size }) : size
 }
 
 function StorageRow({ project, size, onMoved }: { project: Project; size?: FolderSize; onMoved?: (project: Project) => void }) {
@@ -29,11 +30,11 @@ function StorageRow({ project, size, onMoved }: { project: Project; size?: Folde
       const base = await window.desktopApi?.dialog.pickDirectory()
       if (!base) return
       const result = await window.desktopApi?.projects.moveFolder(project.id, base)
-      if (!result) setError('当前无法移动项目文件夹。')
-      else if ('error' in result) setError(`移动失败：${result.error}`)
+      if (!result) setError(t('cannotMoveTheProjectFolderRightNow'))
+      else if ('error' in result) setError(t('couldNotMove', { error: result.error }))
       else onMoved?.(result.project)
     } catch (cause) {
-      setError(cause instanceof Error ? `移动失败：${cause.message}` : '移动失败。')
+      setError(cause instanceof Error ? t('couldNotMove', { error: cause.message }) : t('couldNotMoveFolder'))
     } finally { setMoving(false) }
   }
 
@@ -43,16 +44,16 @@ function StorageRow({ project, size, onMoved }: { project: Project; size?: Folde
     setError('')
     try {
       const result = await window.desktopApi?.fs.openPath(directory)
-      if (!result) setError('当前无法打开文件夹。')
-      else if ('error' in result) setError(`无法打开文件夹：${result.error}`)
+      if (!result) setError(t('cannotOpenTheFolderRightNow'))
+      else if ('error' in result) setError(t('couldNotOpenFolder', { error: result.error }))
     } catch (cause) {
-      setError(cause instanceof Error ? `无法打开文件夹：${cause.message}` : '无法打开文件夹。')
+      setError(cause instanceof Error ? t('couldNotOpenFolder', { error: cause.message }) : t('couldNotOpenFolder2'))
     } finally { setOpening(false) }
   }
   return <div className="set-item set-item-path">
     <div className="set-item-path-main">
       <div className="t" title={name}>{name}</div>
-      {directory ? <code className="set-path set-path-inline" title={directory}>{directory}</code> : <span className="d">未设置项目目录</span>}
+      {directory ? <code className="set-path set-path-inline" title={directory}>{directory}</code> : <span className="d">{t('projectFolderNotSet')}</span>}
       {error && <span className="form-error" role="alert">{error}</span>}
     </div>
     <span className="project-storage-size">{directory ? sizeLabel(size) : '—'}</span>
@@ -61,17 +62,17 @@ function StorageRow({ project, size, onMoved }: { project: Project; size?: Folde
         type="button"
         className="set-btn"
         disabled={!directory || moving || size?.status === 'missing'}
-        aria-label={`移动「${name}」的文件夹`}
-        title="选择目标目录，项目会移动到该目录下的同名文件夹"
+        aria-label={t('moveFolderFor', { name: name })}
+        title={t('selectADestinationTheProjectWillMoveIntoA')}
         onClick={moveFolder}
-      >{moving ? '移动中…' : '移动到…'}</button>
+      >{moving ? t('moving') : t('moveTo')}</button>
       <button
         type="button"
         className="set-btn"
         disabled={!directory || opening || size?.status === 'missing'}
-        aria-label={`打开「${name}」的文件夹`}
+        aria-label={t('openFolderFor', { name: name })}
         onClick={openFolder}
-      >打开文件夹</button>
+      >{t('openFolder')}</button>
     </div>
   </div>
 }
@@ -100,9 +101,9 @@ export function ProjectStorageList({ projects, onMoved }: { projects: Project[];
   }, [projects])
 
   return <section className="project-storage-list" aria-labelledby={heading}>
-    <div id={heading} className="set-caption">项目管理</div>
+    <div id={heading} className="set-caption">{t('projectManagement')}</div>
     <div className="set-group">
-      {projects.length === 0 && <div className="set-item"><span className="d">暂无项目</span></div>}
+      {projects.length === 0 && <div className="set-item"><span className="d">{t('noProjectsYet')}</span></div>}
       {projects.map(project => <StorageRow key={JSON.stringify([project.id, project.directory])} project={project} size={sizes.get(project.id)} onMoved={onMoved} />)}
     </div>
   </section>

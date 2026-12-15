@@ -1,3 +1,4 @@
+import { projectsT as t } from '../messages/projects'
 import { useId, useState } from 'react'
 import type { Project } from '../../shared/models'
 import { Dropdown } from './common/Dropdown'
@@ -30,8 +31,8 @@ function CategoryRowMenu({ name, disabled, onRename, onRemove }: {
         <button
           type="button"
           className={`set-btn category-settings-more-btn${open ? ' active' : ''}`}
-          aria-label={`分类「${name}」更多操作`}
-          title="更多"
+          aria-label={t('moreActionsForCategory', { name: name })}
+          title={t('more')}
           aria-haspopup="menu"
           aria-expanded={open}
           disabled={disabled}
@@ -46,13 +47,13 @@ function CategoryRowMenu({ name, disabled, onRename, onRemove }: {
       items={[
         {
           key: 'rename',
-          label: '重命名',
+          label: t('rename'),
           icon: <Icon name="pen" size={15} />,
           onSelect: onRename,
         },
         {
           key: 'remove',
-          label: '删除',
+          label: t('delete'),
           danger: true,
           icon: <Icon name="trash" size={15} />,
           onSelect: onRemove,
@@ -83,10 +84,10 @@ export function ProjectCategorySettings({ categories, projects, onCreate, onRena
     if (!action || busy) return
     const name = draft.trim()
     if (action.kind !== 'remove') {
-      if (!name) { setError('请输入分类名称。'); return }
+      if (!name) { setError(t('enterACategoryName')); return }
       if (action.kind === 'rename' && action.name === name) { begin(null); return }
-      if (categories.includes(name)) { setError('已有同名分类，请换一个名称。'); return }
-      if (['全部项目', '未分类'].includes(name)) { setError('该名称用于内置筛选，请换一个名称。'); return }
+      if (categories.includes(name)) { setError(t('aCategoryWithThisNameAlreadyExistsChooseAnother')); return }
+      if (['全部项目', '未分类'].includes(name)) { setError(t('thisNameIsReservedForABuiltInFilter')); return }
     }
     setBusy(true)
     try {
@@ -95,7 +96,7 @@ export function ProjectCategorySettings({ categories, projects, onCreate, onRena
       else await onRemove(action.name)
       begin(null)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '操作失败，请重试。')
+      setError(cause instanceof Error ? cause.message : t('operationFailedTryAgain'))
     } finally {
       setBusy(false)
     }
@@ -107,14 +108,14 @@ export function ProjectCategorySettings({ categories, projects, onCreate, onRena
     return (
       <form className="category-settings-editor" onSubmit={e => { e.preventDefault(); void submit() }}>
         {action.kind === 'remove' ? (
-          <div className="d">删除「{action.name}」？该分类下的 {counts.get(action.name) ?? 0} 个项目将移至「未分类」，项目数据会保留。</div>
+          <div className="d">{t('deleteCategoryConfirmation', { name: action.name, count: counts.get(action.name) ?? 0 })}</div>
         ) : (
-          <div className="field"><input autoFocus aria-label={action.kind === 'create' ? '新分类名称' : '修改分类名称'} placeholder="分类名称" value={draft} disabled={busy}
+          <div className="field"><input autoFocus aria-label={action.kind === 'create' ? t('newCategoryName') : t('renameCategory')} placeholder={t('categoryName')} value={draft} disabled={busy}
             onChange={e => { setDraft(e.currentTarget.value); setError('') }} /></div>
         )}
         <div className="category-settings-actions">
-          <button autoFocus={remove} className="set-btn" disabled={busy} type="button" onClick={() => begin(null)}>取消</button>
-          <button className={`set-btn${remove ? ' category-settings-danger' : ''}`} disabled={busy} type="submit">{remove ? '确认删除' : '保存'}</button>
+          <button autoFocus={remove} className="set-btn" disabled={busy} type="button" onClick={() => begin(null)}>{t('cancel')}</button>
+          <button className={`set-btn${remove ? ' category-settings-danger' : ''}`} disabled={busy} type="submit">{remove ? t('confirmDeletion') : t('save')}</button>
         </div>
         {error && <div className="form-error" role="alert">{error}</div>}
       </form>
@@ -123,11 +124,11 @@ export function ProjectCategorySettings({ categories, projects, onCreate, onRena
 
   return (
     <section className="category-settings" aria-labelledby={heading}>
-      <h4 id={heading}>项目分类</h4>
+      <h4 id={heading}>{t('projectCategories')}</h4>
       <div className="set-group">
         <div className="set-item">
-          <div><div className="t">管理分类</div><div className="d">新建或编辑项目时可选择这些分类。</div></div>
-          <button className="set-btn" disabled={!!action} type="button" onClick={() => begin({ kind: 'create' })}>添加分类</button>
+          <div><div className="t">{t('manageCategories')}</div><div className="d">{t('chooseTheseCategoriesWhenCreatingOrEditingProjects')}</div></div>
+          <button className="set-btn" disabled={!!action} type="button" onClick={() => begin({ kind: 'create' })}>{t('addCategory')}</button>
         </div>
         {action?.kind === 'create' && <div className="set-item">{editor()}</div>}
         {categories.map(name => {
@@ -138,7 +139,7 @@ export function ProjectCategorySettings({ categories, projects, onCreate, onRena
               <div className="category-settings-row">
                 {(!editing || renaming) && (
                   <div className="category-settings-summary" aria-hidden={renaming || undefined}>
-                    <div className="category-settings-name"><div className="t">{name}</div><div className="d">{counts.get(name) ?? 0} 个项目</div></div>
+                    <div className="category-settings-name"><div className="t">{name}</div><div className="d">{t('projectCount', { count: counts.get(name) ?? 0 })}</div></div>
                     <div className="category-settings-actions">
                       <CategoryRowMenu
                         name={name}

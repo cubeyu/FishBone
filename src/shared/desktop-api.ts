@@ -1,4 +1,5 @@
 import type { DetectedProjectFolder } from './project-detect'
+import type { LanguagePreference, LanguageState } from './i18n/locale'
 import type { DataChangedEvent } from './data-change'
 import type {
   Project,
@@ -184,6 +185,8 @@ export interface UpdateState {
 export type WindowMaterial = 'none' | 'mica' | 'acrylic' | 'tabbed'
 
 export interface DesktopApi {
+  /** 仅主窗口可修改偏好；返回已保存的快照。 */
+  setLanguage(preference: LanguagePreference): Promise<LanguageState>
   /** 运行平台（process.platform）：渲染层据此调整窗口 chrome（如 Windows 自绘标题栏留白） */
   platform: string
   /** Windows 11 窗口材质：当前值 + 是否支持（Win11 22H2+；其他平台 available=false） */

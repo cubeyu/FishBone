@@ -1,4 +1,6 @@
 /// <reference types="vite/client" />
+import { messages, subscribeLocale } from '../i18n'
+import { companionMessages } from '../messages/companions'
 import { loadAmbient } from './ambient'
 import { idleMotionAt, type AmbientEvent } from '../../shared/pet-ambient'
 import { loadWritingPose } from './knowledge-writing'
@@ -8,6 +10,8 @@ import { greetingFrameAt, walkFrameAt, turnFrameAt, hasEmbeddedEyes, liftFrameAt
 import { WIDTH, HEIGHT, names, parts, registerAlpha, setHitFrame, rigFrame, type RigFrame, type Walk, type Lid } from './rig'
 
 type Feedback = 'requirement' | 'inspiration'
+/** 保存反馈的译文读取器，不参与动画起点和动作调度。 */
+const t = messages(companionMessages)
 type Gaze = { x: number; y: number }
 declare global {
   interface Window {
@@ -283,7 +287,7 @@ function feedback(next: Feedback) {
   // Bursts extend the confirmation without repeatedly restarting the gesture.
   if (next !== kind || performance.now() - started > 650) started = performance.now()
   kind = next
-  caption.textContent = next === 'requirement' ? '需求已记下' : '接住灵感了'
+  refreshFeedbackLanguage()
   document.body.dataset.feedback = next
   clearTimeout(hideTimer)
   hideTimer = window.setTimeout(() => { kind = null; delete document.body.dataset.feedback; caption.textContent = ''; scheduleIdle(); wake() }, 1200)
@@ -424,8 +428,15 @@ async function init() {
 
   wake()
 }
+/** 就地刷新正在展示的保存反馈；无入参，不改变反馈结束时间或动作帧。 */
+function refreshFeedbackLanguage(): void {
+  caption.textContent = kind ? t(kind === 'requirement' ? 'requirementSaved' : 'inspirationSaved') : ''
+}
+/** 页面销毁时清理语言订阅，避免复开窗口残留回调。 */
+const stopLanguage = subscribeLocale(refreshFeedbackLanguage)
 void init().catch(error => console.error('桌宠素材加载失败', error))
 window.addEventListener('pagehide', () => {
+  stopLanguage()
   disposed = true
   stopNearbyIdle?.(); stopAmbient?.(); ambientArt?.dispose()
   stopVersion?.(); pendingVersion = undefined; endVersion(); celebration?.dispose(); celebration = undefined

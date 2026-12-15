@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { copyFileSync } from 'node:fs'
 import { projectIconUrl } from '../project-icon'
+import type { Locale } from '../../shared/i18n/locale'
+import { projectSampleCopy } from '../../shared/i18n/samples'
 import type {
   Project, ProjectType, ProjectRepo, Requirement, Bug, Inspiration,
   ReleaseVersion, ReleaseVersionStatus, ReleaseVersionWithBuilds,
@@ -41,6 +43,8 @@ export type ProjectImportInput = ProjectDraft & { id?: string }
 /** 新建项目时可关闭示例数据（MCP 建项目默认不写入示例需求/BUG/版本） */
 export interface CreateProjectOptions {
   seedSampleData?: boolean
+  /** 仅控制本次新建示例的文案语言；不传沿用中文，不影响补例与既有内容。 */
+  sampleLocale?: Locale
 }
 export type AttachmentOwnerKind = 'inspiration' | 'requirement' | 'bug'
 type AttachmentMutation = (current: readonly TaskAttachment[]) => TaskAttachment[]
@@ -1048,7 +1052,7 @@ class SqliteStorage implements Storage {
         project.directory ?? null, project.types ? JSON.stringify(project.types) : null,
         serializeProjectMeta(project.meta), project.status, now, now,
       )
-    if (options?.seedSampleData !== false) this.seedSampleData(project.id, now)
+    if (options?.seedSampleData !== false) this.seedSampleData(project.id, now, options?.sampleLocale)
     /* 新建时带了仓库列表（开发配置 tab 里选的）则一并写入 */
     if (input.gitRepos !== undefined && input.gitRepos.length > 0) this.setProjectRepos(project.id, input.gitRepos)
     return toWireProject(project)
@@ -1092,14 +1096,16 @@ class SqliteStorage implements Storage {
   }
 
   /** 新项目写入一组示例数据，便于立即查看各模块的展示效果 */
-  private seedSampleData(projectId: string, now: string): void {
+  private seedSampleData(projectId: string, now: string, locale?: Locale): void {
+    /** 本次项目及空池灵感使用同一份文案；省略语言的历史补例继续生成中文。 */
+    const copy = projectSampleCopy(locale)
     const reqStmt = this.db.prepare(
       'INSERT INTO db_requirements (id, projectId, title, source, description, priority, status, versionId, createTime, updateTime) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)',
     )
     const sampleReqs: Array<[string, string, string, string]> = [
-      ['接入 Obsidian 知识库', '用户访谈', '绑定项目 Vault 目录后自动索引 Markdown 文档，并在知识库页展示。', '高'],
-      ['需求溯源字段', '渠道反馈', '记录需求来自哪个渠道、哪位用户，支持可选填写与图片附件。', '中'],
-      ['版本发布清单', '个人规划', '发布前自动核对关联需求与未解决 BUG，生成发布说明。', '低'],
+      [...copy.requirements[0], '高'],
+      [...copy.requirements[1], '中'],
+      [...copy.requirements[2], '低'],
     ]
     for (const [title, source, description, priority] of sampleReqs) {
       reqStmt.run(randomUUID(), projectId, title, source, description, priority, 'planned', now, now)
@@ -1109,8 +1115,8 @@ class SqliteStorage implements Storage {
       'INSERT INTO db_bugs (id, projectId, title, source, description, severity, status, versionId, createTime, updateTime) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)',
     )
     const sampleBugs: Array<[string, string, string, string]> = [
-      ['新建项目后列表偶发不刷新', '自测', '创建项目后左侧列表未立即出现新条目，重启后恢复。', '中'],
-      ['Vault 路径越界提示不明确', '用户反馈', '选择项目目录之外的路径时报错文案不友好，应提示具体原因。', '低'],
+      [...copy.bugs[0], '中'],
+      [...copy.bugs[1], '低'],
     ]
     for (const [title, source, description, severity] of sampleBugs) {
       bugStmt.run(randomUUID(), projectId, title, source, description, severity, 'in_progress', now, now)
@@ -1121,7 +1127,7 @@ class SqliteStorage implements Storage {
     )
     const weekAgo = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString()
     const v1Id = randomUUID()
-    verStmt.run(v1Id, projectId, '0.1.0', 'released', null, weekAgo, '首个版本：项目创建与知识库索引。', weekAgo, weekAgo)
+    verStmt.run(v1Id, projectId, '0.1.0', 'released', null, weekAgo, copy.releasedNotes, weekAgo, weekAgo)
     this.db.prepare(
       `INSERT INTO db_version_builds
         (id, projectId, versionId, kind, buildNumber, downloadUrl, releasedAt, createTime, updateTime)
@@ -1135,8 +1141,8 @@ class SqliteStorage implements Storage {
         'INSERT INTO db_inspirations (id, projectId, content, source, status, tags, requirementId, createTime, updateTime) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)',
       ).run(
         randomUUID(), '',
-        '随手记下产品与功能的点子，评估后关联项目转成需求，避免好想法丢失。',
-        '随手记', 'storage', JSON.stringify(['想法管理']), now, now,
+        copy.inspirationContent,
+        copy.inspirationSource, 'storage', JSON.stringify(copy.inspirationTags), now, now,
       )
     }
   }
@@ -2078,21 +2084,23 @@ class MemoryStorage implements Storage {
     }
     this.projects.push(project)
     if (options?.seedSampleData !== false) {
-      this.reqs.push({ id: randomUUID(), projectId: project.id, title: '接入 Obsidian 知识库', source: '用户访谈', description: '示例需求：绑定 Vault 目录并索引文档。', priority: 'P1' as Requirement['priority'], status: 'planned' as Requirement['status'], versionId: undefined, createdAt: now, updatedAt: now })
-      this.bugs.push({ id: randomUUID(), projectId: project.id, title: '示例 BUG：列表偶发不刷新', source: '自测', description: '内存存储示例数据。', severity: 'major' as Bug['severity'], status: 'open' as Bug['status'], versionId: undefined, createdAt: now, updatedAt: now })
+      /** 内存回退只替换原有简化示例的文案，不改变其数量和业务字段。 */
+      const copy = projectSampleCopy(options?.sampleLocale)
+      this.reqs.push({ id: randomUUID(), projectId: project.id, title: copy.requirements[0][0], source: copy.requirements[0][1], description: copy.memoryRequirementDescription, priority: 'P1' as Requirement['priority'], status: 'planned' as Requirement['status'], versionId: undefined, createdAt: now, updatedAt: now })
+      this.bugs.push({ id: randomUUID(), projectId: project.id, title: copy.memoryBugTitle, source: copy.bugs[0][1], description: copy.memoryBugDescription, severity: 'major' as Bug['severity'], status: 'open' as Bug['status'], versionId: undefined, createdAt: now, updatedAt: now })
       const v1Id = randomUUID()
       const weekAgo = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString()
-      this.vers.push({ id: v1Id, projectId: project.id, version: '0.1.0', status: 'released', releaseAt: weekAgo, notes: '示例版本。', createdAt: weekAgo, updatedAt: weekAgo })
+      this.vers.push({ id: v1Id, projectId: project.id, version: '0.1.0', status: 'released', releaseAt: weekAgo, notes: copy.memoryReleasedNotes, createdAt: weekAgo, updatedAt: weekAgo })
       this.builds.push({ id: randomUUID(), projectId: project.id, versionId: v1Id, kind: 'internal', buildNumber: '1', releasedAt: weekAgo, createdAt: weekAgo, updatedAt: weekAgo })
       if (this.insps.length === 0) {
         this.insps.push({
           id: randomUUID(), projectId: '',
-          content: '随手记下产品与功能的点子，评估后关联项目转成需求，避免好想法丢失。',
-          source: '随手记', status: 'storage', tags: ['想法管理'],
+          content: copy.inspirationContent,
+          source: copy.inspirationSource, status: 'storage', tags: [...copy.inspirationTags],
           createdAt: now, updatedAt: now,
         })
       }
-      this.vers.push({ id: randomUUID(), projectId: project.id, version: '0.2.0', status: 'planning', notes: '计划版本。', createdAt: now, updatedAt: now })
+      this.vers.push({ id: randomUUID(), projectId: project.id, version: '0.2.0', status: 'planning', notes: copy.memoryPlannedNotes, createdAt: now, updatedAt: now })
     }
     return toWireProject(project)
   }

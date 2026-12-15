@@ -1,3 +1,4 @@
+import { knowledgeMessages as t } from '../../messages/knowledge'
 import { lazy, type ComponentType } from 'react'
 import type { VaultFileType } from '../../../shared/file-types'
 import { HtmlPreview } from './HtmlPreview'
@@ -21,12 +22,13 @@ export interface PagePreviewDefinition {
   needsPreviewUrl?: boolean
 }
 
+/** 标签通过 getter 读取当前语言，保持预览注册对象和组件引用稳定，不重建文档视图。 */
 export const PAGE_PREVIEWS: Record<string, PagePreviewDefinition> = {
   html: {
     id: 'html',
     Component: HtmlPreview,
-    pageLabel: '网页',
-    sourceLabel: '源码',
+    get pageLabel() { return t('webPage') },
+    get sourceLabel() { return t('source') },
     needsPreviewUrl: true,
   },
   pdf: {
@@ -44,21 +46,21 @@ export const PAGE_PREVIEWS: Record<string, PagePreviewDefinition> = {
   xlsx: {
     id: 'xlsx',
     Component: XlsxPreview,
-    pageLabel: '表格',
+    get pageLabel() { return t('spreadsheet') },
     needsPreviewUrl: true,
   },
   pptx: {
     id: 'pptx',
     Component: PptxPreview,
-    pageLabel: '幻灯片',
+    get pageLabel() { return t('slides') },
     needsPreviewUrl: true,
   },
   /* 数据库结构：表结构 / ER 图两种视图，源码走面板统一切换；解析器在组件内懒加载 */
   dbml: {
     id: 'dbml',
     Component: DbmlPreview,
-    pageLabel: '结构',
-    sourceLabel: '源码',
+    get pageLabel() { return t('structure') },
+    get sourceLabel() { return t('source') },
     needsPreviewUrl: false,
   },
 }
@@ -77,10 +79,11 @@ const LazyOpenApiPreview = lazy(async () => {
   return { default: module.OpenApiPreview }
 })
 
+/** API 预览同样延迟取标签，语言切换只更新显示，不重新导入或解析文件。 */
 export const OPENAPI_PREVIEW: PagePreviewDefinition = {
   id: 'openapi',
   Component: LazyOpenApiPreview as unknown as ComponentType<PagePreviewProps>,
-  pageLabel: '接口',
-  sourceLabel: '源码',
+  get pageLabel() { return t('endpoints2') },
+  get sourceLabel() { return t('source') },
   needsPreviewUrl: false,
 }

@@ -1,3 +1,4 @@
+import { taskT } from '../../messages/tasks'
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Popover } from './Popover'
 import { useArmedAction } from './useArmedAction'
@@ -26,7 +27,7 @@ export interface RowMenuItem {
   onSelect: () => void
 }
 
-export function RowMenu({ items, title = '更多' }: { items: RowMenuItem[]; title?: string }) {
+export function RowMenu({ items, title = taskT('moreActions') }: { items: RowMenuItem[]; title?: string }) {
   const [open, setOpen] = useState(false)
   const arm = useArmedAction(open)
   const triggerRef = useRef<HTMLButtonElement>(null)

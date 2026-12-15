@@ -1,30 +1,32 @@
+import { settingsT as t } from '../messages/settings'
+import { getLocale } from '../i18n'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { UpdateChannel, UpdateChangelog, UpdateState } from '../../shared/desktop-api'
 import type { ReleaseNoteEntry } from '../../shared/release-notes'
 import { Modal } from './Modal'
 
 const channelNote: Record<UpdateChannel, string> = {
-  auto: '直发版：检测到新版本会自动下载，点击「立即更新」后重启安装',
-  manual: '当前是未签名的 macOS 直发包，检查到新版本会引导你去发布页下载',
-  'app-store': '此版本通过 Mac App Store 分发，更新由 App Store 负责',
-  'microsoft-store': '此版本通过 Microsoft Store 分发，更新由商店负责',
-  development: '开发模式下不检查更新，打包后按渠道生效',
+  get auto() { return t('directDistributionNewVersionsDownloadAutomaticallySelectUpdateNow') },
+  get manual() { return t('thisIsAnUnsignedMacosBuildNewVersionsCan') },
+  get 'app-store'() { return t('thisVersionIsDistributedAndUpdatedThroughTheMac') },
+  get 'microsoft-store'() { return t('thisVersionIsDistributedAndUpdatedThroughMicrosoftStore') },
+  get development() { return t('updatesAreDisabledInDevelopmentPackagedAppsUseTheir') },
 }
 
 const formatDay = (iso: string): string => {
   const date = new Date(iso)
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('zh-CN')
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(getLocale())
 }
 
 function statusText(state: UpdateState): string {
   switch (state.status) {
-    case 'checking': return '正在检查…'
-    case 'none': return state.message ?? '已是最新版本'
-    case 'available': return `发现新版本 v${state.version}`
-    case 'downloading': return `正在下载 ${state.progress ?? 0}%`
-    case 'downloaded': return `v${state.version} 已下载，点击「立即更新」完成安装`
-    case 'error': return state.message ?? '更新失败'
-    default: return '尚未检查'
+    case 'checking': return t('checking')
+    case 'none': return state.message ?? t('youAreUpToDate')
+    case 'available': return t('newVersionVAvailable', { version: state.version ?? '—' })
+    case 'downloading': return t('downloading', { percent: state.progress ?? 0 })
+    case 'downloaded': return t('vDownloadedSelectUpdateNowToInstall', { version: state.version ?? '—' })
+    case 'error': return state.message ?? t('updateFailed')
+    default: return t('notCheckedYet')
   }
 }
 
@@ -47,12 +49,12 @@ export function UpdateSettings() {
   }, [api])
 
   const loadChangelog = useCallback(() => {
-    if (!api) { setChangelogError('当前环境无法读取更新日志'); return }
+    if (!api) { setChangelogError(t('releaseNotesAreUnavailableInThisEnvironment')); return }
     setChangelogError('')
     setChangelogLoading(true)
     api.changelog()
       .then((data) => setChangelog(data))
-      .catch((error: Error) => setChangelogError(error.message || '读取更新日志失败'))
+      .catch((error: Error) => setChangelogError(error.message || t('couldNotLoadReleaseNotes')))
       .finally(() => setChangelogLoading(false))
   }, [api])
 
@@ -74,7 +76,7 @@ export function UpdateSettings() {
     try { setState(await action()) } finally { setBusy(false) }
   }
 
-  if (!state) return <p className="set-hint">正在读取更新状态…</p>
+  if (!state) return <p className="set-hint">{t('loadingUpdateStatus')}</p>
 
   const checkable = state.channel === 'auto' || state.channel === 'manual'
   // 开发模式没有更新来源，但保留按钮并明确禁用，避免状态行看起来缺少操作
@@ -87,41 +89,41 @@ export function UpdateSettings() {
 
   return (
     <>
-      <h4>更新</h4>
-      <div className="set-caption">版本与渠道</div>
+      <h4>{t('updates')}</h4>
+      <div className="set-caption">{t('versionAndChannel')}</div>
       <div className="set-group">
         <div className="set-item">
           <div>
-            <div className="t">当前版本</div>
+            <div className="t">{t('currentVersion')}</div>
             <div className="d">{channelNote[state.channel]}</div>
           </div>
           <strong className="v">v{state.currentVersion}</strong>
         </div>
         <div className="set-item">
           <div>
-            <div className="t">状态</div>
+            <div className="t">{t('status')}</div>
             <div className="d">{statusText(state)}</div>
           </div>
           <div className="set-inline-actions">
             {canOpenRelease && (
-              <button className="set-btn" onClick={() => { void api?.openRelease() }}>打开发布页</button>
+              <button className="set-btn" onClick={() => { void api?.openRelease() }}>{t('openReleasesPage')}</button>
             )}
             {canDownload && (
               <button className="set-btn" disabled={busy} onClick={() => { if (api) void run(() => api.download()) }}>
-                {busy ? '下载中…' : '下载更新'}
+                {busy ? t('downloading2') : t('downloadUpdate')}
               </button>
             )}
             {canInstall && (
-              <button className="set-btn" onClick={() => { void api?.install() }}>立即更新</button>
+              <button className="set-btn" onClick={() => { void api?.install() }}>{t('updateNow')}</button>
             )}
             {canCheck && state.status !== 'downloading' && !canDownload && !canInstall && (
               <button
                 className="set-btn"
                 disabled={busy || state.status === 'checking' || !checkable}
-                title={checkable ? undefined : '开发模式下不检查更新'}
+                title={checkable ? undefined : t('updatesAreDisabledInDevelopment')}
                 onClick={() => { if (api && checkable) void run(() => api.check()) }}
               >
-                {busy ? '检查中…' : '检查更新'}
+                {busy ? t('checking2') : t('checkForUpdates')}
               </button>
             )}
           </div>
@@ -129,17 +131,17 @@ export function UpdateSettings() {
       </div>
 
       <div className="set-caption">
-        版本历史{changelog ? ` · ${versions.length} 个版本` : ''}
+        {t('versionHistory')}{changelog ? t('versions', { count: versions.length }) : ''}
       </div>
-      {changelogLoading && <p className="set-hint">正在读取版本列表…</p>}
+      {changelogLoading && <p className="set-hint">{t('loadingVersionHistory')}</p>}
       {changelogError && (
         <div className="update-changelog-error">
           <p className="form-error">{changelogError}</p>
-          <button className="set-btn" onClick={loadChangelog}>重试</button>
+          <button className="set-btn" onClick={loadChangelog}>{t('retry')}</button>
         </div>
       )}
       {!changelogLoading && !changelogError && versions.length === 0 && (
-        <p className="set-hint">暂无版本记录</p>
+        <p className="set-hint">{t('noVersionHistoryYet')}</p>
       )}
       {versions.length > 0 && (
         <div className="set-group update-versions">
@@ -149,10 +151,10 @@ export function UpdateSettings() {
               <div key={`${entry.version}-${entry.url}`} className={`update-version-row${current ? ' current' : ''}`}>
                 <div className="update-version-main">
                   <strong>v{entry.version}</strong>
-                  {current && <span className="update-changelog-current">当前版本</span>}
+                  {current && <span className="update-changelog-current">{t('currentVersion')}</span>}
                   <span className="update-version-date">{formatDay(entry.publishedAt)}</span>
                 </div>
-                <button className="set-btn" onClick={() => setSelectedVersion(entry)}>查看日志</button>
+                <button className="set-btn" onClick={() => setSelectedVersion(entry)}>{t('viewReleaseNotes')}</button>
               </div>
             )
           })}
@@ -162,7 +164,7 @@ export function UpdateSettings() {
       <Modal
         open={Boolean(selectedVersion)}
         onClose={() => setSelectedVersion(null)}
-        title={selectedVersion ? `v${selectedVersion.version} 更新日志` : '更新日志'}
+        title={selectedVersion ? t('vReleaseNotes', { version: selectedVersion.version }) : t('releaseNotes2')}
         width={620}
         footer={<>
           <button
@@ -171,8 +173,8 @@ export function UpdateSettings() {
               const url = selectedVersion?.url || changelog?.sourceUrl
               if (url) void appApi?.openUrl(url)
             }}
-          >在 GitHub 查看</button>
-          <button className="btn-primary" onClick={() => setSelectedVersion(null)}>关闭</button>
+          >{t('viewOnGithub')}</button>
+          <button className="btn-primary" onClick={() => setSelectedVersion(null)}>{t('close')}</button>
         </>}
       >
         {selectedVersion && (
@@ -180,7 +182,7 @@ export function UpdateSettings() {
             <div className="update-changelog-head">
               <strong>v{selectedVersion.version}</strong>
               {selectedVersion.version === currentVersion && (
-                <span className="update-changelog-current">当前版本</span>
+                <span className="update-changelog-current">{t('currentVersion')}</span>
               )}
               <span className="update-changelog-date">{formatDay(selectedVersion.publishedAt)}</span>
             </div>

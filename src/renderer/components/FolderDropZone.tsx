@@ -1,3 +1,5 @@
+import { projectsT as t } from '../messages/projects'
+import { deviceLabel } from '../i18n'
 import { useEffect, useState } from 'react'
 import type { ProjectFolderInspection, ProjectImportResult } from '../../shared/desktop-api'
 import { PROJECT_TYPES, type ProjectType } from '../../shared/models'
@@ -63,7 +65,7 @@ export function FolderDropZone({ onImported }: Props) {
       const file = event.dataTransfer?.files?.[0]
       if (!api || !file) return
       const directory = api.file.pathFor(file)
-      if (!directory) { setError('无法读取拖入的文件夹路径'); return }
+      if (!directory) { setError(t('couldNotReadTheDroppedFolderPath')); return }
       const inspection = await api.projects.inspectFolder(directory)
       if (!inspection.ok) { setError(inspection.error); return }
       if (inspection.alreadyRegistered) {
@@ -119,8 +121,8 @@ export function FolderDropZone({ onImported }: Props) {
             <div className="folder-drop-icon">
               <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5V18a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18z" /><path d="M12 10.5v5M9.5 13h5" /></svg>
             </div>
-            <div className="folder-drop-title">松开，识别为项目</div>
-            <div className="folder-drop-sub">只登记路径，不复制、不移动文件</div>
+            <div className="folder-drop-title">{t('dropToDetectAProject')}</div>
+            <div className="folder-drop-sub">{t('registersThePathWithoutCopyingOrMovingFiles')}</div>
           </div>
         </div>
       )}
@@ -130,12 +132,12 @@ export function FolderDropZone({ onImported }: Props) {
         onClose={() => { if (!busy) setPending(null) }}
         closable={!busy}
         width={560}
-        title={isRestore ? '恢复 FishBone 项目' : '识别到项目文件夹'}
+        title={isRestore ? t('restoreFishboneProject') : t('projectFolderDetected')}
         footer={(
           <>
-            <button type="button" className="btn-ghost" onClick={() => setPending(null)} disabled={busy}>取消</button>
+            <button type="button" className="btn-ghost" onClick={() => setPending(null)} disabled={busy}>{t('cancel')}</button>
             <button type="button" className="btn-primary" onClick={() => void confirm()} disabled={busy}>
-              {busy ? '导入中…' : isRestore ? '恢复项目' : '导入为项目'}
+              {busy ? t('importing') : isRestore ? t('restoreProject') : t('importAsProject')}
             </button>
           </>
         )}
@@ -148,29 +150,28 @@ export function FolderDropZone({ onImported }: Props) {
             </div>
 
             {detected.highlights.length > 0 && (
-              <p className="folder-import-evidence">检测到：{detected.highlights.join(' · ')}</p>
+              <p className="folder-import-evidence">{t('detected')}{detected.highlights.join(' · ')}</p>
             )}
             {detected.evidence.length === 0 && detected.highlights.length === 0 && (
-              <p className="folder-import-evidence muted">没检测到代码工程特征；按文件夹名登记为项目，设备类型可手动选。</p>
+              <p className="folder-import-evidence muted">{t('noCodeProjectDetectedTheFolderNameWillBe')}</p>
             )}
 
             {isRestore ? (
               <p className="folder-import-restore">
-                含 <code>.fishbone/project.json</code>（id <code>{detected.manifest!.id.slice(0, 8)}…</code>），
-                将沿用原 id 与名称恢复项目{pending!.inspection.idTaken ? (
-                  <><br /><b>注意：</b>该 id 已被「{pending!.inspection.idTaken.name}」占用，将作为新项目导入</>
+                {t('restoreManifest', { id: `${detected.manifest!.id.slice(0, 8)}…` })}{pending!.inspection.idTaken ? (
+                  <><br />{t('restoreIdConflict', { name: pending!.inspection.idTaken.name })}</>
                 ) : null}
               </p>
             ) : detected.manifest && !detected.manifest.valid && (
-              <p className="form-error">{detected.manifest.reason}，将重新写入配置</p>
+              <p className="form-error">{detected.manifest.reason}{t('configurationWillBeRewritten')}</p>
             )}
 
             <label className="folder-import-field">
-              <span>项目名称</span>
+              <span>{t('projectName')}</span>
               <input type="text" value={name} onChange={(event) => setName(event.target.value)} disabled={busy} />
             </label>
             <div className="folder-import-field">
-              <span>支持设备</span>
+              <span>{t('supportedDevices')}</span>
               <div className="folder-import-types">
                 {PROJECT_TYPES.map((type) => (
                   <label key={type} className={`folder-import-chip${types.includes(type) ? ' on' : ''}`}>
@@ -180,7 +181,7 @@ export function FolderDropZone({ onImported }: Props) {
                       onChange={(event) => setTypes((current) => event.target.checked ? [...current, type] : current.filter((t) => t !== type))}
                       disabled={busy}
                     />
-                    {type}
+                    {deviceLabel(type)}
                   </label>
                 ))}
               </div>
@@ -190,8 +191,8 @@ export function FolderDropZone({ onImported }: Props) {
               <label className="folder-import-vault">
                 <input type="checkbox" checked={bindVault} onChange={(event) => setBindVault(event.target.checked)} disabled={busy} />
                 <span>
-                  绑定知识库 <code>{detected.vault === '.' ? '（当前目录即 Vault）' : `${detected.vault}/`}</code>
-                  <small>{detected.vault === '.' ? '文件夹里有 .obsidian，直接作为知识库根目录' : '文件夹里的知识库子目录'}</small>
+                  {t('linkKnowledgeBase')}<code>{detected.vault === '.' ? t('currentFolderIsTheVault') : `${detected.vault}/`}</code>
+                  <small>{detected.vault === '.' ? t('containsObsidianUseThisFolderAsTheKnowledgeBase') : t('knowledgeBaseSubfolder')}</small>
                 </span>
               </label>
             )}
@@ -201,7 +202,7 @@ export function FolderDropZone({ onImported }: Props) {
         )}
       </Modal>
 
-      <Modal open={Boolean(error) && !pending} onClose={() => setError('')} title="无法导入">
+      <Modal open={Boolean(error) && !pending} onClose={() => setError('')} title={t('cannotImport')}>
         <p className="form-error">{error}</p>
       </Modal>
     </>

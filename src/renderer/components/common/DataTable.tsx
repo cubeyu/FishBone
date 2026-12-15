@@ -1,3 +1,4 @@
+import { taskT } from '../../messages/tasks'
 import type { CSSProperties, HTMLAttributes, ReactNode, Ref } from 'react'
 import { TableHead, type SortState, type TableColumn } from './Table'
 
@@ -83,7 +84,7 @@ export function DataTable<R, K extends string = string>({
           </div>
         )
       })}
-      {endMarker && rows.length > 0 && <div className="task-end"><i /><span>已经到底了</span><i /></div>}
+      {endMarker && rows.length > 0 && <div className="task-end"><i /><span>{taskT('listEnd')}</span><i /></div>}
     </div>
   )
 }
@@ -105,7 +106,7 @@ export function TableSearch({ value, onChange, placeholder }: {
         placeholder={placeholder}
       />
       {value && (
-        <button type="button" className="task-search-clear" title="清空" onClick={() => onChange('')}>×</button>
+        <button type="button" className="task-search-clear" title={taskT('clear')} onClick={() => onChange('')}>×</button>
       )}
     </div>
   )

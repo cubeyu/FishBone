@@ -1,5 +1,16 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { DesktopApi } from '../shared/desktop-api'
+import type { LanguageBridge, LanguageState } from '../shared/i18n/locale'
+
+/** 只暴露快照，不把原始 IPC 事件传给渲染层。 */
+contextBridge.exposeInMainWorld('fishboneLanguage', {
+  read: () => ipcRenderer.sendSync('language:read'),
+  onChange: callback => {
+    const listener = (_event: Electron.IpcRendererEvent, state: LanguageState) => callback(state)
+    ipcRenderer.on('language:changed', listener)
+    return () => { ipcRenderer.removeListener('language:changed', listener) }
+  },
+} satisfies LanguageBridge)
 
 /* 窗口材质在首屏同步取一次，渲染层可在 React 挂载前写入 data-material，避免样式闪帧 */
 function readWindowMaterial(): DesktopApi['windowMaterial'] {
@@ -29,6 +40,7 @@ ipcRenderer.on('activity:open-panel', () => {
 })
 
 const api: DesktopApi = {
+  setLanguage: preference => ipcRenderer.invoke('language:set', preference),
   platform: process.platform,
   windowMaterial: readWindowMaterial(),
   perf: readPerfInfo(),

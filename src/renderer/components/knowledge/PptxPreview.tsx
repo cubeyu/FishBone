@@ -1,3 +1,4 @@
+import { knowledgeMessages as t } from '../../messages/knowledge'
 import { useEffect, useRef, useState } from 'react'
 import { PreviewShell, type PreviewStatus } from './PreviewShell'
 import type { PagePreviewProps } from './page-preview-props'
@@ -65,8 +66,8 @@ export function PptxPreview({ url, error }: PagePreviewProps) {
 
   return (
     <PreviewShell
-      label="幻灯片"
-      hint="只读预览"
+      label={t('slides')}
+      hint={t('readOnlyPreview')}
       status={status}
       error={message}
       onReload={() => setReloadKey((key) => key + 1)}

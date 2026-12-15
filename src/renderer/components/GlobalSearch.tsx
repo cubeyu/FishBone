@@ -1,3 +1,6 @@
+import { taskT } from '../messages/tasks'
+import { enumLabel } from '../i18n'
+import { useLocale } from '../use-locale'
 import React, { useEffect, useMemo, useState } from 'react'
 import type { KnowledgeSearchHit } from '../../shared/knowledge-search'
 import type { Bug, Project, ReleaseVersionWithBuilds, Requirement, VaultDocEntry } from '../../shared/models'
@@ -27,11 +30,11 @@ interface Props {
 }
 
 const SCOPE_LABELS: Array<{ id: Scope; label: string }> = [
-  { id: 'all', label: '全部' },
-  { id: 'knowledge', label: '知识库' },
-  { id: 'requirements', label: '需求' },
-  { id: 'bugs', label: 'BUG' },
-  { id: 'versions', label: '版本迭代' },
+  { id: 'all', get label() { return taskT('all') } },
+  { id: 'knowledge', get label() { return taskT('knowledge') } },
+  { id: 'requirements', get label() { return taskT('requirement') } },
+  { id: 'bugs', get label() { return taskT('bugs') } },
+  { id: 'versions', get label() { return taskT('releases') } },
 ]
 
 const taskIcon = (
@@ -56,6 +59,10 @@ export function GlobalSearch({ open, ...props }: Props) {
 }
 
 function SearchDialog({ project, onClose, onOpen }: Omit<Props, 'open'>) {
+  /** 派生搜索摘要随语言刷新，原文和已取得的数据保持原样。 */
+  const locale = useLocale()
+  /** 搜索结果共享日期格式器，语言变化只重算展示。 */
+  const dateFormatter = useMemo(() => new Intl.DateTimeFormat(locale), [locale])
   const api = window.desktopApi
   const projectId = project?.id
   const [query, setQuery] = useState('')
@@ -107,19 +114,21 @@ function SearchDialog({ project, onClose, onOpen }: Omit<Props, 'open'>) {
     const { docs, reqs, bugs, versions } = catalog
     const list: ResultItem[] = []
     for (const doc of docs.filter((entry) => entry.path.toLowerCase().endsWith('.md'))) {
-      list.push({ id: doc.path, scope: 'knowledge', title: doc.title, meta: `${doc.path} · ${new Date(doc.updatedAt).toLocaleDateString('zh-CN')}`, icon: <FileFormatIcon path={doc.path} /> })
+      /** 旧文档可能缺少有效时间；无效值不阻断整份搜索目录。 */
+      const updatedAt = new Date(doc.updatedAt)
+      list.push({ id: doc.path, scope: 'knowledge', title: doc.title, meta: `${doc.path} · ${Number.isNaN(updatedAt.getTime()) ? '—' : dateFormatter.format(updatedAt)}`, icon: <FileFormatIcon path={doc.path} /> })
     }
     for (const req of reqs) {
-      list.push({ id: req.id, scope: 'requirements', title: req.title, meta: `需求 · ${REQUIREMENT_STATUS.find(([v]) => v === req.status)?.[1] ?? req.status ?? '—'}${req.priority ? ` · ${optionLabel(REQUIREMENT_PRIORITY_OPTIONS, req.priority)}` : ''}`, icon: taskIcon })
+      list.push({ id: req.id, scope: 'requirements', title: req.title, meta: taskT('requirementSummary', { status: enumLabel(req.status ?? '', REQUIREMENT_STATUS.find(([v]) => v === req.status)?.[1] ?? req.status ?? '—'), priority: req.priority ? ` · ${enumLabel(req.priority, optionLabel(REQUIREMENT_PRIORITY_OPTIONS, req.priority))}` : '' }), icon: taskIcon })
     }
     for (const bug of bugs) {
-      list.push({ id: bug.id, scope: 'bugs', title: bug.title, meta: `BUG · ${BUG_STATUS.find(([v]) => v === bug.status)?.[1] ?? bug.status ?? '—'}${bug.severity ? ` · ${optionLabel(BUG_SEVERITY_OPTIONS, bug.severity)}` : ''}`, icon: bugIcon })
+      list.push({ id: bug.id, scope: 'bugs', title: bug.title, meta: `${taskT('bug')} · ${enumLabel(bug.status ?? '', BUG_STATUS.find(([v]) => v === bug.status)?.[1] ?? bug.status ?? '—')}${bug.severity ? ` · ${enumLabel(bug.severity, optionLabel(BUG_SEVERITY_OPTIONS, bug.severity))}` : ''}`, icon: bugIcon })
     }
     for (const ver of versions) {
-      list.push({ id: ver.id, scope: 'versions', title: `v${ver.version}`, meta: `版本 · ${VERSION_STATUS_LABELS[ver.status]} · 需求 ${ver.requirementCount} · BUG ${ver.bugCount}`, icon: versionIcon })
+      list.push({ id: ver.id, scope: 'versions', title: `v${ver.version}`, meta: taskT('versionSummary', { status: enumLabel(ver.status, VERSION_STATUS_LABELS[ver.status]), requirements: ver.requirementCount, bugs: ver.bugCount }), icon: versionIcon })
     }
     return list
-  }, [catalog])
+  }, [catalog, locale, dateFormatter])
 
   const currentContent = content?.query === contentQuery ? content : null
   const results = useMemo(() => {
@@ -128,10 +137,10 @@ function SearchDialog({ project, onClose, onOpen }: Omit<Props, 'open'>) {
     const term = keyword.toLowerCase()
     const metadata = scoped.filter((item) => `${item.title} ${item.meta}`.toLowerCase().includes(term)).slice(0, 50)
     const passages: ResultItem[] = (currentContent?.hits ?? []).map((hit) => ({
-      id: hit.path, scope: 'knowledge', title: hit.title, meta: `第 ${hit.matchLine} 行 · ${hit.path}`, icon: <FileFormatIcon path={hit.path} />, hit,
+      id: hit.path, scope: 'knowledge', title: hit.title, meta: taskT('matchLine', { line: hit.matchLine, path: hit.path }), icon: <FileFormatIcon path={hit.path} />, hit,
     }))
     return [...passages, ...metadata]
-  }, [items, scope, keyword, currentContent])
+  }, [items, scope, keyword, currentContent, locale])
 
   const counts = {
     knowledge: catalog?.docs.length ?? 0,
@@ -141,9 +150,9 @@ function SearchDialog({ project, onClose, onOpen }: Omit<Props, 'open'>) {
   }
   const loadingCatalog = Boolean(api && projectId && !catalog)
   const searchingContent = Boolean(api && projectId && contentQuery && !currentContent)
-  let emptyHint = keyword ? `没有匹配「${keyword}」的结果` : '没有可搜索的内容'
-  if (!project) emptyHint = '请先选择项目'
-  else if (scope === 'knowledge' && !project.vaultRoot) emptyHint = '此项目尚未绑定知识库'
+  let emptyHint = keyword ? taskT('noKeywordResults', { keyword }) : taskT('nothingToSearch')
+  if (!project) emptyHint = taskT('selectProject')
+  else if (scope === 'knowledge' && !project.vaultRoot) emptyHint = taskT('noVault')
 
   function openItem({ scope, id, hit }: ResultItem) {
     onOpen(hit ? { scope, id, hit } : { scope, id })
@@ -151,7 +160,7 @@ function SearchDialog({ project, onClose, onOpen }: Omit<Props, 'open'>) {
 
   return (
     <div className="gs-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
-      <div className="gs-card" role="dialog" aria-label="全局搜索">
+      <div className="gs-card" role="dialog" aria-label={taskT('globalSearch')}>
         <div className="gs-head">
           <span className="gs-icon">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
@@ -161,7 +170,7 @@ function SearchDialog({ project, onClose, onOpen }: Omit<Props, 'open'>) {
           <input
             autoFocus
             className="gs-input"
-            placeholder={project ? `在「${project.name}」中搜索文档、需求、BUG、版本…` : '搜索…'}
+            placeholder={project ? taskT('searchProject', { project: project.name }) : taskT('search')}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
@@ -186,14 +195,14 @@ function SearchDialog({ project, onClose, onOpen }: Omit<Props, 'open'>) {
         </div>
 
         <div className="gs-results">
-          {searchingContent && <p className="gs-hint" role="status">正在检索知识库正文…</p>}
-          {loadingCatalog && !searchingContent && <p className="gs-hint" role="status">加载中…</p>}
-          {currentContent?.failed && <p className="gs-hint" role="status">知识库正文搜索失败，请稍后重试。</p>}
+          {searchingContent && <p className="gs-hint" role="status">{taskT('searchingContent')}</p>}
+          {loadingCatalog && !searchingContent && <p className="gs-hint" role="status">{taskT('loading')}</p>}
+          {currentContent?.failed && <p className="gs-hint" role="status">{taskT('contentSearchFailed')}</p>}
           {!loadingCatalog && !searchingContent && !currentContent?.failed && results.length === 0 && (
             <p className="gs-hint" role="status">{emptyHint}</p>
           )}
           {results.map((item) => {
-            const scopeLabel = item.hit ? '知识库正文' : SCOPE_LABELS.find((s) => s.id === item.scope)?.label
+            const scopeLabel = item.hit ? taskT('knowledgeContent') : SCOPE_LABELS.find((s) => s.id === item.scope)?.label
             /* 结果都来自当前项目，标签带上项目名，多项目时一眼分清来源 */
             const origin = project?.name ? `${project.name} · ${scopeLabel}` : scopeLabel
             return (
@@ -206,7 +215,7 @@ function SearchDialog({ project, onClose, onOpen }: Omit<Props, 'open'>) {
               <span className="gs-row-text">
                 <span className="gs-row-title" title={item.title}>{item.title}</span>
                 {item.hit && <>
-                  <span className="gs-row-meta" title={item.hit.headingPath.join(' › ')}>{item.hit.headingPath.join(' › ') || '文档开头'}</span>
+                  <span className="gs-row-meta" title={item.hit.headingPath.join(' › ')}>{item.hit.headingPath.join(' › ') || taskT('documentStart')}</span>
                   <span className="gs-hit-snippet" title={item.hit.snippet}>{item.hit.snippet}</span>
                 </>}
                 <span className="gs-row-meta" title={item.meta}>{item.meta}</span>

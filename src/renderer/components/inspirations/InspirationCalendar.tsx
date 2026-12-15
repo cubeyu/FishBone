@@ -1,3 +1,4 @@
+import { formatIdeaDate, ideaMonthLabel, ideasT as t } from '../../messages/ideas'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Popover } from '../common/Popover'
 
@@ -9,7 +10,8 @@ const dateKeyOf = (iso?: string | null): string => {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
 
-const WEEK_HEAD = ['日', '一', '二', '三', '四', '五', '六']
+/** 读取当前语言的显示标签；业务标识保持原值。 */
+function getWeekHead() { return [t('sun'), t('mon'), t('tue'), t('wed'), t('thu'), t('fri'), t('sat')] }
 
 interface CalendarDay {
   /** YYYY-MM-DD */
@@ -140,7 +142,7 @@ export function InspirationCalendar({
   }
 
   const tooltipOf = (day: CalendarDay): string =>
-    day.count > 0 ? `${day.count} 条灵感 · ${day.key.slice(5).replace('-', '月')}日` : day.key
+    day.count > 0 ? t('ideas', { count: day.count, date: formatIdeaDate(day.key) }) : day.key
 
   /* ── 年 / 月下拉 ── */
   const [yearOpen, setYearOpen] = useState(false)
@@ -192,7 +194,7 @@ export function InspirationCalendar({
   }
 
   return (
-    <div className="ical" role="group" aria-label={`${view.year}年${view.month + 1}月灵感日历`}>
+    <div className="ical" role="group" aria-label={t('ideaCalendar', { year: view.year, month: view.month + 1 })}>
       <div className="ical-head">
         <div className="ical-dd-group">
           <button
@@ -200,28 +202,28 @@ export function InspirationCalendar({
             className={`ical-dd${yearOpen ? ' open' : ''}`}
             onClick={() => { setYearOpen(v => !v); setMonthOpen(false) }}
           >
-            {view.year}年<span className="ical-caret" />
+            {t('calendarYear', { year: view.year })}<span className="ical-caret" />
           </button>
           <button
             ref={monthBtnRef}
             className={`ical-dd${monthOpen ? ' open' : ''}`}
             onClick={() => { setMonthOpen(v => !v); setYearOpen(false) }}
           >
-            {view.month + 1}月<span className="ical-caret" />
+            {ideaMonthLabel(view.month + 1)}<span className="ical-caret" />
           </button>
         </div>
         <span className="ical-nav">
-          <button title="上个月" onClick={() => shiftMonth(-1)}>
+          <button title={t('previousMonth')} onClick={() => shiftMonth(-1)}>
             <span className="ical-nav-icon" />
           </button>
-          <button title="下个月" onClick={() => shiftMonth(1)}>
+          <button title={t('nextMonth')} onClick={() => shiftMonth(1)}>
             <span className="ical-nav-icon flip" />
           </button>
           <button
             className={todaySelected ? 'active' : ''}
-            title="今天"
+            title={t('today')}
             onClick={goToday}
-          >今</button>
+          >{t('today2')}</button>
         </span>
       </div>
 
@@ -240,7 +242,7 @@ export function InspirationCalendar({
               className={`ical-dd-item${year === view.year ? ' active' : ''}`}
               onClick={() => pickYear(year)}
             >
-              <span>{year}年</span>
+              <span>{t('calendarYear', { year })}</span>
               {count > 0 && <span className="n">{count}</span>}
             </button>
           ))}
@@ -262,7 +264,7 @@ export function InspirationCalendar({
               className={`ical-dd-item${month === view.month ? ' active' : ''}`}
               onClick={() => pickMonth(month)}
             >
-              <span>{month + 1}月</span>
+              <span>{ideaMonthLabel(month + 1)}</span>
               {count > 0 && <span className="n">{count}</span>}
             </button>
           ))}
@@ -270,7 +272,7 @@ export function InspirationCalendar({
       </Popover>
 
       <div className="ical-weeks" aria-hidden="true">
-        {WEEK_HEAD.map((label) => <span className="ical-weeklabel" key={label}>{label}</span>)}
+        {getWeekHead().map((label) => <span className="ical-weeklabel" key={label}>{label}</span>)}
       </div>
 
       <div className="ical-rows">
@@ -285,7 +287,7 @@ export function InspirationCalendar({
                       type="button"
                       className={cls}
                       title={tooltipOf(day)}
-                      aria-label={`${tooltipOf(day)}${day.isSelected ? '（已选中）' : ''}`}
+                      aria-label={t('calendarDayTooltip', { tooltip: tooltipOf(day), selected: day.isSelected ? t('selected') : '' })}
                       aria-current={day.isToday ? 'date' : undefined}
                       onClick={() => onSelectDate(selectedDate === day.key ? null : day.key)}
                     >
@@ -303,8 +305,7 @@ export function InspirationCalendar({
 
       {selectedDate && (
         <button className="ical-clear" onClick={() => onSelectDate(null)}>
-          已选 {selectedDate.slice(5)} · 点击清除
-        </button>
+          {t('selectedDate', { date: formatIdeaDate(selectedDate) })}</button>
       )}
     </div>
   )

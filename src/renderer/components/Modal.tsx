@@ -1,3 +1,4 @@
+import { taskT } from '../messages/tasks'
 import React, { useEffect } from 'react'
 import { createPortal } from 'react-dom'
 
@@ -50,7 +51,7 @@ export function Modal({ open, title, onClose, footer, children, width = 520, cla
         style={{ ...(width ? { width } : {}), ...(fixedHeight ? { height: fixedHeight } : {}) }}
       >
         {closable && (
-          <button className="modal-close" onClick={onClose} title="关闭" aria-label="关闭">
+          <button className="modal-close" onClick={onClose} title={taskT('close')} aria-label={taskT('close')}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
               stroke="currentColor" strokeWidth="2" strokeLinecap="round">
               <path d="M5 5l14 14M19 5L5 19" />

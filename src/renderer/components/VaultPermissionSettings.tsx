@@ -1,3 +1,4 @@
+import { settingsT as t } from '../messages/settings'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Project, VaultDocEntry, VaultPermission } from '../../shared/models'
 import { findOwnPermission, isSameVaultRoot, resolveVaultAccess } from '../../shared/vault-permissions'
@@ -16,12 +17,13 @@ interface Row {
 
 type FilterId = 'all' | 'read' | 'write' | 'restricted'
 
-const FILTERS: Array<{ id: FilterId; label: string }> = [
-  { id: 'all', label: '全部' },
-  { id: 'read', label: '禁止读' },
-  { id: 'write', label: '禁止写' },
-  { id: 'restricted', label: '仅已限制' },
-]
+/** 读取当前语言的显示标签；业务标识保持原值。 */
+function getFilters(): Array<{ id: FilterId; label: string }> { return [
+  { id: 'all', get label() { return t('all') } },
+  { id: 'read', get label() { return t('blockReads') } },
+  { id: 'write', get label() { return t('blockWrites') } },
+  { id: 'restricted', get label() { return t('restrictedOnly') } },
+] }
 
 function rowGlyph(row: Row): ReactNode {
   if (row.kind === 'dir') return folderSmall
@@ -97,7 +99,7 @@ export function VaultPermissionSettings({ projects }: { projects: Project[] }) {
       setRootPath(perms.rootPath)
     } catch (cause) {
       setRows([])
-      setError(cause instanceof Error ? cause.message : '读取知识库失败')
+      setError(cause instanceof Error ? cause.message : t('couldNotLoadKnowledgeBase'))
     } finally {
       setLoading(false)
     }
@@ -150,7 +152,7 @@ export function VaultPermissionSettings({ projects }: { projects: Project[] }) {
         return result ? [...rest, result] : rest
       })
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '保存访问限制失败')
+      setError(cause instanceof Error ? cause.message : t('couldNotSaveAccessRestrictions'))
     }
   }
 
@@ -162,7 +164,7 @@ export function VaultPermissionSettings({ projects }: { projects: Project[] }) {
         isSameVaultRoot(item.vaultRoot, rootPath) && item.path.toLowerCase() === row.path.toLowerCase()
       )))
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '清除访问限制失败')
+      setError(cause instanceof Error ? cause.message : t('couldNotClearAccessRestrictions'))
     }
   }
 
@@ -172,36 +174,34 @@ export function VaultPermissionSettings({ projects }: { projects: Project[] }) {
       for (const item of stale) await api.vault.clearPermission(project.id, item.path)
       setPermissions((current) => current.filter((item) => isSameVaultRoot(item.vaultRoot, rootPath)))
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '清理失效记录失败')
+      setError(cause instanceof Error ? cause.message : t('couldNotClearObsoleteRecords'))
     }
   }
 
   return (
     <>
-      <h4>知识库权限</h4>
+      <h4>{t('knowledgeBasePermissions')}</h4>
       <p className="set-hint">
-        这里设置 Agent 通过 MCP 访问知识库文件的权限。锁只约束 MCP：桌面端预览、编辑与 Obsidian 都不受影响；
-        禁止读取的文件不会出现在 Agent 的文档列表与搜索结果中，禁止写入的文件会标记为不可写。
-      </p>
+        {t('setAgentsMcpAccessToKnowledgeBaseFilesLocks')}</p>
 
       {mcpLoaded && (
         <div className={`vp-notice ${!mcp?.enabled ? 'off' : mcp.allowWrite ? 'ok' : 'warn'}`}>
           <Icon name="info" size={14} />
           <span>
             {!mcp?.enabled
-              ? '当前 MCP 服务未启用，这些限制暂不会作用于任何 Agent。'
+              ? t('mcpIsDisabledTheseRestrictionsCurrentlyDoNotApply')
               : mcp.allowWrite
-                ? 'MCP 已启用且允许写入：两把锁会按你的设置生效。'
-                : '当前为只读模式：写锁已配置，但 Agent 本来就不能写入。'}
+                ? t('mcpIsEnabledWithWriteAccessBothLocksApply')
+                : t('mcpIsReadOnlyWriteLocksAreConfiguredBut')}
           </span>
         </div>
       )}
 
-      <div className="set-caption">项目</div>
+      <div className="set-caption">{t('project')}</div>
       {vaultProjects.length === 0 ? (
         <div className="set-group">
           <div className="set-item">
-            <span className="d">还没有绑定知识库的项目。先在项目的知识库页绑定 Obsidian 仓库，再回到这里配置权限。</span>
+            <span className="d">{t('noProjectsHaveALinkedKnowledgeBaseLinkAn')}</span>
           </div>
         </div>
       ) : (
@@ -223,19 +223,19 @@ export function VaultPermissionSettings({ projects }: { projects: Project[] }) {
 
       {project && (
         <>
-          <div className="set-caption">访问限制</div>
+          <div className="set-caption">{t('accessRestrictions')}</div>
           <div className="vp-toolbar">
             <label className="vp-search">
               <Icon name="search" size={14} />
               <input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="搜索标题或路径"
+                placeholder={t('searchTitleOrPath')}
                 spellCheck={false}
               />
             </label>
             <div className="vp-filters">
-              {FILTERS.map((item) => (
+              {getFilters().map((item) => (
                 <button
                   key={item.id}
                   type="button"
@@ -246,10 +246,9 @@ export function VaultPermissionSettings({ projects }: { projects: Project[] }) {
                 </button>
               ))}
             </div>
-            <span className="vp-stats">已限制 {counts.files} 个文件 · {counts.dirs} 个文件夹</span>
+            <span className="vp-stats">{t('permissionCounts', { files: counts.files, folders: counts.dirs })}</span>
             <button type="button" className="set-btn" onClick={() => void load()} disabled={loading}>
-              刷新
-            </button>
+              {t('refresh')}</button>
           </div>
 
           {error && <p className="form-error">{error}</p>}
@@ -257,17 +256,16 @@ export function VaultPermissionSettings({ projects }: { projects: Project[] }) {
           {stale.length > 0 && (
             <div className="vp-stale">
               <span>
-                有 {stale.length} 条权限属于旧知识库位置，当前不生效。
-              </span>
-              <button type="button" className="set-btn" onClick={() => void clearStale()}>清理</button>
+                {t('stalePermissions', { count: stale.length })}</span>
+              <button type="button" className="set-btn" onClick={() => void clearStale()}>{t('clear')}</button>
             </div>
           )}
 
           <div className="set-group vp-list">
-            {loading && <div className="set-item"><span className="d">读取中…</span></div>}
+            {loading && <div className="set-item"><span className="d">{t('loading2')}</span></div>}
             {!loading && filtered.length === 0 && (
               <div className="set-item">
-                <span className="d">{rows.length === 0 ? '这个知识库还没有文件' : '没有匹配的文件'}</span>
+                <span className="d">{rows.length === 0 ? t('noFilesInThisKnowledgeBaseYet') : t('noMatchingFiles')}</span>
               </div>
             )}
             {!loading && filtered.map((row) => {
@@ -281,27 +279,27 @@ export function VaultPermissionSettings({ projects }: { projects: Project[] }) {
                     <span className={`vp-row-icon${row.kind === 'dir' ? ' dir' : ''}`}>{rowGlyph(row)}</span>
                     <div className="vp-row-text">
                       <div className="t">{row.title}</div>
-                      <div className="d">{row.path}{row.kind === 'dir' ? ' · 文件夹' : ''}</div>
+                      <div className="d">{row.path}{row.kind === 'dir' ? t('folder2') : ''}</div>
                     </div>
                   </div>
                   <div className="vp-row-side">
                     {row.kind === 'file' && access.denyRead && !access.denyWrite && (
-                      <span className="vp-tag" title="Agent 看不到该文件，但知道确切路径时仍可写入">只写</span>
+                      <span className="vp-tag" title={t('agentsCannotSeeThisFileButCanStillWrite')}>{t('writeOnly')}</span>
                     )}
-                    {access.readFrom && <span className="vp-source">读锁继承自「{access.readFrom}」</span>}
-                    {access.writeFrom && <span className="vp-source">写锁继承自「{access.writeFrom}」</span>}
+                    {access.readFrom && <span className="vp-source">{t('readLockInherited', { path: access.readFrom })}</span>}
+                    {access.writeFrom && <span className="vp-source">{t('writeLockInherited', { path: access.writeFrom })}</span>}
                     <button
                       type="button"
                       className={`vp-lock${access.denyRead ? ' on' : ''}${readInherited ? ' inherited' : ''}`}
                       aria-pressed={access.denyRead}
                       disabled={readInherited}
                       title={readInherited
-                        ? `由上级文件夹「${access.readFrom}」禁止读取，请在该文件夹上解除`
-                        : own?.denyRead ? '解除禁止读取' : '禁止 MCP 读取'}
+                          ? t('readsAreBlockedByParentFolderRemoveTheLock', { path: access.readFrom ?? '' })
+                        : own?.denyRead ? t('allowReads') : t('blockMcpReads')}
                       onClick={() => void toggle(row, { denyRead: !(own?.denyRead ?? false) })}
                     >
                       {denyReadGlyph(10)}
-                      <span>禁止读</span>
+                      <span>{t('blockReads')}</span>
                     </button>
                     <button
                       type="button"
@@ -309,22 +307,21 @@ export function VaultPermissionSettings({ projects }: { projects: Project[] }) {
                       aria-pressed={access.denyWrite}
                       disabled={writeInherited}
                       title={writeInherited
-                        ? `由上级文件夹「${access.writeFrom}」禁止写入，请在该文件夹上解除`
-                        : own?.denyWrite ? '解除禁止写入' : '禁止 MCP 写入'}
+                          ? t('writesAreBlockedByParentFolderRemoveTheLock', { path: access.writeFrom ?? '' })
+                        : own?.denyWrite ? t('allowWrites') : t('blockMcpWrites')}
                       onClick={() => void toggle(row, { denyWrite: !(own?.denyWrite ?? false) })}
                     >
                       {denyWriteGlyph(10)}
-                      <span>禁止写</span>
+                      <span>{t('blockWrites')}</span>
                     </button>
                     {own && (
                       <button
                         type="button"
                         className="set-btn vp-clear"
-                        title="只清除这个条目自身的限制；上级文件夹的继承锁仍在"
+                        title={t('clearsOnlyThisItemSOwnRestrictionsInheritedFolder')}
                         onClick={() => void clearRow(row)}
                       >
-                        清除
-                      </button>
+                        {t('clear2')}</button>
                     )}
                   </div>
                 </div>

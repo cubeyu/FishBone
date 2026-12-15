@@ -1,4 +1,9 @@
 import type { ActivityItem, ActivitySnapshot } from '../../shared/activity'
+import { getLocale, messages, subscribeLocale } from '../i18n'
+import { companionMessages } from '../messages/companions'
+
+/** 活动提示仅在展示时翻译，保留原活动数据与截止时间。 */
+const t = messages(companionMessages)
 
 type State = 'read' | 'write' | 'attention' | 'idle'
 declare global {
@@ -21,37 +26,49 @@ let baseline = true
 const batch = new Map<string, ActivityItem>()
 let lastTerminal = 0
 let shownAt = 0
-let summary = ''
+let summary: (() => string) | undefined
 let issue = false
 let receiptUntil = 0
 let held = false
 
 let notifiedDomain: string | undefined
-function paint(state: State, text = '') {
+/** 当前提示的文案读取器，切换语言时不重新运行活动状态机。 */
+let currentText = () => ''
+/** 就地刷新标题、无障碍文字和当前提示；不发送工作状态事件或重置计时。 */
+function refreshLanguage(): void {
+  document.documentElement.lang = getLocale()
+  document.title = t('petTitle')
+  document.querySelector('main')?.setAttribute('aria-label', t('petDescription'))
+  button.setAttribute('aria-label', t('viewActivity'))
+  const text = currentText() // 读取当前活动对应的新译文。
+  const changed = message.textContent !== text || button.hidden === !!text // 只在布局实际变化时通知命中区域。
+  button.hidden = !text
+  message.textContent = text
+  button.title = text ? t('activityTitle', { text }) : t('viewActivity')
+  if (changed) window.dispatchEvent(new Event('pet-activity-layout'))
+}
+function paint(state: State, text: () => string = () => '') {
   const domain = document.body.dataset.workDomain
   if (document.body.dataset.workState !== state || domain !== notifiedDomain) {
     notifiedDomain = domain
     document.body.dataset.workState = state
     window.dispatchEvent(new CustomEvent('pet-work-state', { detail: state }))
   }
-  const changed = message.textContent !== text || button.hidden === !!text
-  button.hidden = !text
+  currentText = text
   button.dataset.state = state
-  message.textContent = text
-  button.title = `${text} · 查看项目活动`
-  if (changed) window.dispatchEvent(new Event('pet-activity-layout'))
+  refreshLanguage()
 }
 function summarize(items: ActivityItem[]) {
   const projects = new Set(items.map(row => row.projectId))
-  if (projects.size > 1) return `${projects.size} 个项目有活动`
+  if (projects.size > 1) return t('projectsActive', { count: projects.size })
   const trouble = items.filter(row => row.phase !== 'succeeded')
   const ok = items.filter(row => row.phase === 'succeeded')
   const docs = ok.filter(row => row.subject === 'document')
   const resources = new Set(docs.map(row => row.resourceKey ?? row.id)).size
   const hasVersion = ok.some(row => row.subject === 'version' && row.action === 'create')
   const vault = ok.find(row => row.subject === 'vault')
-  const label = resources ? `文档变更 ${resources} 篇` : hasVersion ? '已创建规划版本' : vault ? (vault.action === 'bind' ? '知识库已连接' : '知识库已创建') : ok.some(row => row.domain === 'knowledge') ? '知识库已更新' : ok.length ? `${ok.length} 项操作已完成` : ''
-  return [label, trouble.length ? `${trouble.length} 项待查看` : ''].filter(Boolean).join(' · ')
+  const label = resources ? t('documentsChanged', { count: resources }) : hasVersion ? t('versionPlanned') : vault ? t(vault.action === 'bind' ? 'vaultConnected' : 'vaultCreated') : ok.some(row => row.domain === 'knowledge') ? t('knowledgeUpdated') : ok.length ? t('operationsDone', { count: ok.length }) : ''
+  return [label, trouble.length ? t('needsReview', { count: trouble.length }) : ''].filter(Boolean).join(' · ')
 }
 function redraw() {
   clearTimeout(timer)
@@ -62,17 +79,18 @@ function redraw() {
   if (visible.length) {
     const row = visible.find(item => item.domain === 'knowledge') ?? visible[0]
     document.body.dataset.workDomain = row.domain
-    let label = row.subject === 'vault' ? row.action === 'bind' ? '正在连接知识库' : '正在创建知识库' : row.domain === 'knowledge' ? '知识库正在更新' : row.subject === 'version' && row.action === 'create' ? '正在创建版本' : '正在写入项目'
-    if (writes.length > 1) label += ` · ${writes.length} 项`
-    paint('write', label)
+    paint('write', () => {
+      const label = t(row.subject === 'vault' ? row.action === 'bind' ? 'connectingVault' : 'creatingVault' : row.domain === 'knowledge' ? 'updatingKnowledge' : row.subject === 'version' && row.action === 'create' ? 'creatingVersion' : 'writingProject') // 按业务类型选择语义键。
+      return writes.length > 1 ? t('concurrentOperations', { text: label, count: writes.length }) : label
+    })
   } else if (!writes.length && now < receiptUntil) {
     document.body.dataset.workDomain = 'knowledge'
-    paint('write', '知识库已更新')
+    paint('write', () => t('knowledgeUpdated'))
   } else if (!writes.length && reads.length) {
     document.body.dataset.workDomain = reads[0].domain
-    paint('read', '正在读取项目')
+    paint('read', () => t('readingProject'))
   } else if (batch.size && !writes.length && now - lastTerminal >= 2000 && !held) {
-    const rows = [...batch.values()]; summary = summarize(rows); issue = rows.some(row => row.phase !== 'succeeded'); shownAt = now; batch.clear()
+    const rows = [...batch.values()]; summary = () => summarize(rows); issue = rows.some(row => row.phase !== 'succeeded'); shownAt = now; batch.clear()
     paint(issue ? 'attention' : 'idle', summary)
   } else if (summary && now - shownAt < 6000) paint(issue ? 'attention' : 'idle', summary)
   else paint('idle')
@@ -102,6 +120,9 @@ function accept(snapshot: ActivitySnapshot) {
   redraw()
 }
 const unsubscribe = api?.onChange(accept)
+/** 独立语言订阅在页面退出时释放，初始化即应用同步快照。 */
+const stopLanguage = subscribeLocale(refreshLanguage)
+refreshLanguage()
 void api?.get().then(accept).catch(() => {})
 button.addEventListener('click', () => { void api?.open().catch(() => {}) })
 window.addEventListener('pet-gesture', (event) => {
@@ -110,4 +131,4 @@ window.addEventListener('pet-gesture', (event) => {
 })
 const feedbackObserver = new MutationObserver(() => window.dispatchEvent(new Event('pet-activity-layout')))
 feedbackObserver.observe(document.body, { attributes: true, attributeFilter: ['data-feedback'] })
-window.addEventListener('pagehide', () => { feedbackObserver.disconnect(); clearTimeout(timer); unsubscribe?.() }, { once: true })
+window.addEventListener('pagehide', () => { stopLanguage(); feedbackObserver.disconnect(); clearTimeout(timer); unsubscribe?.() }, { once: true })

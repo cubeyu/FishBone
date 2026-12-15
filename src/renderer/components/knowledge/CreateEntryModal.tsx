@@ -1,3 +1,4 @@
+import { knowledgeMessages as t } from '../../messages/knowledge'
 import { Modal } from '../Modal'
 import { FolderOption } from './TreeView'
 import type { TreeDir } from './tree'
@@ -26,34 +27,32 @@ export function CreateEntryModal({
   return (
       <Modal
         open={open}
-        title={kind === 'folder' ? '新建文件夹' : '新建 Markdown'}
+        title={kind === 'folder' ? t('newFolder') : t('newMarkdown')}
         onClose={onClose}
         width={460}
         footer={<>
-          <button className="btn-ghost" onClick={onClose}>取消</button>
-          <button className="btn-primary" onClick={onCreate} disabled={busy || !name.trim()}>创建</button>
+          <button className="btn-ghost" onClick={onClose}>{t('cancel')}</button>
+          <button className="btn-primary" onClick={onCreate} disabled={busy || !name.trim()}>{t('create')}</button>
         </>}
       >
         <label className="field">
-          <span>{kind === 'folder' ? '文件夹名称' : '文档名称'}</span>
+          <span>{kind === 'folder' ? t('folderName') : t('documentName')}</span>
           <input
             autoFocus
             value={name}
-            placeholder={kind === 'folder' ? '例如 03 记录' : '例如 需求梳理'}
+            placeholder={kind === 'folder' ? t('eG03Notes') : t('eGRequirements')}
             onChange={(event) => onNameChange(event.target.value)}
           />
         </label>
         <div className="field">
-          <span>所在目录</span>
+          <span>{t('parentFolder')}</span>
           <div className="kb-dir-picker">
             <button
               type="button"
               className={`kb-dir-option${dir === '' ? ' active' : ''}`}
               onClick={() => onDirChange('')}
             >
-              <span className="kb-dir-option-icon">{folderSmall}</span>
-              根目录
-            </button>
+              <span className="kb-dir-option-icon">{folderSmall}</span>{t('rootFolder')}</button>
             {folderTree.dirs.map((item) => (
               <FolderOption
                 key={item.path}
@@ -64,8 +63,7 @@ export function CreateEntryModal({
               />
             ))}
           </div>
-          <p className="kb-dir-picked">
-            创建位置：<code>{pickedDir ? `${pickedDir}/${name.trim() || '…'}` : (name.trim() || '…')}</code>
+          <p className="kb-dir-picked">{t('createIn')}<code>{pickedDir ? `${pickedDir}/${name.trim() || '…'}` : (name.trim() || '…')}</code>
           </p>
         </div>
       </Modal>

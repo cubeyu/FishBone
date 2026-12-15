@@ -1,3 +1,4 @@
+import { assetsMessages as t } from '../../messages/assets'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Dropdown } from '../common/Dropdown'
 import { chevronGlyph } from '../knowledge/icons'
@@ -15,7 +16,8 @@ export type CollectionsView = 'materials' | 'projects'
 export const MATERIALS_CHANGED_EVENT = 'fb:materials-changed'
 export const emitMaterialsChanged = () => window.dispatchEvent(new Event(MATERIALS_CHANGED_EVENT))
 
-const VIEW_LABEL: Record<CollectionsView, string> = { materials: '素材收藏', projects: '项目收藏' }
+/** 子板块标签按读取时的语言生成，不改变路由值与当前选择。 */
+const VIEW_LABEL: Record<CollectionsView, string> = { get materials() { return t('savedAssets') }, get projects() { return t('savedApps') } }
 
 /** 树节点事件：面板据此切换选中文件夹 / 触发上传 */
 export const MATERIAL_TREE_EVENT = 'fb:material-tree-action'
@@ -90,7 +92,7 @@ export function CollectionsSidebar({
   const addItems = [
     {
       key: 'new-folder',
-      label: '新建文件夹',
+      label: t('newFolder'),
       icon: (
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
           <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />
@@ -101,7 +103,7 @@ export function CollectionsSidebar({
     },
     {
       key: 'upload-files',
-      label: '上传文件',
+      label: t('uploadFiles'),
       icon: (
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
           <path d="M12 16V5m0 0L7.5 9.5M12 5l4.5 4.5" strokeLinecap="round" strokeLinejoin="round" />
@@ -112,7 +114,7 @@ export function CollectionsSidebar({
     },
     {
       key: 'upload-folder',
-      label: '上传文件夹',
+      label: t('uploadFolder'),
       icon: (
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
           <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />
@@ -131,17 +133,15 @@ export function CollectionsSidebar({
         <>
           {/* 顶部工具条：文件夹列表 ⌃⌄ ｜ 搜索 ｜ ＋ */}
           <div className="mat-tree-toolbar">
-            <button type="button" className="mat-tree-title" title="文件夹列表视图">
-              文件夹列表
-              <span className="mat-tree-title-glyph">{chevronGlyph}</span>
+            <button type="button" className="mat-tree-title" title={t('folderListView')}>{t('folders2')}<span className="mat-tree-title-glyph">{chevronGlyph}</span>
             </button>
             <span className="mat-tree-toolbar-gap" />
             <button
               type="button"
               className={`mat-tree-tool${searchOpen ? ' active' : ''}`}
               onClick={() => { setSearchOpen((v) => !v); if (searchOpen) setQuery('') }}
-              aria-label="搜索文件夹与素材"
-              title="搜索"
+              aria-label={t('searchFoldersAndAssets')}
+              title={t('search')}
             >
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
                 <circle cx="11" cy="11" r="6.5" />
@@ -151,7 +151,7 @@ export function CollectionsSidebar({
             <Dropdown
               triggerClassName="mat-tree-add-wrap"
               trigger={(
-                <button type="button" className="mat-tree-tool" aria-label="添加" title="添加">
+                <button type="button" className="mat-tree-tool" aria-label={t('add')} title={t('add')}>
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
                     <path d="M12 5.5v13M5.5 12h13" />
                   </svg>
@@ -166,7 +166,7 @@ export function CollectionsSidebar({
             <input
               autoFocus
               className="mat-tree-search"
-              placeholder="搜索文件夹或素材名"
+              placeholder={t('searchFolderOrAssetNames')}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => {
@@ -192,10 +192,8 @@ export function CollectionsSidebar({
         </>
       ) : (
         <>
-          <h3>项目收藏</h3>
-          <div className="collections-tags-empty">
-            收藏关注的 App，接入 App Store 后这里列出收藏的应用与多国商店信息。
-          </div>
+          <h3>{t('savedApps')}</h3>
+          <div className="collections-tags-empty">{t('saveAppsToFollowAppStoreIntegrationWill')}</div>
         </>
       )}
 
@@ -204,15 +202,15 @@ export function CollectionsSidebar({
         <Dropdown
           triggerClassName="collections-view-bar-inner"
           trigger={(
-            <button type="button" className="kb-vault-switch" aria-label={`切换子板块，当前：${VIEW_LABEL[view]}`} title={`切换子板块：${VIEW_LABEL[view]}`}>
+            <button type="button" className="kb-vault-switch" aria-label={t('currentSection', { name: VIEW_LABEL[view] })} title={t('switchSection', { name: VIEW_LABEL[view] })}>
               <span className="kb-vault-switch-glyph">{chevronGlyph}</span>
               <span className="kb-vault-switch-name">{VIEW_LABEL[view]}</span>
             </button>
           )}
           width={230}
           items={[
-            { key: 'materials', label: '素材收藏', count: allCount, checked: view === 'materials', onSelect: () => onView('materials') },
-            { key: 'projects', label: '项目收藏', count: 0, checked: view === 'projects', onSelect: () => onView('projects') },
+            { key: 'materials', label: t('savedAssets'), count: allCount, checked: view === 'materials', onSelect: () => onView('materials') },
+            { key: 'projects', label: t('savedApps'), count: 0, checked: view === 'projects', onSelect: () => onView('projects') },
           ]}
         />
       </div>

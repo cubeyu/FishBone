@@ -439,6 +439,9 @@ button { font: inherit; border: 0; background: none; cursor: pointer; color: inh
 }
 
 .function-rail button { -webkit-app-region: no-drag; }
+.topbar .start-project { -webkit-app-region: no-drag; height: 28px; flex: none; }
+:lang(en) .new-project { white-space: nowrap; }
+:lang(en) .new-project .kbd-group.compact { display: none; }
 
 .fn-logo {
   transform: translateY(-6px);
@@ -1317,15 +1320,14 @@ button { font: inherit; border: 0; background: none; cursor: pointer; color: inh
 
 .btn-primary:disabled { opacity: 0.35; cursor: default; }
 
-/* 窄屏：项目栏隐藏，工作区只剩内容列。
-   设置/灵感页自带第二栏（设置导航、日历），没有项目栏，保持双列不参与收缩 */
+/* 小屏仍要能切换和新建项目；用户可以用顶栏按钮收起项目栏。 */
 @media (max-width: 940px) {
   .app-shell { grid-template-columns: 56px minmax(0, 1fr); }
-  .topbar { padding-left: 72px; }
   .work-area { margin: 0 4px 4px 0; }
-  .work-area:has(> .project-rail) { grid-template-columns: minmax(0, 1fr); }
+  .app-shell:not(.sidebar-collapsed) .work-area:has(> .project-rail) { grid-template-columns: min(200px, var(--rail-w)) minmax(0, 1fr); }
   .splitter-rail { display: none; }
-  .project-rail { display: none; }
+  .new-project .kbd-group { display: none; }
+  .settings-rail { overflow-y: auto; }
   .module-body { padding: 20px 18px 36px; }
 }
 
@@ -5283,7 +5285,8 @@ font-size: 11px;
   align-items: stretch;
 }
 @container dashboard (max-width: 860px) {
-  .dash-main { grid-template-columns: minmax(0, 1fr); }
+  /* 窄屏改为两行，保留每张图的绘图区与图例高度。 */
+  .dash-main { height: auto; grid-template-columns: minmax(0, 1fr); grid-auto-rows: 272px; }
 }
 
 /* 曲线面板比其他面板更紧凑：内边距与头图间距收一档，绘图区仍留 ~150px */
@@ -7454,6 +7457,7 @@ button.cockpit-todo:hover, button.cockpit-risk:hover, button.cockpit-hrow:hover 
   background: color-mix(in srgb, var(--tone) 12%, transparent); color: var(--tone);
 }
 .cockpit-pri.r0 { --tone: var(--cockpit-red); }
+:lang(en).cockpit-pri { width: 60px; }
 .cockpit-pri.r1 { --tone: var(--cockpit-amber); }
 .cockpit-pri.r2 { --tone: var(--cockpit-blue); }
 .cockpit-todo-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
@@ -8542,7 +8546,7 @@ button.stat-card:hover { background: var(--fill-hover); transform: translateY(-1
   border-radius: var(--work-radius, 14px);
 }
 .collections.drag-over::after {
-  content: '松手导入素材库';
+  content: attr(data-drop-label);
   position: absolute;
   inset: 10px;
   border: 1.5px dashed var(--ink-3, #b9b9b9);

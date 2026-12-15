@@ -1,4 +1,6 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, net, protocol, shell } from 'electron'
+import { nativeT } from './native-messages'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, net, protocol, screen, shell } from 'electron'
+import { currentLocale, registerLanguage } from './language'
 import { randomBytes } from 'node:crypto'
 import { Readable } from 'node:stream'
 import { promises as fsp } from 'node:fs'
@@ -216,7 +218,7 @@ function trustedActivityPage(raw: string): boolean {
 }
 function authorizeActivity(event: Electron.IpcMainInvokeEvent): void {
   if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame || !trustedActivityPage(event.senderFrame.url)) {
-    throw new Error('活动来源无效')
+    throw new Error(nativeT('invalidActivity'))
   }
 }
 function openActivityPanel(): void {
@@ -308,7 +310,7 @@ function registerIpc(): void {
   ipcMain.handle('activity:clear', (event) => { authorizeActivity(event); return { removed: guiActivity.clear() } })
   ipcMain.handle('pet:get', () => pet.enabled)
   ipcMain.handle('pet:set', (event, enabled: boolean) => {
-    if (event.sender !== mainWindow?.webContents) throw new Error('设置来源无效')
+    if (event.sender !== mainWindow?.webContents) throw new Error(nativeT('invalidSettings'))
     return pet.setEnabled(enabled)
   })
   ipcMain.handle('projectCategories:list', () => database.listProjectCategories())
@@ -319,11 +321,11 @@ function registerIpc(): void {
   /* 编辑项目要的是原始 data URL（表单预览 + 重新保存），对外 Project.icon 已换成 URL */
   ipcMain.handle('projects:icon-data', (_event, id: string) => database.projectIconData(id))
   ipcMain.handle('projects:folder-size', (_event, id: string) => measureProjectFolder(database.getProject(id)?.directory))
-  ipcMain.handle('projects:create', (_event, input) => database.createProject(input))
+  ipcMain.handle('projects:create', (_event, input) => database.createProject(input, { sampleLocale: currentLocale() }))
   ipcMain.handle('projects:update', (_event, id: string, input) => database.updateProject(id, input))
   ipcMain.handle('projects:move-folder', async (_event, id: string, targetBase: string) => {
     const project = database.getProject(id)
-    if (!project) return { error: '项目不存在' }
+    if (!project) return { error: nativeT('missingProject') }
     try {
       const moved = await moveProjectFolder(project, targetBase, database, vaultPermissions)
       if (project.vaultRoot !== moved.vaultRoot) knowledgeSearch.forget(id)
@@ -332,7 +334,7 @@ function registerIpc(): void {
       }
       return { project: moved }
     } catch (error) {
-      return { error: (error as Error).message || '移动项目文件夹失败' }
+      return { error: (error as Error).message || nativeT('moveFailed') }
     }
   })
   ipcMain.handle('projects:delete', (_event, id: string) => {
@@ -348,7 +350,7 @@ function registerIpc(): void {
   ipcMain.handle('projects:inspect-folder', (_event, directory: string) => inspectProjectFolder(directory, database))
   /* 确认后导入：沿用 manifest id（换机恢复）或新建；可选绑定目录内的知识库 */
   ipcMain.handle('projects:import-folder', async (event, input: ImportFolderInput) => {
-    if (event.sender !== mainWindow?.webContents) return { ok: false as const, error: '导入来源无效' }
+    if (event.sender !== mainWindow?.webContents) return { ok: false as const, error: nativeT('invalidImport') }
     const result = await importProjectFolder(
       input,
       database,
@@ -403,7 +405,7 @@ function registerIpc(): void {
   })
   ipcMain.handle('materials:reveal-root', async (_event, projectId: string) => {
     const root = materialLibraryRoot(database, projectId)
-    if (!root) return { ok: false as const, error: '项目还没有存储目录' }
+    if (!root) return { ok: false as const, error: nativeT('noStorage') }
     await fsp.mkdir(root, { recursive: true })
     shell.openPath(root)
     return { ok: true as const }
@@ -411,11 +413,11 @@ function registerIpc(): void {
   /* 素材导入：文件多选后拷贝进素材库，返回入库记录与跳过清单 */
   ipcMain.handle('materials:pick-import', async (_event, projectId: string, tags?: string[], folderId?: string | null) => {
     const result = await dialog.showOpenDialog({
-      title: '导入素材（图片 / 视频 / 音频 / PDF）',
+      title: nativeT('importAssets'),
       properties: ['openFile', 'multiSelections'],
       filters: [
-        { name: '图片与媒体', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'heif', 'avif', 'bmp', 'svg', 'mp4', 'm4v', 'mov', 'webm', 'ogv', 'mkv', 'mp3', 'm4a', 'wav', 'aac', 'ogg', 'flac', 'pdf'] },
-        { name: '全部文件', extensions: ['*'] },
+        { name: nativeT('media'), extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'heif', 'avif', 'bmp', 'svg', 'mp4', 'm4v', 'mov', 'webm', 'ogv', 'mkv', 'mp3', 'm4a', 'wav', 'aac', 'ogg', 'flac', 'pdf'] },
+        { name: nativeT('allFiles'), extensions: ['*'] },
       ],
     })
     if (result.canceled || result.filePaths.length === 0) return { ok: true as const, added: [], skipped: [] }
@@ -433,7 +435,7 @@ function registerIpc(): void {
   /* 侧栏树「上传文件 / 上传文件夹」：文件夹模式选目录后递归收集所有文件（跳过隐藏文件与 .git/node_modules） */
   ipcMain.handle('materials:pick-import-into', async (_event, projectId: string, pickFolder: boolean, folderId?: string | null) => {
     if (pickFolder) {
-      const dir = await dialog.showOpenDialog({ title: '选择要上传的文件夹', properties: ['openDirectory'] })
+      const dir = await dialog.showOpenDialog({ title: nativeT('uploadFolder'), properties: ['openDirectory'] })
       if (dir.canceled || dir.filePaths.length === 0) return { ok: true as const, added: [], skipped: [] }
       const SKIP = new Set(['.git', 'node_modules', '.trash', '.obsidian', '.DS_Store'])
       const files: string[] = []
@@ -453,11 +455,11 @@ function registerIpc(): void {
       })
     }
     const result = await dialog.showOpenDialog({
-      title: '上传文件（图片 / 视频 / 音频 / PDF）',
+      title: nativeT('uploadFiles'),
       properties: ['openFile', 'multiSelections'],
       filters: [
-        { name: '图片与媒体', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'heif', 'avif', 'bmp', 'svg', 'mp4', 'm4v', 'mov', 'webm', 'ogv', 'mkv', 'mp3', 'm4a', 'wav', 'aac', 'ogg', 'flac', 'pdf'] },
-        { name: '全部文件', extensions: ['*'] },
+        { name: nativeT('media'), extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'heif', 'avif', 'bmp', 'svg', 'mp4', 'm4v', 'mov', 'webm', 'ogv', 'mkv', 'mp3', 'm4a', 'wav', 'aac', 'ogg', 'flac', 'pdf'] },
+        { name: nativeT('allFiles'), extensions: ['*'] },
       ],
     })
     if (result.canceled || result.filePaths.length === 0) return { ok: true as const, added: [], skipped: [] }
@@ -475,9 +477,9 @@ function registerIpc(): void {
   ipcMain.handle('materials:folders:delete', (_event, id: string) => database.deleteMaterialFolder(id))
   ipcMain.handle('materials:reveal', (_event, id: string) => {
     const material = database.getMaterial(id)
-    if (!material) return { ok: false as const, error: '素材不存在' }
+    if (!material) return { ok: false as const, error: nativeT('missingAsset') }
     const abs = materialAbsPath(database, material)
-    if (!abs || !fs.existsSync(abs)) return { ok: false as const, error: '素材文件已不在磁盘上' }
+    if (!abs || !fs.existsSync(abs)) return { ok: false as const, error: nativeT('missingFile') }
     shell.showItemInFolder(abs)
     return { ok: true as const }
   })
@@ -500,11 +502,11 @@ function registerIpc(): void {
 
   ipcMain.handle('inspirations:pick-files', async () => {
     const result = await dialog.showOpenDialog({
-      title: '添加素材（图片 / 媒体 / 文件）',
+      title: nativeT('addAsset'),
       properties: ['openFile', 'multiSelections'],
       filters: [
-        { name: '图片与媒体', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'heif', 'avif', 'bmp', 'mp4', 'mov', 'm4v', 'webm', 'mp3', 'm4a', 'wav', 'aac', 'pdf'] },
-        { name: '全部文件', extensions: ['*'] },
+        { name: nativeT('media'), extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'heif', 'avif', 'bmp', 'mp4', 'mov', 'm4v', 'webm', 'mp3', 'm4a', 'wav', 'aac', 'pdf'] },
+        { name: nativeT('allFiles'), extensions: ['*'] },
       ],
     })
     if (result.canceled) return { ok: true as const, files: [], skipped: [] as string[] }
@@ -570,9 +572,9 @@ function registerIpc(): void {
   ipcMain.handle('vault:unbind', (_event, projectId: string) => vault.unbind(projectId))
   ipcMain.handle('vault:obsidian-status', () => vault.obsidianStatus())
   ipcMain.handle('app:open-url', async (_event, url: string) => {
-    if (!/^https?:/i.test(url)) return { error: '仅支持 http(s) 链接' }
+    if (!/^https?:/i.test(url)) return { error: nativeT('urlScheme') }
     const ok = await shell.openExternal(url).then(() => true).catch(() => false)
-    return ok ? { ok: true as const } : { error: '打开链接失败' }
+    return ok ? { ok: true as const } : { error: nativeT('openFailed') }
   })
   ipcMain.handle('vault:list-known', (_event, projectId?: string) => vault.listKnownVaults(projectId))
   ipcMain.handle('vault:inspect', (_event, rootPath: string) => vault.inspect(rootPath))
@@ -586,7 +588,7 @@ function registerIpc(): void {
     const root = await vault.root(projectId)
     const normalized = relativePath.replace(/\\/g, '/').replace(/^\/+/, '')
     if (!normalized || normalized.split('/').some((segment) => segment === '' || segment === '.' || segment === '..')) {
-      throw new Error('预览路径无效')
+      throw new Error(nativeT('previewPath'))
     }
     let token = ''
     for (const [candidate, value] of previewRoots) {
@@ -611,16 +613,16 @@ function registerIpc(): void {
   ipcMain.handle('vault:import-design-file', async (event, projectId: string): Promise<
     { ok: true; path: string; tables?: number; endpoints?: number; merged?: boolean } | { ok: false; canceled?: boolean; error?: string }
   > => {
-    if (event.sender !== mainWindow?.webContents) throw new Error('导入来源无效')
+    if (event.sender !== mainWindow?.webContents) throw new Error(nativeT('invalidImport'))
     const project = database.getProject(projectId)
-    if (!project?.vaultRoot) return { ok: false, error: '该项目未绑定知识库' }
+    if (!project?.vaultRoot) return { ok: false, error: nativeT('missingVault') }
     const result = await dialog.showOpenDialog({
-      title: '选择数据库文件或 OpenAPI 接口文档',
+      title: nativeT('chooseDesign'),
       properties: ['openFile'],
       filters: [
-        { name: 'SQLite 数据库 / OpenAPI 文档', extensions: ['sqlite', 'sqlite3', 'db', 'json', 'yaml', 'yml'] },
-        { name: 'SQLite 数据库', extensions: ['sqlite', 'sqlite3', 'db'] },
-        { name: 'OpenAPI 文档', extensions: ['json', 'yaml', 'yml'] },
+        { name: nativeT('databaseOrApi'), extensions: ['sqlite', 'sqlite3', 'db', 'json', 'yaml', 'yml'] },
+        { name: nativeT('database'), extensions: ['sqlite', 'sqlite3', 'db'] },
+        { name: nativeT('openApi'), extensions: ['json', 'yaml', 'yml'] },
       ],
     })
     const file = result.filePaths[0]
@@ -635,9 +637,9 @@ function registerIpc(): void {
   ipcMain.handle('vault:import-dbml-preview', async (event, projectId: string, relativePath: string): Promise<
     { ok: true; dbml: string; tables: number } | { ok: false; error?: string }
   > => {
-    if (event.sender !== mainWindow?.webContents) throw new Error('来源无效')
+    if (event.sender !== mainWindow?.webContents) throw new Error(nativeT('invalidSender'))
     const project = database.getProject(projectId)
-    if (!project?.vaultRoot) return { ok: false, error: '该项目未绑定知识库' }
+    if (!project?.vaultRoot) return { ok: false, error: nativeT('missingVault') }
     try {
       const content = await vault.read(projectId, relativePath)
       return { ok: true, dbml: content.content, tables: parseDbmlWith(createDbmlCompiler(dbmlParse), content.content).tables.length }
@@ -670,10 +672,10 @@ function registerIpc(): void {
   ipcMain.handle('app:storage', () => database.kind)
   ipcMain.handle('app:local-user', () => {
     try {
-      const name = os.userInfo().username || '本机用户'
+      const name = os.userInfo().username || nativeT('localUser')
       return { name, initial: name.slice(0, 1).toUpperCase() }
     } catch {
-      return { name: '本机用户', initial: '本' }
+      return { name: nativeT('localUser'), initial: nativeT('initial') }
     }
   })
   /* preload 首屏同步读取：主进程在创建窗口前已注册，避免材质样式闪一帧 */
@@ -771,12 +773,12 @@ function registerIpc(): void {
     const roots = skillInstallRoots(os.homedir())
     const bundled = await listBundledSkills(bundledSkillsDir())
     const target = inspectSkillInstallations({ roots, bundled }).find((item) => item.rootId === rootId && item.name === name)
-    if (!target) return { error: '找不到这份技能副本，可能已被移动或删除' }
+    if (!target) return { error: nativeT('missingCopy') }
     const bundledSkill = bundled.find((skill) => skill.name === name)
-    if (!bundledSkill) return { error: '内置没有同名技能，无法更新' }
-    if (payload?.force !== true && !target.updatable) return { error: '这份副本没有安装凭据或已是最新，需要先确认才能覆盖' }
+    if (!bundledSkill) return { error: nativeT('missingSkill') }
+    if (payload?.force !== true && !target.updatable) return { error: nativeT('confirmOverwrite') }
     const result = applySkillUpdate({ target, bundled: bundledSkill, appVersion: app.getVersion() })
-    return result.ok ? { ok: true, item: result.item } : { error: result.error ?? '更新失败' }
+    return result.ok ? { ok: true, item: result.item } : { error: result.error ?? nativeT('updateFailed') }
   })
   ipcMain.handle('mcp:add-key', async (_event, name: string, profile?: string) => {
     const current = await readMcpConfig()
@@ -788,7 +790,7 @@ function registerIpc(): void {
   ipcMain.handle('mcp:rename-key', async (_event, id: string, name: string) => {
     const current = await readMcpConfig()
     const renamed = String(name ?? '').trim().slice(0, 60)
-    if (!renamed) return { error: '名称不能为空' }
+    if (!renamed) return { error: nativeT('emptyName') }
     await writeMcpConfig({
       http: { ...current.http, keys: current.http.keys.map((key) => (key.id === id ? { ...key, name: renamed } : key)) },
     })
@@ -803,7 +805,7 @@ function registerIpc(): void {
       token = createMcpAccessToken()
       return { ...key, token, lastUsedAt: null }
     })
-    if (!token) return { error: '找不到该凭证' }
+    if (!token) return { error: nativeT('missingCredential') }
     await writeMcpConfig({ http: { ...current.http, keys } })
     await syncMcpHttp()
     return { token }
@@ -812,7 +814,7 @@ function registerIpc(): void {
     const current = await readMcpConfig()
     const next: McpToolProfile = profile === 'full' ? 'full' : 'core'
     const keys = current.http.keys.map((key) => key.id === id ? { ...key, profile: next } : key)
-    if (!keys.some((key) => key.id === id)) return { error: '找不到该凭证' }
+    if (!keys.some((key) => key.id === id)) return { error: nativeT('missingCredential') }
     await writeMcpConfig({ http: { ...current.http, keys } })
     await syncMcpHttp()
     return { ok: true, profile: next }
@@ -821,7 +823,7 @@ function registerIpc(): void {
     const current = await readMcpConfig()
     const keys = current.http.keys.filter((key) => key.id !== id)
     // 至少保留一条：删空后所有客户端都会 401，且无从恢复
-    if (keys.length === 0) return { error: '至少保留一条凭证' }
+    if (keys.length === 0) return { error: nativeT('keepCredential') }
     await writeMcpConfig({ http: { ...current.http, keys } })
     await syncMcpHttp()
     return { ok: true }
@@ -850,9 +852,9 @@ function registerIpc(): void {
 
   async function pickProjectDirectory(defaultPath?: string, authorize = false): Promise<string | null> {
     const options: Electron.OpenDialogOptions = {
-      title: authorize ? '授权 FishBone 写入项目目录' : '选择项目保存目录',
+      title: authorize ? nativeT('grantFolder') : nativeT('selectStorage'),
       properties: ['openDirectory', 'createDirectory'],
-      ...(authorize ? { message: '请选择项目的保存位置。确认后将继续创建项目。', buttonLabel: '授权并创建' } : {}),
+      ...(authorize ? { message: nativeT('selectMessage'), buttonLabel: nativeT('allowCreate') } : {}),
       ...(defaultPath ? { defaultPath } : {}),
       ...(process.mas ? { securityScopedBookmarks: true } : {}),
     }
@@ -886,20 +888,20 @@ function registerIpc(): void {
     } catch (error) {
       const { code, message } = error as NodeJS.ErrnoException
       return { error: code === 'EPERM' || code === 'EACCES'
-        ? 'FishBone 无法写入所选目录，请选择另一个可写的文件夹。'
+        ? nativeT('readonlyFolder')
         : message }
     }
   })
 
   ipcMain.handle('fs:open-path', async (_event, target: string) => {
-    if (!target) return { error: '路径为空' }
+    if (!target) return { error: nativeT('missingPath') }
     const err = await shell.openPath(target)
     return err ? { error: err } : { ok: true as const }
   })
 
   ipcMain.handle('fs:write-project-manifest', async (_event, directory: string, manifest: Record<string, unknown>) => {
     try {
-      if (!directory) return { error: '项目目录为空' }
+      if (!directory) return { error: nativeT('missingDirectory') }
       const dir = path.join(directory, '.fishbone')
       await fsp.mkdir(dir, { recursive: true })
       const file = path.join(dir, 'project.json')
@@ -953,9 +955,9 @@ function registerIpc(): void {
 
   ipcMain.handle('fs:save-project-icon', async (_event, directory: string, dataUrl: string) => {
     try {
-      if (!directory) return { error: '项目目录为空' }
+      if (!directory) return { error: nativeT('missingDirectory') }
       const matched = /^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i.exec(dataUrl)
-      if (!matched) return { error: '图标数据格式不正确' }
+      if (!matched) return { error: nativeT('iconFormat') }
       const extMap: Record<string, string> = {
         'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp',
         'image/gif': 'gif', 'image/svg+xml': 'svg',
@@ -993,13 +995,13 @@ function registerIpc(): void {
   /* 选一个数据库 / 接口设计文件：.dbml / openapi.yaml / openapi.json / .json */
   ipcMain.handle('dialog:pick-design-file', async (_event, kind: 'dbml' | 'openapi') => {
     const filters = kind === 'dbml'
-      ? [{ name: '数据库设计文件', extensions: ['dbml'] }]
+      ? [{ name: nativeT('databaseDesign'), extensions: ['dbml'] }]
       : [
-        { name: '接口设计文件', extensions: ['yaml', 'yml', 'json'] },
-        { name: '全部文件', extensions: ['*'] },
+        { name: nativeT('apiDesign'), extensions: ['yaml', 'yml', 'json'] },
+        { name: nativeT('allFiles'), extensions: ['*'] },
       ]
     const result = await dialog.showOpenDialog({
-      title: kind === 'dbml' ? '选择 .dbml 数据库设计文件' : '选择 OpenAPI 接口设计文件',
+      title: kind === 'dbml' ? nativeT('selectDbml') : nativeT('selectApi'),
       properties: ['openFile'],
       filters,
     })
@@ -1045,9 +1047,9 @@ function registerIpc(): void {
 
   ipcMain.handle('dialog:pick-image', async () => {
     const result = await dialog.showOpenDialog({
-      title: '选择项目图标',
+      title: nativeT('selectIcon'),
       properties: ['openFile'],
-      filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'] }],
+      filters: [{ name: nativeT('images'), extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'] }],
     })
     const file = result.filePaths[0]
     if (result.canceled || !file) return null
@@ -1058,16 +1060,16 @@ function registerIpc(): void {
       : ext === 'gif' ? 'image/gif'
       : 'image/jpeg'
     const buffer = await fsp.readFile(file)
-    if (buffer.byteLength > 512 * 1024) return { error: '图片过大（超过 512 KB），请换一张更小的图片' }
+    if (buffer.byteLength > 512 * 1024) return { error: nativeT('imageTooLarge') }
     return { dataUrl: `data:${mime};base64,${buffer.toString('base64')}` }
   })
 
   ipcMain.handle('capture:settings:get', (event) => {
-    if (event.sender !== mainWindow?.webContents) throw new Error('来源无效')
+    if (event.sender !== mainWindow?.webContents) throw new Error(nativeT('invalidSender'))
     return { enabled: appSettings.captureAutoConfirm(), seconds: appSettings.captureAutoConfirmSeconds() }
   })
   ipcMain.handle('capture:settings:set', (event, patch: { enabled?: boolean; seconds?: number }) => {
-    if (event.sender !== mainWindow?.webContents) throw new Error('来源无效')
+    if (event.sender !== mainWindow?.webContents) throw new Error(nativeT('invalidSender'))
     if (typeof patch?.enabled === 'boolean') appSettings.setCaptureAutoConfirm(patch.enabled)
     if (typeof patch?.seconds === 'number') appSettings.setCaptureAutoConfirmSeconds(patch.seconds)
     captureWindow?.publish()
@@ -1170,12 +1172,14 @@ function windowAppearance(): Partial<ConstructorParameters<typeof BrowserWindow>
 }
 
 function createWindow(): void {
+  // 小屏幕不能让主操作落在工作区外；大屏仍使用原始窗口尺寸。
+  const area = screen.getPrimaryDisplay().workAreaSize
   const window = new BrowserWindow({
     icon: APP_ICON,
-    width: 1440,
-    height: 900,
-    minWidth: 1120,
-    minHeight: 720,
+    width: Math.min(1440, area.width),
+    height: Math.min(900, area.height),
+    minWidth: Math.min(1120, area.width),
+    minHeight: Math.min(720, area.height),
     show: true,
     title: 'FishBone',
     ...windowAppearance(),
@@ -1512,6 +1516,10 @@ app.whenReady().then(async () => {
   registerAppProtocol()
   registerMediaProtocol()
   registerPreviewProtocol()
+  registerLanguage(appSettings, () => mainWindow, () => {
+    pet?.refreshLanguage()
+    captureWindow?.refreshLanguage()
+  })
   pet = new DesktopPet(userDataDir, APP_ICON, openMainWindow, openActivityPanel, () => guiActivity.store())
   registerIpc()
 

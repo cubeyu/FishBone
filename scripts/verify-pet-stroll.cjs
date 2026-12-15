@@ -17,7 +17,12 @@ if (process.argv.includes('--pure')) {
     return exports
   }
   const shared = loadSource('../src/shared/pet-ambient.ts') // 使用与生产相同的共享时钟。
-  const { DesktopPet } = loadSource('../src/main/desktop-pet.ts', name => name === 'electron' ? {} : name === '../shared/pet-ambient' ? shared : name === '../shared/pet-input' ? {} : require(name)) // 不启动Electron。
+  // 仅运行步态控制器，不启动 Electron 或初始化托盘语言服务。
+  const { DesktopPet } = loadSource('../src/main/desktop-pet.ts', name => {
+    if (name === '../shared/pet-ambient') return shared
+    if (['electron', '../shared/pet-input', './language'].includes(name)) return {}
+    return require(name)
+  })
   const pet = Object.create(DesktopPet.prototype) // 跳过磁盘偏好和托盘构造，仅运行散步链路。
   const win = { isDestroyed: () => false, setPosition: (x, y) => Object.assign(bounds, { x, y }), webContents: { send: (channel, event) => events.push({ channel, ...event, x: bounds.x, now }) } } // 可观测窗口替身。
   Object.assign(pet, { dock: { x: 500, y: 100 }, stroll: true, nextWalkAt: 0, window: win, clampDock: point => point })

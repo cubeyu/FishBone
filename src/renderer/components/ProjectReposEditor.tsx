@@ -1,3 +1,4 @@
+import { projectsT as t } from '../messages/projects'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Dropdown } from './common/Dropdown'
@@ -20,7 +21,7 @@ interface Props {
 }
 
 /** 条目类型中文名（列表只收 Git 仓库；folder 由文件夹头行渲染，不进此表） */
-const KIND_LABEL: Record<string, string> = { git: 'Git 仓库' }
+const KIND_LABEL: Record<string, string> = { get git() { return t('gitRepositories') } }
 
 /** 是文件夹节点：folder 记录（一对多的「一」） */
 const isFolderHead = (repo: ProjectRepo) => repo.kind === 'folder'
@@ -44,7 +45,7 @@ export function ProjectReposEditor({ repos, onChange, toolbarSlot, defaultDir }:
   const probeOne = (repoPath: string) => {
     window.desktopApi?.git.probeRepo(repoPath).then((result) => {
       if (!aliveRef.current) return
-      setProbes((prev) => new Map(prev).set(repoPath, result ?? { ok: false, error: '探测失败' }))
+      setProbes((prev) => new Map(prev).set(repoPath, result ?? { ok: false, error: t('detectionFailed') }))
     }).catch(() => undefined)
   }
 
@@ -164,8 +165,8 @@ export function ProjectReposEditor({ repos, onChange, toolbarSlot, defaultDir }:
 
         const repoCount = added.filter((r) => (r.kind ?? 'git') === 'git').length
         setScanNote(roots.size === 0
-          ? '这个文件夹里没有找到 git 仓库'
-          : repoCount > 0 ? `发现 ${roots.size} 个仓库，新增 ${repoCount} 个` : `发现 ${roots.size} 个仓库，都已在列表里`)
+          ? t('noGitRepositoriesFoundInThisFolder')
+          : repoCount > 0 ? t('foundRepositoriesAdded', { total: roots.size, count: repoCount }) : t('foundRepositoriesAllAlreadyListed', { total: roots.size }))
       } finally {
         if (aliveRef.current) setScanning(false)
       }
@@ -212,7 +213,7 @@ export function ProjectReposEditor({ repos, onChange, toolbarSlot, defaultDir }:
             folderHead
             childCount={children.length}
             onRemove={() => removeFolder(repo.path)}
-            removeTitle="移除文件夹及其下的全部仓库"
+            removeTitle={t('removeFolderAndAllItsRepositories')}
           />
           {children.map((child) => (
             <RepoRow key={child.path} repo={child} probe={probes.get(child.path)} onRemove={() => remove(child.path)} child />
@@ -225,7 +226,7 @@ export function ProjectReposEditor({ repos, onChange, toolbarSlot, defaultDir }:
 
   return (
     <div className="field">
-      <label>仓库文件夹</label>
+      <label>{t('repositoryFolders')}</label>
 
       {repos.length > 0 && (
         <ul className="repo-list" role="list">
@@ -236,13 +237,13 @@ export function ProjectReposEditor({ repos, onChange, toolbarSlot, defaultDir }:
       {/* 「添加仓库」下拉：portal 到弹窗 tabs 行右侧（DOM 后代，样式仍走 .project-modal-bar 作用域） */}
       {toolbarSlot && createPortal(
         <Dropdown
-          trigger={<button type="button" className="task-create"><Icon name="plus" size={14} />添加仓库</button>}
-          triggerTitle="选择文件夹，自动发现其中的 Git 仓库"
+          trigger={<button type="button" className="task-create"><Icon name="plus" size={14} />{t('addRepository')}</button>}
+          triggerTitle={t('selectAFolderToDiscoverItsGitRepositories')}
           align="right"
           width={180}
           menuClassName="project-modal-menu"
           items={[
-            { key: 'folder', label: scanning ? '扫描中…' : '添加文件夹', icon: <Icon name="folder" size={15} />, disabled: scanning, onSelect: addFolder },
+            { key: 'folder', label: scanning ? t('scanning') : t('addFolder'), icon: <Icon name="folder" size={15} />, disabled: scanning, onSelect: addFolder },
           ]}
         />,
         toolbarSlot,
@@ -251,8 +252,7 @@ export function ProjectReposEditor({ repos, onChange, toolbarSlot, defaultDir }:
       {scanNote && <span className="hint">{scanNote}</span>}
 
       <span className="hint">
-        绑定文件夹并自动发现其中的 Git 仓库（一对多，限 4 层深，跳过 node_modules 等）；移除文件夹会同时取消其下的全部仓库。路径只保存在本机，不会随项目文件夹同步。
-      </span>
+        {t('linkAFolderToDiscoverItsGitRepositoriesUp')}</span>
     </div>
   )
 }
@@ -281,14 +281,14 @@ function RepoRow({ repo, probe, onRemove, child = false, folderHead = false, chi
         <code className="repo-path" title={repo.path}>{repo.path}</code>
         <span className="repo-meta">
           {folderHead
-            ? <>手动添加{childCount > 0 ? ` · 含 ${childCount} 个仓库` : ' · 未发现仓库'}</>
+            ? <>{t('addManually')}{childCount > 0 ? t('repositories', { count: childCount }) : t('noRepositoriesFound')}</>
             : <>
-              <em className="repo-source">{KIND_LABEL[kind] ?? kind} · {repo.source === 'auto' ? '扫描' : '手动'}</em>
-              {kind === 'git' && probe === undefined && ' 探测中…'}
+              <em className="repo-source">{KIND_LABEL[kind] ?? kind} · {repo.source === 'auto' ? t('scan') : t('manual')}</em>
+              {kind === 'git' && probe === undefined && t('detecting')}
               {kind === 'git' && probe?.ok && probe.info && (
                 <>
-                  {probe.info.branch ? ` 分支 ${probe.info.branch}` : ' 游离 HEAD'}
-                  {probe.info.remoteUrl ? ` · ${probe.info.remoteUrl}` : ' · 无远程'}
+                  {probe.info.branch ? t('branch', { branch: probe.info.branch }) : t('detachedHead')}
+                  {probe.info.remoteUrl ? ` · ${probe.info.remoteUrl}` : t('noRemote')}
                 </>
               )}
               {kind === 'git' && probe && !probe.ok && <span className="repo-error"> {probe.error}</span>}
@@ -296,7 +296,7 @@ function RepoRow({ repo, probe, onRemove, child = false, folderHead = false, chi
           }
         </span>
       </div>
-      <button type="button" className="btn-ghost repo-remove" title={removeTitle ?? '移除这个仓库'} aria-label={`${removeTitle ?? '移除'} ${repo.path}`} onClick={onRemove}>
+      <button type="button" className="btn-ghost repo-remove" title={removeTitle ?? t('removeThisRepository')} aria-label={t('removeRepositoryAtPath', { action: removeTitle ?? t('remove'), path: repo.path })} onClick={onRemove}>
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
       </button>
     </div>

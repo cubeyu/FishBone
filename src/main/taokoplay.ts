@@ -1,3 +1,4 @@
+import { nativeT } from './native-messages'
 import { app, ipcMain, powerMonitor, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { DesktopUsage } from './taokoplay-usage'
 import { feedbackIssue, feedbackLimits } from '../shared/feedback-validation'
@@ -42,9 +43,9 @@ export function registerTaokoPlay(userData: string, mainWindow: () => BrowserWin
   const trusted = new URL(documentURL)
   function check(event: IpcMainInvokeEvent) {
     const contents = mainWindow()?.webContents
-    if (!contents || event.sender !== contents || !event.senderFrame || event.senderFrame !== contents.mainFrame) throw new Error('请求来源无效')
+    if (!contents || event.sender !== contents || !event.senderFrame || event.senderFrame !== contents.mainFrame) throw new Error(nativeT('invalidRequest'))
     const url = new URL(event.senderFrame.url)
-    if (url.protocol !== trusted.protocol || url.host !== trusted.host || url.pathname !== trusted.pathname) throw new Error('请求来源无效')
+    if (url.protocol !== trusted.protocol || url.host !== trusted.host || url.pathname !== trusted.pathname) throw new Error(nativeT('invalidRequest'))
   }
   function handle(channel: string, fn: (...args: unknown[]) => unknown) {
     ipcMain.handle(`taokoplay:${channel}`, async (event, ...args) => {
@@ -53,19 +54,19 @@ export function registerTaokoPlay(userData: string, mainWindow: () => BrowserWin
     })
   }
   async function request<T>(operation: () => Promise<T>) {
-    try { return await operation() } catch (error) { unavailable(error); throw new Error('TaokoPlay 请求失败，请稍后重试') }
+    try { return await operation() } catch (error) { unavailable(error); throw new Error(nativeT('requestFailed')) }
   }
   handle('articles', (page = 1) => {
-    if (typeof page !== 'number' || !Number.isSafeInteger(page) || page < 1) throw new Error('页码无效')
+    if (typeof page !== 'number' || !Number.isSafeInteger(page) || page < 1) throw new Error(nativeT('invalidPage'))
     return request(() => sdk().articles({ page, pageSize: 20 }))
   })
   handle('article', (slug) => {
-    if (typeof slug !== 'string' || slug.length > 100 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) throw new Error('文章标识无效')
+    if (typeof slug !== 'string' || slug.length > 100 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) throw new Error(nativeT('invalidArticle'))
     return request(() => sdk().article(slug))
   })
   handle('recommendations', () => request(async () => (await sdk().otherProducts()).list))
   handle('feedback', (input) => {
-    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('反馈格式无效')
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error(nativeT('invalidFeedback'))
     const raw = input as Record<string, unknown>
     const content = text(raw.content, feedbackLimits.maxContent, '反馈内容')
     const authorName = text(raw.authorName, feedbackLimits.maxName, '称呼')

@@ -1,3 +1,4 @@
+import { knowledgeMessages as t } from '../../messages/knowledge'
 import { useEffect, useMemo, useRef } from 'react'
 import {
   highlightTextLines, TEXT_PREVIEW_MAX_LINES, type TextToken,
@@ -48,12 +49,12 @@ export function TextFileView({ path, content, reveal }: { path: string; content:
     <div className="kb-text">
       <div className="kb-text-bar">
         <span className="kb-text-lang">{view.label}</span>
-        <span className="kb-text-count">{view.total} 行</span>
-        <span className="kb-text-readonly">只读预览</span>
+        <span className="kb-text-count">{t('lineCount', { count: view.total })}</span>
+        <span className="kb-text-readonly">{t('readOnlyPreview')}</span>
       </div>
 
       <div className="kb-text-scroll" ref={scrollRef}>
-        <pre className="kb-text-code" aria-label={`${view.label} 文件内容`}>
+        <pre className="kb-text-code" aria-label={t('fileContent', { type: view.label })}>
           {view.lines.map((_, index) => (
             <span
               className={`kb-text-line${revealLine === index + 1 ? ' is-reveal' : ''}`}
@@ -70,9 +71,7 @@ export function TextFileView({ path, content, reveal }: { path: string; content:
       </div>
 
       {truncated && (
-        <p className="kb-text-note">
-          仅显示前 {TEXT_PREVIEW_MAX_LINES} 行（共 {view.total} 行），完整内容请用默认应用打开。
-        </p>
+        <p className="kb-text-note">{t('textTruncated', { count: TEXT_PREVIEW_MAX_LINES, total: view.total })}</p>
       )}
     </div>
   )

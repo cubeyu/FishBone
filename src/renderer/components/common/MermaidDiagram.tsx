@@ -1,3 +1,4 @@
+import { taskT } from '../../messages/tasks'
 import { useEffect, useRef, useState } from 'react'
 
 interface MermaidDiagramProps {
@@ -72,9 +73,9 @@ export function MermaidDiagram({ source, className, onNodeClick, onRendered }: M
   }, [svg, onRendered])
 
   if (error) {
-    return <pre className={`md-code mermaid-error${className ? ` ${className}` : ''}`}>{`无法渲染图表：${error}\n\n${source}`}</pre>
+    return <pre className={`md-code mermaid-error${className ? ` ${className}` : ''}`}>{taskT('diagramFailed', { error, source })}</pre>
   }
-  if (!svg) return <div className={`mermaid-loading${className ? ` ${className}` : ''}`}>正在生成图表…</div>
+  if (!svg) return <div className={`mermaid-loading${className ? ` ${className}` : ''}`}>{taskT('diagramLoading')}</div>
   /* strict 模式下 mermaid 输出不含脚本；SVG 内的 style 与 click 回调都已剥离 */
   return (
     <div

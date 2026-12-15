@@ -1,3 +1,4 @@
+import { knowledgeMessages as t } from '../../messages/knowledge'
 
 interface Props {
   path: string
@@ -33,7 +34,7 @@ export function MediaLightbox({ path, kind, mediaUrl, onClose, onReveal }: Props
       className="kb-lightbox-btn"
       onMouseDown={(event) => event.stopPropagation()}
       onClick={onReveal}
-    >打开文件位置</button>
+    >{t('showFileLocation')}</button>
       </div>
     </div>
 

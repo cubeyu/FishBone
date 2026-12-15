@@ -1,3 +1,5 @@
+import { t } from '../messages/dashboard'
+import { getLocale } from '../i18n'
 import { useEffect, useState } from 'react'
 import { IconFolderOpen } from '@tabler/icons-react'
 import type { VaultDocEntry } from '../../shared/models'
@@ -18,7 +20,7 @@ interface Props {
 function dateLabel(iso: string): string {
   const at = new Date(iso)
   if (!Number.isFinite(at.getTime())) return ''
-  return `${at.getFullYear()}/${at.getMonth() + 1}/${at.getDate()}`
+  return at.toLocaleDateString(getLocale())
 }
 
 /**
@@ -42,14 +44,14 @@ export function RecentDocs({ projectId, refreshTick, onOpen, limit = 8 }: Props)
   if (docs.length === 0) {
     return (
       <div className="recent-docs-empty">
-        <p>知识库还是空的</p>
-        <span>绑定知识库并写下第一篇文档后，这里会列出最近更新的文件。</span>
+        <p>{t('emptyKnowledgeBase')}</p>
+        <span>{t('firstDocHint')}</span>
       </div>
     )
   }
 
   return (
-    <ul className="recent-docs" aria-label="最近更新的知识库文档">
+    <ul className="recent-docs" aria-label={t('recentDocs')}>
       {docs.slice(0, limit).map((doc) => {
         const ext = (doc.ext ?? '').replace(/^\./, '').toUpperCase()
         const meta = [ext, formatSize(doc.size), dateLabel(doc.updatedAt)].filter(Boolean).join(' · ')
@@ -72,8 +74,8 @@ export function RecentDocs({ projectId, refreshTick, onOpen, limit = 8 }: Props)
             <button
               type="button"
               className="recent-doc-reveal"
-              title="在 Finder 中显示"
-              aria-label={`在 Finder 中显示 ${doc.title || doc.path}`}
+              title={t('revealInFinder')}
+              aria-label={t('revealDocInFinder', { p0: doc.title || doc.path })}
               onClick={() => window.desktopApi?.vault.reveal(projectId, doc.path)}
             >
               <IconFolderOpen size={16} stroke={1.7} aria-hidden="true" />

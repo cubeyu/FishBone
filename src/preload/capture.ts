@@ -1,5 +1,12 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { CaptureApproveResult, CaptureState } from '../shared/capture'
+import type { LanguageBridge } from '../shared/i18n/locale'
+
+/** 浮窗仅订阅应用语言。 */
+contextBridge.exposeInMainWorld('fishboneLanguage', {
+  read: () => ipcRenderer.sendSync('language:read'),
+  onChange: callback => subscribe('language:changed', callback),
+} satisfies LanguageBridge)
 
 function subscribe<T>(channel: string, callback: (payload: T) => void): () => void {
   const listener = (_event: Electron.IpcRendererEvent, payload: T) => callback(payload)

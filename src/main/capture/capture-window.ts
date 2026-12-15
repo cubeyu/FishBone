@@ -2,6 +2,7 @@ import { BrowserWindow, ipcMain, nativeTheme, screen } from 'electron'
 import path from 'node:path'
 import type { CaptureApproveResult, CaptureAutoConfirm, CaptureState } from '../../shared/capture'
 import type { CaptureInbox } from './capture-inbox'
+import { currentLocale } from '../language'
 
 const EXPANDED = { width: 380, height: 220 }
 const COLLAPSED = { width: 260, height: 46 }
@@ -73,7 +74,7 @@ export class CaptureWindow {
       fullscreenable: false,
       skipTaskbar: true,
       acceptFirstMouse: true,
-      title: 'FishBone 收录确认',
+      title: currentLocale() === 'en' ? 'FishBone Capture Confirmation' : 'FishBone 收录确认',
       webPreferences: {
         preload: path.join(__dirname, '../../preload/capture.js'),
         sandbox: true,
@@ -103,6 +104,11 @@ export class CaptureWindow {
     if (dev) void win.loadURL(`${dev.replace(/\/$/, '')}/capture.html`)
     else void win.loadURL('app://bundle/capture.html')
     return win
+  }
+
+  /** 仅刷新已创建窗口标题；无入参，不创建窗口、不推送队列或改变焦点。 */
+  refreshLanguage(): void {
+    if (this.win && !this.win.isDestroyed()) this.win.setTitle(currentLocale() === 'en' ? 'FishBone Capture Confirmation' : 'FishBone 收录确认')
   }
 
   private ensure(): BrowserWindow {

@@ -1,3 +1,4 @@
+import { taskT } from '../../messages/tasks'
 /** 应用内确认/提示弹窗：替代 window.confirm / window.alert，统一走 Modal 的视觉与键盘行为 */
 
 import React, { useEffect, useState } from 'react'
@@ -86,12 +87,12 @@ export function ConfirmHost(): React.JSX.Element | null {
       width={520}
       footer={<>
         {options.cancelLabel !== null && (
-          <button className="btn-ghost" onClick={() => close(false)}>{options.cancelLabel ?? '取消'}</button>
+          <button className="btn-ghost" onClick={() => close(false)}>{options.cancelLabel ?? taskT('cancel')}</button>
         )}
         <button
           className={options.danger ? 'btn-danger' : 'btn-primary'}
           onClick={() => close(true)}
-        >{options.confirmLabel ?? '确定'}</button>
+        >{options.confirmLabel ?? taskT('confirm')}</button>
       </>}
     >
       {typeof options.message === 'string'

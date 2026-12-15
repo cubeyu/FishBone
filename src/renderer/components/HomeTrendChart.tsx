@@ -1,3 +1,6 @@
+import { t } from '../messages/dashboard'
+import { getLocale } from '../i18n'
+import { useLocale } from '../use-locale'
 /**
  * 项目概况：趋势面积曲线（时间窗由外部切换，长区间按周聚合）。
  * 若干条曲线 + 曲线下渐变面积 + 空心数据点 + 悬停读数；新增 / 完成趋势与代码趋势共用。
@@ -34,9 +37,9 @@ export interface TrendSeriesDef {
 
 /** 新增趋势的三条线；完成趋势只有需求与 BUG，由调用方自己传 */
 export const TREND_SERIES_CREATED: readonly TrendSeriesDef[] = [
-  { key: 'req', label: '需求' },
-  { key: 'bug', label: 'BUG' },
-  { key: 'ins', label: '灵感' },
+  { key: 'req', get label() { return t('requirements') } },
+  { key: 'bug', get label() { return t('bugs') } },
+  { key: 'ins', get label() { return t('inspirations') } },
 ]
 
 /** 面板被拉高时的最小绘图高度；实际高度由容器决定（见 .dash-chart flex:1） */
@@ -152,11 +155,32 @@ export interface HomeTrendChartProps {
 }
 
 export function HomeTrendChart({
-  days, series = TREND_SERIES_CREATED, noun = '新增',
-  emptyHint = '新建需求 / BUG 或记录灵感后，这里会画出趋势',
-  rangeLabel = '最近 14 天', weekly = false,
+  days: sourceDays, series: sourceSeries = TREND_SERIES_CREATED, noun = t('created'),
+  emptyHint = t('createdTrendHint'),
+  rangeLabel = t('last14Days'), weekly = false,
   hiddenKeys = [], onToggleKey,
 }: HomeTrendChartProps) {
+  /** 仅重算展示日期和固定图例，保留原始序列键、数据和外部自定义名称。 */
+  const locale = useLocale()
+  const series = useMemo(() => sourceSeries.map((item) => ({
+    ...item,
+    label: item.label === '需求' ? t('requirements') : item.label === '灵感' ? t('inspirations')
+      : item.label === '提交' ? t('commits') : item.label === '新增' ? t('additions')
+        : item.label === '删除' ? t('deletions') : item.label,
+    unit: item.unit === '次' ? t('times') : item.unit === '行' ? t('lines') : item.unit,
+  })), [sourceSeries, locale])
+  const days = useMemo(() => {
+    /** 每批日期复用格式化器，避免长区间为每个点重复创建 Intl 实例。 */
+    const dateFormat = new Intl.DateTimeFormat(locale, { month: 'numeric', day: 'numeric' })
+    const weekdayFormat = new Intl.DateTimeFormat(locale, { weekday: 'short' })
+    return sourceDays.map((item) => {
+      /** 只解析已知日期键；小时点、自定义轴标签沿用原值。 */
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(item.key)) return item
+      const date = new Date(`${item.key}T00:00:00`)
+      if (!Number.isFinite(date.getTime())) return item
+      return { ...item, label: dateFormat.format(date), weekday: weekdayFormat.format(date) }
+    })
+  }, [sourceDays, locale])
   const wrapRef = useRef<HTMLDivElement | null>(null)
   const [width, setWidth] = useState(0)
   const [height, setHeight] = useState(0)
@@ -217,7 +241,7 @@ export function HomeTrendChart({
   /* 30 天这种密点位收小圆点，避免点连成串；悬浮点始终比常态大一圈 */
   const dotRadius = count > 18 ? 2.4 : 3.2
   const focusRadius = dotRadius + 1.4
-  const rangeText = `${rangeLabel}${weekly ? '（按周汇总）' : ''}`
+  const rangeText = `${rangeLabel}${weekly ? t('weeklySuffix') : ''}`
 
   const pointerToIndex = (event: ReactPointerEvent<SVGRectElement>) => {
     if (count === 0) return null
@@ -233,7 +257,7 @@ export function HomeTrendChart({
       {empty ? (
         <div className="dash-chart-empty" style={{ height: chartHeight }}>
           <img className="dash-chart-empty-art" src="./branding/empty-state.png" alt="" draggable={false} />
-          <span>{rangeLabel}暂无{noun}</span>
+          <span>{t('chartEmpty', { range: rangeLabel, noun })}</span>
           <em>{emptyHint}</em>
         </div>
       ) : width > 0 && (
@@ -243,7 +267,7 @@ export function HomeTrendChart({
           height={chartHeight}
           viewBox={`0 0 ${width} ${chartHeight}`}
           role="img"
-          aria-label={`${rangeText}${noun}：${visible.map((item) => `${item.label} ${totals[item.key]} ${item.unit ?? '条'}`).join('，')}`}
+          aria-label={t('chartSummary', { range: rangeText, noun, summary: visible.map((item) => `${item.label} ${totals[item.key].toLocaleString(locale)} ${item.unit ?? t('entries')}`).join(', ') })}
         >
           {/* 渐变面积：每个序列一条自上而下淡出的填充（颜色留在 CSS，主题切换不用改这里） */}
           <defs>
@@ -395,7 +419,7 @@ export function HomeTrendChart({
               <i className={item.key} />
               <span>{item.label}</span>
               <b>
-                {(Number(hoverDay[item.key]) || 0).toLocaleString('zh-CN')}
+                {(Number(hoverDay[item.key]) || 0).toLocaleString(getLocale())}
                 {item.unit && <em className="dash-chart-tip-unit">{item.unit}</em>}
               </b>
             </div>
@@ -405,7 +429,7 @@ export function HomeTrendChart({
       </div>
 
       {/* 图例在曲线下方：点一下关掉这条线，再点恢复；至少留一条，全关掉就没图了 */}
-      <div className="dash-chart-legend" role="group" aria-label={`${noun}图例`}>
+      <div className="dash-chart-legend" role="group" aria-label={t('chartLegend', { p0: noun })}>
         {series.map((item) => {
           const off = hiddenKeys.includes(item.key)
           /* 最后一条开着的不能再关：全关掉图就空了 */
@@ -417,13 +441,13 @@ export function HomeTrendChart({
               className={`dash-chart-legend-item${off ? ' is-off' : ''}`}
               aria-pressed={!off}
               disabled={disabled}
-              title={off ? `显示${item.label}` : `隐藏${item.label}`}
+              title={off ? t('showSeries', { p0: item.label }) : t('hideSeries', { p0: item.label })}
               onClick={() => onToggleKey?.(item.key)}
             >
               <i className={item.key} />
               {item.label}
               <em title={item.unit ? `${totals[item.key]} ${item.unit}` : undefined}>
-                {totals[item.key].toLocaleString('zh-CN')}
+                {totals[item.key].toLocaleString(getLocale())}
               </em>
             </button>
           )

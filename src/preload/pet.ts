@@ -2,6 +2,13 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { AmbientEvent, Walk } from '../shared/pet-ambient'
 import type { PetInput } from '../shared/pet-input'
 import type { PetVersionCreated } from '../shared/pet-version'
+import type { LanguageBridge } from '../shared/i18n/locale'
+
+/** 桌宠仅订阅应用语言。 */
+contextBridge.exposeInMainWorld('fishboneLanguage', {
+  read: () => ipcRenderer.sendSync('language:read'),
+  onChange: callback => subscribe('language:changed', callback),
+} satisfies LanguageBridge)
 
 function subscribe<T>(channel: string, callback: (payload: T) => void): () => void {
   const listener = (_event: Electron.IpcRendererEvent, payload: T) => callback(payload)

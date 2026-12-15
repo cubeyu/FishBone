@@ -1,3 +1,4 @@
+import { assetsMessages as t } from '../../messages/assets'
 import { buildTree, type TreeDir } from '../knowledge/tree'
 import { CreateEntryModal } from '../knowledge/CreateEntryModal'
 import { FolderOption } from '../knowledge/TreeView'
@@ -82,7 +83,7 @@ export function MaterialFolderTree({
   })()
 
   return (
-    <nav className="mat-tree" role="tree" aria-label="素材文件夹树">
+    <nav className="mat-tree" role="tree" aria-label={t('assetFolderTree')}>
       {/* 根级「所有素材」：与 FolderOption 同款行样式 */}
       <button
         type="button"
@@ -90,9 +91,7 @@ export function MaterialFolderTree({
         style={{ paddingLeft: 8 }}
         onClick={() => onFolder(null)}
       >
-        <span className="kb-dir-option-icon">{folderSmall}</span>
-        所有素材
-        <em className="mat-tree-root-count">{materials.length}</em>
+        <span className="kb-dir-option-icon">{folderSmall}</span>{t('allAssets')}<em className="mat-tree-root-count">{materials.length}</em>
       </button>
       {tree.dirs.map((node) => (
         <div key={node.path} style={{ position: 'relative' }}>
@@ -111,7 +110,7 @@ export function MaterialFolderTree({
           })()}
         </div>
       ))}
-      {folders.length === 0 && <div className="mat-tree-empty">还没有文件夹</div>}
+      {folders.length === 0 && <div className="mat-tree-empty">{t('noFoldersYet')}</div>}
 
       {/* 新建文件夹弹窗：复用知识库 CreateEntryModal（名称 + 所在目录树） */}
       <CreateEntryModal

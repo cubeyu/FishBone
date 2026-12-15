@@ -1,3 +1,5 @@
+import { getLocale } from '../../i18n'
+
 /** 取路径最后一段（同时兼容 Windows `\` 与 POSIX `/`） */
 export const baseName = (value: string): string => {
   const trimmed = value.replace(/[\\/]+$/, '')
@@ -12,7 +14,7 @@ export const extName = (value: string): string => {
 }
 
 /** 知识库页面用到的日期与体积格式化 */
-export const day = (iso?: string) => (iso ? new Date(iso).toLocaleDateString('zh-CN') : '—')
+export const day = (iso?: string) => (iso ? new Date(iso).toLocaleDateString(getLocale()) : '—')
 
 export const formatSize = (bytes?: number): string => {
   if (!bytes || bytes <= 0) return '0 B'

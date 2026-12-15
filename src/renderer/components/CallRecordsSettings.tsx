@@ -1,3 +1,4 @@
+import { settingsT as t } from '../messages/settings'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ActivityPhase, ActivitySubject, CallRecord, CallStats, KnowledgeOperation } from '../../shared/activity'
 import { isProjectIconUrl } from '../../shared/models'
@@ -18,11 +19,12 @@ type Range = 'today' | '7d' | 'all'
 /** 明细分页：每次触底追加的条数（与主进程单页上限 500 保持距离） */
 const PAGE_SIZE = 100
 
-const RANGES: Array<{ id: Range; label: string }> = [
-  { id: 'today', label: '今天' },
-  { id: '7d', label: '近 7 天' },
-  { id: 'all', label: '全部' },
-]
+/** 读取当前语言的显示标签；业务标识保持原值。 */
+function getRanges(): Array<{ id: Range; label: string }> { return [
+  { id: 'today', get label() { return t('today') } },
+  { id: '7d', get label() { return t('last7Days') } },
+  { id: 'all', get label() { return t('all') } },
+] }
 
 
 /**
@@ -83,7 +85,7 @@ export function CallRecordsSettings({ projects }: { projects: Project[] }): Reac
         setTotal(0)
         setOffset(0)
         offsetRef.current = 0
-        toast('读取调用记录失败，请刷新重试')
+        toast(t('couldNotLoadCallRecordsRefreshToTryAgain'))
       })
       .finally(() => {
         if (request === latestRequest.current) setLoading(false)
@@ -120,7 +122,7 @@ export function CallRecordsSettings({ projects }: { projects: Project[] }): Reac
         offsetRef.current += data.items.length
         setOffset(offsetRef.current)
       })
-      .catch(() => toast('加载更多失败，请重试'))
+      .catch(() => toast(t('couldNotLoadMoreTryAgain')))
       .finally(() => {
         if (request === latestRequest.current) setLoadingMore(false)
       })
@@ -145,22 +147,21 @@ export function CallRecordsSettings({ projects }: { projects: Project[] }): Reac
   const clearAll = () => {
     window.desktopApi?.activity.clear().then(({ removed }) => {
       setClearOpen(false)
-      toast(removed > 0 ? `已清理 ${removed} 条调用记录` : '没有可清理的记录')
+      toast(removed > 0 ? t('clearedCallRecords', { count: removed }) : t('noRecordsToClear'))
       load()
-    }).catch(() => toast('清理失败，请重试'))
+    }).catch(() => toast(t('couldNotClearRecordsTryAgain')))
   }
 
   return (
     <div className="cockpit calls-page">
       <header className="calls-head">
-        <h1>调用记录</h1>
+        <h1>{t('callRecords')}</h1>
         <p className="cockpit-sub">
-          Agent（MCP）与桌面端对项目的操作流水，按凭证区分来源。明细只保留最近几天，清理明细不影响统计数据。
-        </p>
+          {t('projectActivityFromAgentsMcpAndTheDesktopApp')}</p>
       </header>
 
-      <div className="task-tabs calls-tabs" role="group" aria-label="记录视图">
-        {([['overview', '概况'], ['records', '明细']] as const).map(([id, label]) => (
+      <div className="task-tabs calls-tabs" role="group" aria-label={t('recordView')}>
+        {([['overview', t('overview')], ['records', t('details')]] as const).map(([id, label]) => (
           <button
             key={id}
             type="button"
@@ -173,7 +174,7 @@ export function CallRecordsSettings({ projects }: { projects: Project[] }): Reac
 
       <div className="calls-toolbar">
         <div className="set-tabs calls-range">
-          {RANGES.map((item) => (
+          {getRanges().map((item) => (
             <button
               key={item.id}
               type="button"
@@ -186,7 +187,7 @@ export function CallRecordsSettings({ projects }: { projects: Project[] }): Reac
           {tab === 'records' && projects.length > 0 && (
             <Select
               value={projectId}
-              options={[{ value: 'all', label: '全部项目' }, ...projects.map((project) => ({ value: project.id, label: project.name }))]}
+              options={[{ value: 'all', label: t('allProjects') }, ...projects.map((project) => ({ value: project.id, label: project.name }))]}
               onChange={setProjectId}
               menuWidth={200}
               align="left"
@@ -195,7 +196,7 @@ export function CallRecordsSettings({ projects }: { projects: Project[] }): Reac
           {tab === 'records' && (
             <Select
               value={action}
-              options={[{ value: 'all', label: '全部动作' }, ...Object.entries(ACTION_LABELS).map(([value, label]) => ({ value, label })) ]}
+              options={[{ value: 'all', label: t('allActions') }, ...Object.entries(ACTION_LABELS).map(([value, label]) => ({ value, label })) ]}
               onChange={setAction}
               menuWidth={160}
               align="left"
@@ -203,12 +204,12 @@ export function CallRecordsSettings({ projects }: { projects: Project[] }): Reac
           )}
           <Select
             value={client}
-            options={[{ value: 'all', label: '全部凭证' }, ...clients.map((name) => ({ value: name, label: name }))]}
+            options={[{ value: 'all', label: t('allCredentials') }, ...clients.map((name) => ({ value: name, label: name }))]}
             onChange={setClient}
             menuWidth={180}
           />
-          <button className="set-btn" onClick={load} disabled={loading}>刷新</button>
-          <button className="set-btn" onClick={() => setClearOpen(true)} disabled={loading || items.length === 0}>清理</button>
+          <button className="set-btn" onClick={load} disabled={loading}>{t('refresh')}</button>
+          <button className="set-btn" onClick={() => setClearOpen(true)} disabled={loading || items.length === 0}>{t('clear')}</button>
         </div>
       </div>
 
@@ -217,7 +218,7 @@ export function CallRecordsSettings({ projects }: { projects: Project[] }): Reac
           <CallRecordStats
             stats={stats}
             granularity={range === 'today' ? 'hour' : 'day'}
-            rangeLabel={RANGES.find((item) => item.id === range)?.label ?? ''}
+            rangeLabel={getRanges().find((item) => item.id === range)?.label ?? ''}
           />
           <CallRecordProjectStats
             stats={stats}
@@ -235,11 +236,11 @@ export function CallRecordsSettings({ projects }: { projects: Project[] }): Reac
           onOpenRecord={setDetail}
           footer={offset < total ? (
             <div className="calls-more" role="status">
-              <span>已显示 {offset} / {total} 条</span>
-              <button type="button" className="set-btn" onClick={loadMore} disabled={loadingMore}>{loadingMore ? '加载中…' : '加载更多'}</button>
+              <span>{t('recordsShown', { shown: offset, total })}</span>
+              <button type="button" className="set-btn" onClick={loadMore} disabled={loadingMore}>{loadingMore ? t('loading') : t('loadMore')}</button>
             </div>
           ) : items.length > 0 ? (
-            <div className="calls-more" role="status"><span>共 {total} 条</span></div>
+            <div className="calls-more" role="status"><span>{t('recordsTotal', { total })}</span></div>
           ) : undefined}
         />
       )}
@@ -257,14 +258,14 @@ export function CallRecordsSettings({ projects }: { projects: Project[] }): Reac
 
       <Modal
         open={clearOpen}
-        title="清理调用记录"
+        title={t('clearCallRecords')}
         onClose={() => setClearOpen(false)}
         footer={<>
-          <button className="btn-ghost" onClick={() => setClearOpen(false)}>取消</button>
-          <button className="btn-primary" onClick={clearAll}>清理</button>
+          <button className="btn-ghost" onClick={() => setClearOpen(false)}>{t('cancel')}</button>
+          <button className="btn-primary" onClick={clearAll}>{t('clear')}</button>
         </>}
       >
-        <p className="modal-text">将删除本机保存的全部调用记录明细，操作不可撤销；上方统计不会受影响。桌面端和 Agent 的项目数据不受影响。</p>
+        <p className="modal-text">{t('allLocallyStoredCallRecordDetailsWillBePermanently')}</p>
       </Modal>
     </div>
   )

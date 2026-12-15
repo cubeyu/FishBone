@@ -1,5 +1,7 @@
+import { taskT } from '../../messages/tasks'
+import { deviceLabel, enumLabel, getLocale } from '../../i18n'
 import type { Inspiration } from '../../../shared/models'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ComboBox, Select } from './Select'
 import { useTableSort } from './Table'
 import { DataTable, TableSearch, type DataTableColumn } from './DataTable'
@@ -133,12 +135,18 @@ export function Empty({ title, hint }: { title: string; hint?: string }) {
 const badgeText = (kind: 'requirements' | 'bugs', row: WorkRow): string =>
   taskRankLabel(kind, row as unknown as TaskPageRow)
 
-/** 中文日期：2025年9月27日 */
+/** 按语言缓存日期格式器，表格逐行绘制时复用，最多保留两种语言。 */
+const dateFormatters = new Map<string, Intl.DateTimeFormat>()
+
+/** 输入 ISO 时间，返回当前语言的日期；空值或非法时间显示占位符。 */
 const cnDate = (iso?: string | null) => {
   if (!iso) return '—'
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return '—'
-  return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`
+  /** 同一语言的每个单元格共享格式器，不重复初始化 Intl。 */
+  const locale = getLocale()
+  if (!dateFormatters.has(locale)) dateFormatters.set(locale, new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'long', day: 'numeric' }))
+  return dateFormatters.get(locale)!.format(date)
 }
 
 /* 任务清单的排序键：与 shared/task-page.ts 的 TaskSortKey 对齐 */
@@ -209,7 +217,7 @@ export function WorkList({
       version: versionFilter || undefined,
       category: categoryFilter || undefined,
       tag: tagFilter || undefined,
-      inspiration: inspFilter === '有关联灵感' ? 'linked' : inspFilter === '无关联灵感' ? 'unlinked' : '',
+      inspiration: inspFilter === 'linked' ? 'linked' : inspFilter === 'unlinked' ? 'unlinked' : '',
     }).then((result) => {
       if (cancelled) return
       setPageRows(result.rows)
@@ -236,7 +244,7 @@ export function WorkList({
   // 状态枚举 ↔ 中文标签（与 TaskEditor 枚举一致，前端为准）
   const statusPairs = kind === 'requirements' ? REQUIREMENT_STATUS : BUG_STATUS
   const statusLabelOf = (value?: string | null) =>
-    statusPairs.find(([v]) => v === value)?.[1] ?? value ?? ''
+    enumLabel(value ?? '', statusPairs.find(([v]) => v === value)?.[1] ?? value ?? '')
 
   /**
    * 状态 → 颜色等级（shared/task-enums 的枚举是唯一来源）。
@@ -258,8 +266,8 @@ export function WorkList({
     return tones[value ?? ''] ?? ''
   }
   const statusOptions = [
-    { value: '', label: '全部' },
-    ...statusPairs.map(([value, label]) => ({ value, label })),
+    { value: '', label: taskT('all') },
+    ...statusPairs.map(([value, label]) => ({ value, label: enumLabel(value, label) })),
   ]
 
   const sourceRows = pageRows as unknown as WorkRow[]
@@ -268,10 +276,10 @@ export function WorkList({
   const columns: DataTableColumn<WorkRow, TaskSortKey>[] = [
     {
       className: 'task-col-title',
-      label: '标题',
+      label: taskT('title'),
       sortKey: 'priority',
-      sortName: '重要程度',
-      note: 'P0 最优先',
+      sortName: taskT('importance'),
+      note: taskT('priorityHint'),
       render: (row) => (
         <>
           <Badge text={badgeText(kind, row)} />
@@ -292,13 +300,13 @@ export function WorkList({
               {row.fixVersion && <span className="task-chip tag" key="fixver">#{row.fixVersion}</span>}
               {row.category && <span className="task-chip category">{row.category}</span>}
               {(row.projectTypes ?? []).slice(0, 3).map((type) => (
-                <span className="task-chip" key={type}>{type}</span>
+                <span className="task-chip" key={type}>{deviceLabel(type)}</span>
               ))}
               {row.attachments && row.attachments.length > 0 && (
                 <span className="task-chip attach">📎 {row.attachments.length}</span>
               )}
               {(inspirationCountOf?.(row.id) ?? 0) > 0 && (
-                <span className="task-chip attach" title="已关联灵感数量">灵感 {inspirationCountOf?.(row.id)}</span>
+                <span className="task-chip attach" title={taskT('linkedCountLabel')}>{taskT('inspirationCount', { count: inspirationCountOf?.(row.id) ?? 0 })}</span>
               )}
             </div>
           </div>
@@ -307,14 +315,14 @@ export function WorkList({
     },
     {
       className: 'task-col-status',
-      label: '状态',
+      label: taskT('status'),
       render: (row) => {
         const tone = statusToneOf(row.status)
         return <span className={`task-status${tone ? ` status-${tone}` : ''}`}>{statusLabelOf(row.status)}</span>
       },
     },
-    { className: 'task-col-created', label: '创建时间', sortKey: 'created', render: (row) => cnDate(row.createTime) },
-    { className: 'task-col-access', label: '更新时间', sortKey: 'updated', render: (row) => cnDate(row.updateTime ?? row.createTime) },
+    { className: 'task-col-created', label: taskT('createdAt'), sortKey: 'created', render: (row) => cnDate(row.createTime) },
+    { className: 'task-col-access', label: taskT('updatedAt'), sortKey: 'updated', render: (row) => cnDate(row.updateTime ?? row.createTime) },
     {
       className: 'task-col-actions',
       label: '',
@@ -322,17 +330,17 @@ export function WorkList({
         const linked = inspirationsOf?.(row.id) ?? []
         const items: RowMenuItem[] = []
         if (linked.length > 0) {
-          items.push({ label: '查看灵感', className: 'menu-item-ins', onSelect: () => setPreviewList(linked) })
+          items.push({ label: taskT('viewInspirations'), className: 'menu-item-ins', onSelect: () => setPreviewList(linked) })
         }
         items.push(
-          { label: '复制标题', separatorBefore: true, onSelect: () => copyText(row.title) },
-          { label: '复制来源', onSelect: () => copyText(row.source) },
-          { label: '复制 ID', onSelect: () => copyText(row.id) },
+          { label: taskT('copyTitle'), separatorBefore: true, onSelect: () => copyText(row.title) },
+          { label: taskT('copySource'), onSelect: () => copyText(row.source) },
+          { label: taskT('copyId'), onSelect: () => copyText(row.id) },
         )
         if (onDelete) {
           items.push({
-            label: '删除',
-            confirmLabel: '确认删除',
+            label: taskT('delete'),
+            confirmLabel: taskT('confirmDelete'),
             icon: <Icon name="trash" size={15} />,
             danger: true,
             separatorBefore: true,
@@ -346,8 +354,8 @@ export function WorkList({
 
   if (!loading && total === 0 && !hasFilter) {
     return kind === 'requirements'
-      ? <Empty title="暂无需求" hint="从渠道、用户访谈或个人规划中收集需求" />
-      : <Empty title="暂无 BUG" hint="记录并跟踪开发过程中发现的问题" />
+      ? <Empty title={taskT('noRequirements')} hint={taskT('requirementsHint')} />
+      : <Empty title={taskT('noBugs')} hint={taskT('bugsHint')} />
   }
 
   const goToPage = (next: number) => setPage(Math.min(Math.max(1, next), totalPages))
@@ -364,52 +372,51 @@ export function WorkList({
         rowClassName={(row) => (selectedId != null && row.id === selectedId ? 'is-active' : '')}
         endMarker
         toolbar={<>
-          <TableSearch value={search} onChange={setSearch} placeholder="搜索标题" />
+          <TableSearch value={search} onChange={setSearch} placeholder={taskT('searchTitles')} />
           <Select value={statusFilter} options={statusOptions} onChange={setStatusFilter} align="left" clearable />
-          <ComboBox value={versionFilter} options={filters.versions} onChange={setVersionFilter} freeText={false} placeholder="版本" menuWidth={140} clearable />
-          <ComboBox value={categoryFilter} options={filters.categories} onChange={setCategoryFilter} freeText={false} placeholder="分类" menuWidth={140} clearable />
-          <ComboBox value={tagFilter} options={filters.tags} onChange={setTagFilter} freeText={false} placeholder="标签" menuWidth={140} clearable />
+          <ComboBox value={versionFilter} options={filters.versions} onChange={setVersionFilter} freeText={false} placeholder={taskT('version')} menuWidth={140} clearable />
+          <ComboBox value={categoryFilter} options={filters.categories} onChange={setCategoryFilter} freeText={false} placeholder={taskT('category')} menuWidth={140} clearable />
+          <ComboBox value={tagFilter} options={filters.tags} onChange={setTagFilter} freeText={false} placeholder={taskT('tags')} menuWidth={140} clearable />
           {inspirationCountOf && (
-            <ComboBox
+            <Select
               value={inspFilter}
-              options={['有关联灵感', '无关联灵感']}
+              options={[{ value: 'linked', label: taskT('hasInspiration') }, { value: 'unlinked', label: taskT('noInspiration') }]}
               onChange={setInspFilter}
-              freeText={false}
-              placeholder="关联灵感"
+              placeholder={taskT('linkedInspirations')}
               menuWidth={140}
               clearable
             />
           )}
           <button type="button" className="task-filter-clear" onClick={() => {
             setSearch(''); setStatusFilter(''); setVersionFilter(''); setCategoryFilter(''); setTagFilter(''); setInspFilter('')
-          }}>清空筛选</button>
+          }}>{taskT('clearFilters')}</button>
         </>}
       />
 
       {!loading && total === 0 && hasFilter && (
         <Empty
-          title={kind === 'requirements' ? '没有符合条件的需求' : '没有符合条件的 BUG'}
-          hint="调整筛选条件，或清空筛选"
+          title={kind === 'requirements' ? taskT('noFilteredRequirements') : taskT('noFilteredBugs')}
+          hint={taskT('adjustFilters')}
         />
       )}
 
       {total > 0 && (
         <div className="ver-pager">
-          <span className="ver-pager-total">共 {total} 条</span>
+          <span className="ver-pager-total">{taskT('totalItems', { count: total })}</span>
           <Select
             value={String(pageSize)}
-            options={[30, 50, 100].map((size) => ({ value: String(size), label: `${size} 条/页` }))}
+            options={[30, 50, 100].map((size) => ({ value: String(size), label: taskT('perPage', { count: size }) }))}
             onChange={(value) => setPageSize(Number(value) || TASK_PAGE_DEFAULT_SIZE)}
             align="left"
             menuWidth={112}
-            title="每页条数"
+            title={taskT('pageSize')}
           />
           {totalPages > 1 && (
             <>
               <span className="ver-pager-spacer" />
-              <button type="button" className="ver-page-btn" disabled={currentPage <= 1} onClick={() => goToPage(currentPage - 1)}>上一页</button>
-              <span className="ver-pager-page">第 {currentPage} / {totalPages} 页</span>
-              <button type="button" className="ver-page-btn" disabled={currentPage >= totalPages} onClick={() => goToPage(currentPage + 1)}>下一页</button>
+              <button type="button" className="ver-page-btn" disabled={currentPage <= 1} onClick={() => goToPage(currentPage - 1)}>{taskT('previousPage')}</button>
+              <span className="ver-pager-page">{taskT('pageOf', { page: currentPage, total: totalPages })}</span>
+              <button type="button" className="ver-page-btn" disabled={currentPage >= totalPages} onClick={() => goToPage(currentPage + 1)}>{taskT('nextPage')}</button>
             </>
           )}
         </div>
@@ -419,13 +426,13 @@ export function WorkList({
         <div className="ins-preview-mask" onClick={() => setPreviewList(null)}>
           <div className="ins-preview-modal" onClick={(event) => event.stopPropagation()}>
             <div className="ins-preview-head">
-              <span>关联灵感（{previewList.length}）</span>
+              <span>{taskT('inspirationPreview', { count: previewList.length })}</span>
               <button type="button" className="ins-preview-close" onClick={() => setPreviewList(null)}>×</button>
             </div>
             <div className="ins-preview-body">
               {previewList.map((ins) => (
                 <div key={ins.id} className="ins-preview-item">
-                  <div className="ins-preview-text">{ins.content || '（空灵感）'}</div>
+                  <div className="ins-preview-text">{ins.content || taskT('emptyInspiration')}</div>
                   {(ins.tags ?? []).length > 0 && (
                     <div className="ins-preview-tags">
                       {(ins.tags ?? []).map((tag) => <span key={tag} className="ins-chip">#{tag}</span>)}
@@ -477,7 +484,7 @@ export function ConfirmDeleteButton({ resetKey, onConfirm }: { resetKey: string;
     <button
       className={`btn-danger${arming ? ' arming' : ''}`}
       onClick={() => (arming ? onConfirm() : setArming(true))}
-    >{arming ? '确认删除' : '删除项目'}</button>
+    >{arming ? taskT('confirmDelete') : taskT('deleteProject')}</button>
   )
 }
 

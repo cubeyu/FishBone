@@ -1,11 +1,20 @@
+import { t } from '../messages/versions'
+import { getLocale, deviceLabel } from '../i18n'
 import { useMemo } from 'react'
 import { compareVersionNumbers } from '../../shared/version-order'
 import { buildDisplayName, type ProjectType, type ReleaseVersionWithBuilds, type VersionBuildKind } from '../../shared/models'
 import { DEVICE_TYPE_ICONS } from './common/deviceTypeIcons'
 
 export type TimelineKind = VersionBuildKind
-export const TIMELINE_KINDS: ReadonlyArray<[TimelineKind, string]> = [['production', '正式'], ['beta', '公测'], ['internal', '内测']]
-const KIND_LABELS: Record<TimelineKind, string> = { production: '正式', beta: '公测', internal: '内测' }
+/** 保留外部使用的二元组接口；标签每次读取按当前语言生成。 */
+function timelineKindOption(kind: TimelineKind): [TimelineKind, string] {
+  const option: [TimelineKind, string] = [kind, '']
+  Object.defineProperty(option, 1, { get: () => t(kind), enumerable: true })
+  return option
+}
+export const TIMELINE_KINDS: ReadonlyArray<[TimelineKind, string]> = [
+  timelineKindOption('production'), timelineKindOption('beta'), timelineKindOption('internal'),
+]
 
 interface Props {
   versions: ReleaseVersionWithBuilds[]
@@ -102,7 +111,6 @@ export function notesSummary(notes?: string): string {
     .join(' · ')
 }
 
-const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
 const DAY = 86_400_000
 
 /** 头行右侧的设备类型只放图标（最多四个 + 「+n」），名称放悬停提示；与版本列表同一套 */
@@ -113,7 +121,7 @@ function DeviceIcons({ value }: { value?: ProjectType[] }) {
   const shown = value.slice(0, DEVICE_ICON_LIMIT)
   const rest = value.length - shown.length
   return (
-    <span className="release-timeline-devices" title={value.join('、')}>
+    <span className="release-timeline-devices" title={value.map(deviceLabel).join(', ')}>
       {shown.map((type) => {
         const Icon = DEVICE_TYPE_ICONS[type]
         return <Icon key={type} size={15} stroke={1.7} aria-hidden="true" />
@@ -134,15 +142,15 @@ export function ReleaseTimeline({ versions, kind, onSelect, limit = 5 }: Props) 
     <>
       {rows.length === 0 ? (
         <div className="release-timeline-empty">
-          <p>还没有{KIND_LABELS[kind]}记录</p>
-          <span>在「版本迭代」里给版本加上发布记录后，这里会列出时间线。</span>
+          <p>{t('noKindRecords', { kind: t(kind) })}</p>
+          <span>{t('timelineHint')}</span>
         </div>
       ) : (
-        <ol className="release-timeline" aria-label="发版时间线">
+        <ol className="release-timeline" aria-label={t('releaseTimeline')}>
           {rows.slice(0, limit).map((entry, index) => {
             const date = new Date(entry.at)
-            const dateLabel = `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()}`
-            const weekday = WEEKDAYS[date.getDay()]
+            const dateLabel = date.toLocaleDateString(getLocale())
+            const weekday = date.toLocaleDateString(getLocale(), { weekday: 'short' })
             const summary = notesSummary(entry.notes)
             /* 距上一条隔了多少天：按当前视图的完整列表算；最早一条没有上一条 */
             const previous = rows[index + 1]
@@ -150,8 +158,8 @@ export function ReleaseTimeline({ versions, kind, onSelect, limit = 5 }: Props) 
             /* 「内测 N · 公测 N」只在正式视图有意义（内测视图里再说发过几个内测是废话） */
             const stages = kind === 'production'
               ? [
-                  entry.internalCount > 0 ? `内测 ${entry.internalCount}` : '',
-                  entry.betaCount > 0 ? `公测 ${entry.betaCount}` : '',
+                  entry.internalCount > 0 ? t('internalCount', { p0: entry.internalCount }) : '',
+                  entry.betaCount > 0 ? t('betaCount', { p0: entry.betaCount }) : '',
                 ].filter(Boolean).join(' · ')
               : ''
             return (
@@ -167,7 +175,7 @@ export function ReleaseTimeline({ versions, kind, onSelect, limit = 5 }: Props) 
                     <time className="release-timeline-date" dateTime={new Date(entry.at).toISOString()}>
                       {dateLabel}
                       <em>{weekday}</em>
-                      {gapDays !== null && <span className="release-timeline-gap" title="距上一条的间隔">{gapDays} 天</span>}
+                      {gapDays !== null && <span className="release-timeline-gap" title={t('gapHint')}>{t(gapDays === 1 ? 'gapDay' : 'gapDays', { count: gapDays })}</span>}
                       {stages && <span className="release-timeline-stages">{stages}</span>}
                     </time>
                     <DeviceIcons value={entry.deviceTypes} />
@@ -179,7 +187,7 @@ export function ReleaseTimeline({ versions, kind, onSelect, limit = 5 }: Props) 
                     </span>
                     {summary
                       ? <span className="release-timeline-notes">{summary}</span>
-                      : <span className="release-timeline-notes is-empty">未填写更新说明</span>}
+                      : <span className="release-timeline-notes is-empty">{t('noNotes')}</span>}
                   </span>
                 </button>
               </li>
@@ -189,8 +197,7 @@ export function ReleaseTimeline({ versions, kind, onSelect, limit = 5 }: Props) 
             <li className="release-timeline-item is-more">
               <span className="release-timeline-dot" />
               <button type="button" className="release-timeline-more" onClick={() => onSelect(null)}>
-                查看全部 {rows.length} 条
-              </button>
+                {t('viewAllCount', { count: rows.length })}</button>
             </li>
           )}
         </ol>

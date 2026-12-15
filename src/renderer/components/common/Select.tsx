@@ -1,3 +1,4 @@
+import { taskT } from '../../messages/tasks'
 import { useEffect, useRef, useState } from 'react'
 import { Popover } from './Popover'
 
@@ -80,7 +81,7 @@ export function Select({
           <svg
             className="set-select-clear"
             role="button"
-            aria-label="取消选中"
+            aria-label={taskT('deselect')}
             width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"
             onClick={(event) => { event.stopPropagation(); setOpen(false); onChange?.('') }}
           >
@@ -106,7 +107,7 @@ export function Select({
             className="set-select-search"
             autoFocus
             value={query}
-            placeholder="搜索…"
+            placeholder={taskT('search')}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
               event.stopPropagation()
@@ -137,7 +138,7 @@ export function Select({
           </button>
         ))}
         {searchable && query.trim() && options.filter((option) => option.label.toLowerCase().includes(query.trim().toLowerCase())).length === 0 && (
-          <div className="set-select-empty">没有匹配项</div>
+          <div className="set-select-empty">{taskT('noMatches')}</div>
         )}
       </Popover>
     </div>
@@ -147,6 +148,8 @@ export function Select({
 interface ComboProps {
   value: string
   options: string[]
+  /** 可选的展示标签；搜索同时支持标签和原值，回调始终返回原值。 */
+  optionLabel?: (value: string) => string
   onChange: (value: string) => void
   placeholder?: string
   /** 允许输入未在候选里的自由文本 */
@@ -163,7 +166,7 @@ interface ComboProps {
 }
 
 /** 可输入的快捷选择框：点开显示候选，输入即模糊匹配，无匹配时保留输入文本 */
-export function ComboBox({ value, options, onChange, placeholder, freeText = true, menuWidth = 200, menuMaxWidth, clearable = false, boundary, boundaryRef }: ComboProps) {
+export function ComboBox({ value, options, optionLabel, onChange, placeholder, freeText = true, menuWidth = 200, menuMaxWidth, clearable = false, boundary, boundaryRef }: ComboProps) {
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState(value)
   const [active, setActive] = useState(0)
@@ -177,7 +180,7 @@ export function ComboBox({ value, options, onChange, placeholder, freeText = tru
   // 刚展开时展示全部候选，只有手动输入后才按关键字过滤
   const keyword = typed ? draft.trim().toLowerCase() : ''
   const filtered = keyword
-    ? options.filter((option) => option.toLowerCase().includes(keyword))
+    ? options.filter((option) => option.toLowerCase().includes(keyword) || optionLabel?.(option).toLowerCase().includes(keyword))
     : options
 
   const commit = (next: string) => {
@@ -233,7 +236,7 @@ export function ComboBox({ value, options, onChange, placeholder, freeText = tru
       <input
         ref={inputRef}
         className="combo-input"
-        value={open ? draft : value}
+        value={open && typed ? draft : optionLabel?.(value) ?? value}
         placeholder={placeholder}
         onClick={() => { setOpen(true); setDraft(value); setTyped(false); setActive(0); inputRef.current?.focus() }}
         onFocus={() => { setOpen(true); setDraft(value); setTyped(false) }}
@@ -244,7 +247,7 @@ export function ComboBox({ value, options, onChange, placeholder, freeText = tru
         <svg
           className="combo-clear"
           role="button"
-          aria-label="清除筛选"
+          aria-label={taskT('clearFilter')}
           width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"
           onClick={(event) => { event.stopPropagation(); setOpen(false); onChange(''); setDraft(''); setTyped(false) }}
         >
@@ -273,12 +276,12 @@ export function ComboBox({ value, options, onChange, placeholder, freeText = tru
             onMouseEnter={() => setActive(index)}
             onClick={() => commit(option)}
           >
-            <span className="set-select-option">{option}</span>
+            <span className="set-select-option">{optionLabel?.(option) ?? option}</span>
           </button>
         ))}
         {filtered.length === 0 && (
           <div className="combo-empty">
-            {freeText && draft.trim() ? `回车使用「${draft.trim()}」` : '无匹配结果'}
+            {freeText && draft.trim() ? taskT('useValue', { value: draft.trim() }) : taskT('noResults')}
           </div>
         )}
       </Popover>

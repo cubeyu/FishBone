@@ -1,3 +1,5 @@
+import { taskT } from '../../messages/tasks'
+import { getLocale } from '../../i18n'
 import type { TrendDay, TrendSeriesDef } from '../HomeTrendChart'
 
 /**
@@ -86,42 +88,54 @@ export function toStats(repos: GitSummaryRepo[]): MultiStats {
 
 export const fmtLines = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n))
 
-/** 相对时间：最近提交的「x 分钟前」 */
+/** 相对时间格式器按语言复用，避免仓库列表逐行创建实例。 */
+const relativeFormatters = new Map<string, Intl.RelativeTimeFormat>()
+
+/** 相对时间：输入最近提交毫秒时间，返回当前语言的时间描述。 */
 export function relativeTime(ts: number | null): string {
   if (!ts) return '—'
   const diff = Date.now() - ts
-  if (diff < 3600000) return `${Math.max(1, Math.floor(diff / 60000))} 分钟前`
-  if (diff < 86400000) return `${Math.floor(diff / 3600000)} 小时前`
-  return `${Math.floor(diff / 86400000)} 天前`
+  /** 最近一分钟至少显示一分钟，沿用原有分档边界。 */
+  const minutes = Math.max(1, Math.floor(diff / 60000))
+  /** 当前语言对应的缓存项仅在首次使用时创建。 */
+  const locale = getLocale()
+  if (!relativeFormatters.has(locale)) relativeFormatters.set(locale, new Intl.RelativeTimeFormat(locale, { numeric: 'always' }))
+  const formatter = relativeFormatters.get(locale)!
+  if (diff < 3600000) return formatter.format(-minutes, 'minute')
+  if (diff < 86400000) return formatter.format(-Math.floor(diff / 3600000), 'hour')
+  return formatter.format(-Math.floor(diff / 86400000), 'day')
 }
 
 /* ── 趋势图常量 ────────────────────────────────────────────────────── */
 
+/** 旧消费者的星期索引常量保持兼容；实际界面星期由 Intl 根据当前语言生成。 */
 export const DAY_LABEL = ['日', '一', '二', '三', '四', '五', '六']
 
 /* 代码曲线的三维度：提交次数量纲小走左轴，新增/删除行数走右轴 */
 export const CODE_SERIES: readonly TrendSeriesDef[] = [
-  { key: 'commits', label: '提交', unit: '次' },
-  { key: 'additions', label: '新增', unit: '行', axis: 'right' },
-  { key: 'deletions', label: '删除', unit: '行', axis: 'right' },
+  { key: 'commits', get label() { return taskT('commits') }, get unit() { return taskT('times') } },
+  { key: 'additions', get label() { return taskT('additions') }, get unit() { return taskT('lines') }, axis: 'right' },
+  { key: 'deletions', get label() { return taskT('deletions') }, get unit() { return taskT('lines') }, axis: 'right' },
 ]
 
 /** 时间窗选项：1 天 = 小时点，7/30 天 = 日点 */
 export const TREND_RANGES = [
-  { days: 1, label: '1 天' },
-  { days: 7, label: '7 天' },
-  { days: 30, label: '30 天' },
+  { days: 1, get label() { return taskT('oneDay') } },
+  { days: 7, get label() { return taskT('sevenDays') } },
+  { days: 30, get label() { return taskT('thirtyDays') } },
 ] as const
 export type TrendDays = (typeof TREND_RANGES)[number]['days']
 
 /** 把 git 日统计转成 HomeTrendChart 需要的行：label 月/日、weekday 周几 */
 export function toTrendDays(days: DayStats[]): TrendDay[] {
+  /** 单次转换复用星期格式器，避免每个数据点创建 Intl。 */
+  const weekdayFormatter = new Intl.DateTimeFormat(getLocale(), { weekday: 'short' })
   return days.map((d) => {
     const date = new Date(`${d.day}T00:00:00`)
     return {
       key: d.day,
       label: d.day.slice(5).replace('-', '/'),
-      weekday: `周${DAY_LABEL[date.getDay()]}`,
+      weekday: weekdayFormatter.format(date),
       commits: d.commits,
       additions: d.additions,
       deletions: d.deletions,

@@ -1,3 +1,4 @@
+import { settingsT as t } from '../messages/settings'
 import React, { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 
@@ -13,12 +14,12 @@ export function OfficialWebsite() {
     setError('')
     try {
       const result = await window.desktopApi?.app.openUrl(website)
-      if (!result || 'error' in result) setError('无法打开官网，请稍后重试。')
-    } catch { setError('无法打开官网，请稍后重试。') }
+      if (!result || 'error' in result) setError(t('couldNotOpenTheWebsiteTryAgainLater'))
+    } catch { setError(t('couldNotOpenTheWebsiteTryAgainLater')) }
   }
   return <div className="set-item">
-    <div><div className="t">官网</div>{error && <p role="alert">{error}</p>}</div>
-    <button type="button" className="set-btn" onClick={openWebsite}>打开官网</button>
+    <div><div className="t">{t('website')}</div>{error && <p role="alert">{error}</p>}</div>
+    <button type="button" className="set-btn" onClick={openWebsite}>{t('openWebsite')}</button>
   </div>
 }
 
@@ -47,41 +48,41 @@ function Feedback({ service }: { service: Service }) {
       setOpen(false)
       setShowThanks(true)
       setContent(''); setName(''); setEmail('')
-    } catch { setStatus('未能确认发送结果。你的草稿仍在此处。') }
+    } catch { setStatus(t('couldNotConfirmDeliveryYourDraftIsStillHere')) }
     finally { setBusy(false) }
   }
-  return <><div className="set-caption">意见反馈</div>
+  return <><div className="set-caption">{t('feedback')}</div>
     <div className="set-group"><div className="set-item">
-      <div className="t">问题与建议</div>
-      <button className="set-btn" onClick={() => { setShowThanks(false); setStatus(''); setOpen(true) }}>填写反馈</button>
+      <div className="t">{t('issuesAndSuggestions')}</div>
+      <button className="set-btn" onClick={() => { setShowThanks(false); setStatus(''); setOpen(true) }}>{t('writeFeedback')}</button>
     </div></div>
     {createPortal(
       <div className={showThanks ? 'feedback-toast' : undefined} role="status">
-        {showThanks && '感谢您的反馈'}
+        {showThanks && t('thankYouForYourFeedback')}
       </div>,
       document.body,
     )}
-    <Modal open={open} title="意见反馈" closable={!busy} onClose={() => { if (!busy) { setOpen(false); setStatus('') } }}>
+    <Modal open={open} title={t('feedback')} closable={!busy} onClose={() => { if (!busy) { setOpen(false); setStatus('') } }}>
     <form className="tp-form" onSubmit={submit}>
     <div className="field">
-      <label htmlFor="feedback-content">反馈内容</label>
+      <label htmlFor="feedback-content">{t('feedback2')}</label>
       <textarea id="feedback-content" autoFocus required aria-describedby="feedback-hint" maxLength={feedbackLimits.maxContent} disabled={busy} value={content} onChange={e => setContent(e.target.value)} rows={4}/>
-      <small id="feedback-hint" className="hint">{content.trim() && issue ? issue : `反馈内容需 ${feedbackLimits.minContent}–${feedbackLimits.maxContent} 个字符`}</small>
+      <small id="feedback-hint" className="hint">{content.trim() && issue ? issue : t('feedbackMustBeCharacters', { min: feedbackLimits.minContent, max: feedbackLimits.maxContent })}</small>
     </div>
     <div className="field">
-      <label htmlFor="feedback-name">称呼（可用昵称）</label>
+      <label htmlFor="feedback-name">{t('nameOrNickname')}</label>
       <input id="feedback-name" required maxLength={feedbackLimits.maxName} disabled={busy} value={name} onChange={e => setName(e.target.value)}/>
     </div>
     <div className="field">
-      <label htmlFor="feedback-email">邮箱（选填）</label>
+      <label htmlFor="feedback-email">{t('emailOptional')}</label>
       <input id="feedback-email" type="email" maxLength={254} disabled={busy} value={email} onChange={e => setEmail(e.target.value)}/>
     </div>
-    <div className="modal-actions"><button type="submit" className="btn-primary" disabled={busy || Boolean(issue)}>{busy ? '发送中…' : '发送反馈'}</button></div>
+    <div className="modal-actions"><button type="submit" className="btn-primary" disabled={busy || Boolean(issue)}>{busy ? t('sending') : t('sendFeedback')}</button></div>
     {status && <p role="status">{status}</p>}
   </form></Modal></>
 }
 
 export function TaokoPlaySettings() {
   const service = window.desktopApi?.taokoplay
-  return <div className="tp-settings">{service ? <Feedback service={service}/> : <p role="status">当前运行环境无法连接桌面服务。</p>}</div>
+  return <div className="tp-settings">{service ? <Feedback service={service}/> : <p role="status">{t('theDesktopServiceIsUnavailableInThisEnvironment')}</p>}</div>
 }

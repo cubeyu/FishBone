@@ -1,3 +1,4 @@
+import { t } from '../../messages/dashboard'
 import { IconCloudDownload } from '@tabler/icons-react'
 import { useEffect, useMemo, useState } from 'react'
 import { isProjectIconUrl, type Project } from '../../../shared/models'
@@ -92,22 +93,22 @@ export function CockpitCodePage({ projects }: Props) {
       <div className="cockpit calls-page">
       <section className="dash-panel dash-code-empty">
         <div className="dash-git-bind">
-          <span>在项目「编辑项目 → 开发配置」里绑定本地 Git 仓库后，这里汇总所有项目的提交与代码量。</span>
+          <span>{t('bindAllReposHint')}</span>
         </div>
       </section>
       </div>
     )
   }
 
-  if (loading && !stats) return <div className="cockpit calls-page"><p className="dash-git-hint">正在汇总各项目代码…</p></div>
+  if (loading && !stats) return <div className="cockpit calls-page"><p className="dash-git-hint">{t('loadingCode')}</p></div>
 
   if (error || !stats) {
     return (
       <div className="cockpit calls-page">
       <section className="dash-panel">
         <div className="dash-git-bind">
-          <span className="dash-git-error">{error || '仓库数据还没采集完成'}</span>
-          <span>刚绑定的仓库几分钟内会自动采集，或点右上角「同步」立即采集；若一直提示，再到各项目的「编辑项目 → 开发配置」检查路径。</span>
+          <span className="dash-git-error">{error || t('repoPending')}</span>
+          <span>{t('collectAllReposHint')}</span>
         </div>
       </section>
       </div>
@@ -127,16 +128,16 @@ export function CockpitCodePage({ projects }: Props) {
      实际需要留余量（约 1160px 面板下各列都放得下，箭头不被列宽截掉）；首列左留
      项目图标位（26px + 9px 间距），名称列宽 173px 下文字仍有 138px */
   const columns: GroupedColumn[] = [
-    { key: 'name', label: '项目 / 仓库', width: 'minmax(173px, 2fr)', align: 'left', sortable: true },
-    { key: 'todayCommits', label: '今日提交(次)', width: 'minmax(85px, 0.85fr)', sortable: true },
-    { key: 'todayAdd', label: '今日新增(行)', width: 'minmax(85px, 0.85fr)', sortable: true },
-    { key: 'todayDel', label: '今日删除(行)', width: 'minmax(85px, 0.85fr)', sortable: true },
-    { key: 'commits30d', label: '30 天提交(次)', width: 'minmax(90px, 0.9fr)', sortable: true },
-    { key: 'dirtyFiles', label: '未提交文件(个)', width: 'minmax(95px, 0.95fr)', sortable: true },
-    { key: 'dirtyAdd', label: '其中新增(行)', width: 'minmax(85px, 0.85fr)', sortable: true },
-    { key: 'dirtyDel', label: '其中删除(行)', width: 'minmax(85px, 0.85fr)', sortable: true },
-    { key: 'last', label: '最近提交', width: 'minmax(64px, 0.7fr)', sortable: true },
-    { key: 'updated', label: '更新时间', width: 'minmax(64px, 0.7fr)', sortable: true },
+    { key: 'name', label: t('projectRepo'), width: 'minmax(173px, 2fr)', align: 'left', sortable: true },
+    { key: 'todayCommits', label: t('todayCommitsColumn'), width: 'minmax(85px, 0.85fr)', sortable: true },
+    { key: 'todayAdd', label: t('todayAdditionsColumn'), width: 'minmax(85px, 0.85fr)', sortable: true },
+    { key: 'todayDel', label: t('todayDeletionsColumn'), width: 'minmax(85px, 0.85fr)', sortable: true },
+    { key: 'commits30d', label: t('monthCommitsColumn'), width: 'minmax(90px, 0.9fr)', sortable: true },
+    { key: 'dirtyFiles', label: t('uncommittedFiles'), width: 'minmax(95px, 0.95fr)', sortable: true },
+    { key: 'dirtyAdd', label: t('uncommittedAdditions'), width: 'minmax(85px, 0.85fr)', sortable: true },
+    { key: 'dirtyDel', label: t('uncommittedDeletions'), width: 'minmax(85px, 0.85fr)', sortable: true },
+    { key: 'last', label: t('lastCommit'), width: 'minmax(64px, 0.7fr)', sortable: true },
+    { key: 'updated', label: t('updatedAt'), width: 'minmax(64px, 0.7fr)', sortable: true },
   ]
   const separatorsBefore = ['todayCommits', 'dirtyFiles', 'last']
 
@@ -165,14 +166,14 @@ export function CockpitCodePage({ projects }: Props) {
               <span className="h-icon" aria-hidden="true">
                 {project && isProjectIconUrl(project.icon)
                   ? <img src={project.icon} alt="" />
-                  : ((project?.icon?.trim() || project?.name?.slice(0, 1) || repo.name.slice(0, 1)) || '项')}
+                  : ((project?.icon?.trim() || project?.name?.slice(0, 1) || repo.name.slice(0, 1)) || t('items'))}
               </span>
               <span className="dash-code-cell-name">
                 <b>{repo.name}</b>
                 <span className="dash-code-branch">
                   <em>{project?.name ? `${project.name} · ` : ''}{repo.branch ?? '—'}</em>
-                  {repo.ahead != null && repo.ahead > 0 && <i className="up" title={`本地领先上游 ${repo.ahead} 个提交未推送`}>↑{repo.ahead}</i>}
-                  {repo.behind != null && repo.behind > 0 && <i className="down" title={`上游有 ${repo.behind} 个提交未拉取`}>↓{repo.behind}</i>}
+                  {repo.ahead != null && repo.ahead > 0 && <i className="up" title={t('unpushedCommits', { p0: repo.ahead })}>↑{repo.ahead}</i>}
+                  {repo.behind != null && repo.behind > 0 && <i className="down" title={t('unpulledCommits', { p0: repo.behind })}>↓{repo.behind}</i>}
                 </span>
               </span>
             </span>
@@ -206,18 +207,18 @@ export function CockpitCodePage({ projects }: Props) {
         name: (
           <span className="dash-code-cell-name">
             <b>{item.path.split('/').pop() || item.path}</b>
-            <em className="dash-code-branch-err">不可用 · {item.error}</em>
+            <em className="dash-code-branch-err">{t('unavailablePrefix')}{item.error}</em>
           </span>
         ),
       },
     })),
   ]
 
-  const headline = `${boundProjects} 个项目 · ${stats.repos.length} 个仓库的代码动态`
+  const headline = t('codeActivitySummary', { p0: boundProjects, p1: stats.repos.length })
   const summaryLine = [
-    `今日 ${stats.today.commits} 次提交`,
-    stats.commits30d ? `近 30 天 ${stats.commits30d} 次` : '',
-    uncommittedRepos.length ? `${uncommittedRepos.length} 个仓库有未提交` : '工作区干净',
+    t('todayCommitsCount', { p0: stats.today.commits }),
+    stats.commits30d ? t('monthCommitsCount', { p0: stats.commits30d }) : '',
+    uncommittedRepos.length ? t('uncommittedRepos', { p0: uncommittedRepos.length }) : t('cleanWorkspace'),
   ].filter(Boolean).join(' · ')
 
   return (
@@ -225,7 +226,7 @@ export function CockpitCodePage({ projects }: Props) {
       {/* 标题区：与待办页同构（眉题日期 + 大标题 + 副标题 + 右侧刷新） */}
       <header className="calls-head cockpit-head-row">
         <div className="cockpit-head-text">
-          <h1>代码</h1>
+          <h1>{t('code')}</h1>
           <p className="cockpit-sub">{summaryLine}</p>
         </div>
         <div className="calls-actions">
@@ -241,33 +242,33 @@ export function CockpitCodePage({ projects }: Props) {
                 .finally(() => { setSyncing(false); setSyncProgress(null) })
             }}
             title={syncing && syncProgress?.current
-              ? `正在采集 ${syncProgress.current.split('/').pop()}…`
-              : '立即同步全部仓库：拉取最新 git 状态并更新快照'}
+              ? t('collectingRepo', { p0: syncProgress.current.split('/').pop() ?? syncProgress.current })
+              : t('syncAllHint')}
           >
             <IconCloudDownload size={14} aria-hidden="true" />
             {syncing
-              ? (syncProgress && syncProgress.total > 0 ? `同步中 ${syncProgress.done}/${syncProgress.total}` : '同步中…')
-              : '同步'}
+              ? (syncProgress && syncProgress.total > 0 ? t('syncProgress', { p0: syncProgress.done, p1: syncProgress.total }) : t('syncing'))
+              : t('sync')}
           </button>
         </div>
       </header>
 
       {/* KPI 行：跨项目汇总（公共 StatCards，与调用页同卡） */}
-      <StatCards ariaLabel="代码统计指标" items={[
-        { key: 'commit', label: '今日提交（次）', value: String(stats.today.commits), sub: `近 7 天 ${stats.days.reduce((sum, d) => sum + d.commits, 0)} 次`, spark, sparkTone: 'commit' },
-        { key: 'add', label: '今日新增（行）', value: `+${fmtLines(stats.today.additions)}`, tone: 'add', sub: `${uncommittedRepos.length ? `${uncommittedRepos.length} 个仓库有未提交` : '工作区干净'}` },
-        { key: 'del', label: '今日删除（行）', value: `−${fmtLines(stats.today.deletions)}`, tone: 'del', sub: '按行统计，不含二进制' },
-        { key: '30d', label: '近 30 天提交（次）', value: String(stats.commits30d), sub: `平均 ${(stats.commits30d / 30).toFixed(1)} 次/天` },
-        { key: 'repo', label: '仓库（个）', value: String(stats.repos.length), sub: `${boundProjects} 个项目${stats.errors.length ? ` · ${stats.errors.length} 个不可用` : ' · 全部可用'}` },
+      <StatCards ariaLabel={t('codeStats')} items={[
+        { key: 'commit', label: t('todayCommits'), value: String(stats.today.commits), sub: t('weekCommitsCount', { p0: stats.days.reduce((sum, d) => sum + d.commits, 0) }), spark, sparkTone: 'commit' },
+        { key: 'add', label: t('todayAdditions'), value: `+${fmtLines(stats.today.additions)}`, tone: 'add', sub: `${uncommittedRepos.length ? t('uncommittedRepos', { p0: uncommittedRepos.length }) : t('cleanWorkspace')}` },
+        { key: 'del', label: t('todayDeletions'), value: `−${fmtLines(stats.today.deletions)}`, tone: 'del', sub: t('lineStatsHint') },
+        { key: '30d', label: t('monthCommits'), value: String(stats.commits30d), sub: t('averageCommits', { p0: (stats.commits30d / 30).toFixed(1) }) },
+        { key: 'repo', label: t('repositoriesCount'), value: String(stats.repos.length), sub: t('projectCount', { p0: boundProjects, p1: stats.errors.length ? t('unavailableSuffix', { p0: stats.errors.length }) : t('allAvailableSuffix') }) },
       ]} />
 
       {/* 代码趋势：时间窗 1 天（小时点）/ 7 天 / 30 天 */}
       <section className="dash-main dash-code-main">
         <div className="dash-panel dash-panel--wide">
           <div className="dash-panel-head">
-            <span className="dash-panel-title">代码趋势</span>
+            <span className="dash-panel-title">{t('codeTrend')}</span>
             <span className="dash-panel-tools dash-trend-tools">
-              <span className="dash-range" role="group" aria-label="趋势时间窗">
+              <span className="dash-range" role="group" aria-label={t('trendWindow')}>
                 {TREND_RANGES.map((item) => (
                   <button
                     type="button"
@@ -275,18 +276,18 @@ export function CockpitCodePage({ projects }: Props) {
                     className={trendDays === item.days ? 'active' : ''}
                     aria-pressed={trendDays === item.days}
                     onClick={() => setTrendDays(item.days)}
-                  >{item.label}</button>
+                  >{t('lastDays', { p0: item.days })}</button>
                 ))}
               </span>
-              <em className="dash-git-meta">最近提交 {relativeTime(stats.lastCommitAt)}</em>
+              <em className="dash-git-meta">{t('lastCommit')}{relativeTime(stats.lastCommitAt)}</em>
             </span>
           </div>
           <HomeTrendChart
             days={trendChartData}
             series={CODE_SERIES}
-            noun="代码活动"
-            rangeLabel={trendDays === 1 ? '最近 24 小时' : `最近 ${trendDays} 天`}
-            emptyHint="这个时间窗内没有提交，提交后这里会画出曲线"
+            noun={t('codeActivity')}
+            rangeLabel={trendDays === 1 ? t('last24Hours') : t('lastDays', { p0: trendDays })}
+            emptyHint={t('noCommitsHint')}
             hiddenKeys={hiddenSeries}
             onToggleKey={toggleSeries}
           />
@@ -307,9 +308,9 @@ export function CockpitCodePage({ projects }: Props) {
         columns={columns}
         separatorsBefore={separatorsBefore}
         rows={rows}
-        ariaLabel="各项目仓库的提交与未提交统计"
+        ariaLabel={t('allRepoStats')}
         className="dash-code-repos"
-        emptyText="没有可统计的仓库"
+        emptyText={t('noRepos')}
         defaultSort={{ key: 'commits30d', dir: 'desc' }}
       />
     </div>

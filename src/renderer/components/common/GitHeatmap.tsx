@@ -1,3 +1,5 @@
+import { taskT } from '../../messages/tasks'
+import { useLocale } from '../../use-locale'
 import { useEffect, useMemo, useState } from 'react'
 import { Popover } from './Popover'
 
@@ -15,8 +17,6 @@ interface Props {
   repoLabels?: Record<string, string>
 }
 
-const DAY_LABEL = ['日', '一', '二', '三', '四', '五', '六']
-const MONTH_LABEL = ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月']
 
 /** 色阶阈值（按当日提交数的四分位计算） */
 function levelOf(commits: number, thresholds: [number, number, number]): 0 | 1 | 2 | 3 | 4 {
@@ -33,6 +33,10 @@ function levelOf(commits: number, thresholds: [number, number, number]): 0 | 1 |
  * hover 出卡片（日期/提交数/增删行）。数据走 git:heatmap（快照优先回退 git）。
  */
 export function GitHeatmap({ repoPaths, repoLabels }: Props) {
+  /** 语言只刷新展示派生值，不参与统计查询或轮询依赖。 */
+  const locale = useLocale()
+  /** 月份与星期格式器随语言更新，避免逐格重复创建。 */
+  const calendar = useMemo(() => ({ month: new Intl.DateTimeFormat(locale, { month: 'short' }), weekday: new Intl.DateTimeFormat(locale, { weekday: 'short' }) }), [locale])
   const [total, setTotal] = useState(0)
   const [daily, setDaily] = useState<HeatmapPoint[]>([])
   const [perRepo, setPerRepo] = useState<Array<{ path: string; name: string; daily: number[] }>>([])
@@ -40,7 +44,8 @@ export function GitHeatmap({ repoPaths, repoLabels }: Props) {
   const [range, setRange] = useState<90 | 365>(365)
   const [loading, setLoading] = useState(true)
   const [pending, setPending] = useState(false)
-  const [error, setError] = useState('')
+  /** 原始诊断保留原文；本地兜底文案在渲染时按语言生成。 */
+  const [error, setError] = useState<string | true>('')
   const [hover, setHover] = useState<{
     cell: { day: string; point: HeatmapPoint | null; level: 0 | 1 | 2 | 3 | 4 }
     /** 视口坐标锚点（格子中心），tooltip 走 Popover portal 到 body，不被表格/面板遮挡 */
@@ -78,12 +83,12 @@ export function GitHeatmap({ repoPaths, repoLabels }: Props) {
               pollTimer = setTimeout(() => fetchOnce(attempt + 1), POLL_MS)
             }
           } else {
-            setDaily([]); setError(result?.error ?? '读取失败'); setPending(false); setLoading(false)
+            setDaily([]); setError(result?.error || true); setPending(false); setLoading(false)
           }
         })
         .catch(() => {
           if (!alive) return
-          setDaily([]); setError('读取失败'); setPending(false); setLoading(false)
+          setDaily([]); setError(true); setPending(false); setLoading(false)
         })
     }
     setLoading(true)
@@ -138,12 +143,12 @@ export function GitHeatmap({ repoPaths, repoLabels }: Props) {
       const month = Number(entry.day.slice(5, 7)) - 1
       if (month !== lastMonth) {
         const col = weeks.findIndex((week) => week.some((c) => c && c.day === entry.day))
-        if (col >= 0) marks.push({ label: MONTH_LABEL[month], col })
+        if (col >= 0) marks.push({ label: calendar.month.format(new Date(`${entry.day}T00:00:00`)), col })
         lastMonth = month
       }
     }
     return marks
-  }, [daily, weeks])
+  }, [daily, weeks, calendar])
 
   if (repoPaths.length === 0) return null
 
@@ -151,11 +156,11 @@ export function GitHeatmap({ repoPaths, repoLabels }: Props) {
     <section className="dash-panel dash-heatmap" data-pending={pending ? 'true' : 'false'}>
       <div className="dash-panel-head">
         <span className="dash-panel-title">
-          提交热力图
-          <em className="dash-heatmap-total">近 {range === 90 ? '90' : '365'} 天 {total} 次提交</em>
-          {pending && <em className="dash-git-meta">历史数据后台补算中，稍后自动完整…</em>}
+          {taskT('commitHeatmap')}
+          <em className="dash-heatmap-total">{taskT('heatmapTotal', { days: range, count: total })}</em>
+          {pending && <em className="dash-git-meta">{taskT('heatmapPending')}</em>}
         </span>
-        <span className="dash-panel-tools dash-range" role="group" aria-label="热力图时间窗">
+        <span className="dash-panel-tools dash-range" role="group" aria-label={taskT('heatmapRange')}>
           {([90, 365] as const).map((value) => (
             <button
               type="button"
@@ -163,18 +168,18 @@ export function GitHeatmap({ repoPaths, repoLabels }: Props) {
               className={range === value ? 'active' : ''}
               aria-pressed={range === value}
               onClick={() => setRange(value)}
-            >{value === 90 ? '90 天' : '1 年'}</button>
+            >{value === 90 ? taskT('ninetyDays') : taskT('oneYear')}</button>
           ))}
         </span>
       </div>
 
       {loading ? (
-        <p className="dash-git-hint">正在统计…</p>
+        <p className="dash-git-hint">{taskT('calculating')}</p>
       ) : error && daily.length === 0 ? (
-        <p className="dash-git-hint">{error}</p>
+        <p className="dash-git-hint">{error === true ? taskT('readFailed') : error}</p>
       ) : (
         <div className="dash-heatmap-scroll">
-          <div className="dash-heatmap-grid" role="img" aria-label={`近 ${range} 天 ${total} 次提交的热力图`}>
+          <div className="dash-heatmap-grid" role="img" aria-label={taskT('heatmapAria', { days: range, count: total })}>
             {/* 月份标签行：与格子行同一套列宽，标签落在每月首日所在列（左对齐 = 对齐月起点） */}
             <div className="dash-heatmap-row is-months" style={{ gridTemplateColumns: `34px repeat(${weeks.length}, 1fr)` }}>
               <span className="dash-heatmap-dow" />
@@ -193,7 +198,7 @@ export function GitHeatmap({ repoPaths, repoLabels }: Props) {
                 key={dow}
                 style={{ gridTemplateColumns: `34px repeat(${weeks.length}, 1fr)` }}
               >
-                {(row % 2 === 0) && <span className="dash-heatmap-dow">周{DAY_LABEL[dow]}</span>}
+                {(row % 2 === 0) && <span className="dash-heatmap-dow">{calendar.weekday.format(new Date(2026, 0, 4 + dow))}</span>}
                 {(row % 2 !== 0) && <span className="dash-heatmap-dow" />}
                 {weeks.map((week, col) => {
                   const cell = week[row]
@@ -227,11 +232,11 @@ export function GitHeatmap({ repoPaths, repoLabels }: Props) {
             ))}
             {/* 图例 */}
             <div className="dash-heatmap-legend">
-              <span>少</span>
+              <span>{taskT('less')}</span>
               {[0, 1, 2, 3, 4].map((level) => (
                 <span className={`dash-heatmap-cell l${level}`} key={level} />
               ))}
-              <span>多</span>
+              <span>{taskT('more')}</span>
             </div>
           </div>
         </div>
@@ -250,16 +255,16 @@ export function GitHeatmap({ repoPaths, repoLabels }: Props) {
         {hover && (
           <div className="dash-heatmap-tip" role="tooltip">
             <div className="dash-heatmap-tip-day">
-              {hover.cell.day} 周{DAY_LABEL[new Date(`${hover.cell.day}T00:00:00`).getDay()]}
+              {hover.cell.day} {calendar.weekday.format(new Date(`${hover.cell.day}T00:00:00`))}
               {!hover.cell.point && (
                 <em className="dash-heatmap-tip-out">
-                  {hover.cell.day > todayKey ? '（未来）' : '（窗口外）'}
+                  {hover.cell.day > todayKey ? taskT('future') : taskT('outsideRange')}
                 </em>
               )}
             </div>
             {hover.cell.point ? (
               <div className="dash-heatmap-tip-num">
-                {hover.cell.point.commits} 次提交
+                {taskT('commitsCount', { count: hover.cell.point.commits })}
                 {hover.cell.point.additions > 0 || hover.cell.point.deletions > 0 ? (
                   <span className="dash-heatmap-tip-delta">
                     <em className="is-add">+{hover.cell.point.additions}</em>
@@ -268,7 +273,7 @@ export function GitHeatmap({ repoPaths, repoLabels }: Props) {
                 ) : null}
               </div>
             ) : (
-              <div className="dash-heatmap-tip-num is-zero">无提交数据</div>
+              <div className="dash-heatmap-tip-num is-zero">{taskT('noCommits')}</div>
             )}
             {/* 多仓拆分：项目绑了多个仓就显示（单仓项目的合计就是它本身，不重复）；
                 每仓一行只列当日有提交的仓，跨仓时显示「项目 · 仓库」 */}
@@ -277,7 +282,7 @@ export function GitHeatmap({ repoPaths, repoLabels }: Props) {
                 {hover.repos.map((r) => (
                   <span className="dash-heatmap-tip-repo" key={r.label}>
                     <em>{r.label}</em>
-                    <b>{r.commits} 次</b>
+                    <b>{taskT('timesCount', { count: r.commits })}</b>
                   </span>
                 ))}
               </div>

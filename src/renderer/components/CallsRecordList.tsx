@@ -1,21 +1,22 @@
+import { settingsT as t } from '../messages/settings'
 import type { CallRecord, KnowledgeOperation } from '../../shared/activity'
 import { isProjectIconUrl, type Project } from '../../shared/models'
 import { ACTION_LABELS } from './CallRecordStats.labels'
 
-/** 与明细列表 / 项目抽屉共用的中文标签 */
+/** 与明细列表、项目抽屉共用的显示标签，业务值保持不变。 */
 export const SUBJECT_LABELS: Record<string, string> = {
-  vault: '知识库', folder: '文件夹', document: '文档', version: '版本', build: '测试包',
-  task: '需求 / BUG', inspiration: '灵感', project: '项目', other: '其他',
+  get vault() { return t('knowledgeBase') }, get folder() { return t('folder') }, get document() { return t('documents') }, get version() { return t('version') }, get build() { return t('testBuild') },
+  get task() { return t('requirementsBugs') }, get inspiration() { return t('ideas') }, get project() { return t('project') }, get other() { return t('other') },
 }
 
 export const PHASE_LABELS: Record<string, string> = {
-  started: '进行中', succeeded: '成功', failed: '失败', partial: '部分成功', unknown: '已中断',
+  get started() { return t('inProgress') }, get succeeded() { return t('succeeded') }, get failed() { return t('failed') }, get partial() { return t('partiallySucceeded') }, get unknown() { return t('interrupted') },
 }
 
 export const KNOWLEDGE_LABELS: Record<KnowledgeOperation, string> = {
-  read_document: '读取文档',
-  list_documents: '列出文档',
-  search_documents: '搜索文档',
+  get read_document() { return t('readDocument') },
+  get list_documents() { return t('listDocuments') },
+  get search_documents() { return t('searchDocuments') },
 }
 
 export function canOpenRecord(item: CallRecord): boolean {
@@ -36,7 +37,7 @@ export function formatCallTime(timestamp: number): string {
 export function callActionLabel(item: CallRecord): string {
   return item.knowledgeOperation
     ? KNOWLEDGE_LABELS[item.knowledgeOperation]
-    : `${ACTION_LABELS[item.action] ?? item.action}${SUBJECT_LABELS[item.subject] ?? ''}`
+    : t('actionSubject', { action: ACTION_LABELS[item.action] ?? item.action, subject: SUBJECT_LABELS[item.subject] ?? '' })
 }
 
 interface Props {
@@ -60,21 +61,21 @@ interface Props {
  * 调用流水列表（公共）：明细页与项目抽屉共用同一套行渲染与样式，
  * 差异只通过 props 表达——是否显示项目列、点条目行为、空态文案。
  */
-export function CallsRecordList({ items, projects, showProject = true, onOpenRecord, emptyText = '当前筛选条件下没有调用记录。', loading = false, variantClass, footer }: Props) {
+export function CallsRecordList({ items, projects, showProject = true, onOpenRecord, emptyText = t('noCallRecordsMatchTheCurrentFilters2'), loading = false, variantClass, footer }: Props) {
   const projectsById = new Map(projects.map((project) => [project.id, project]))
   /* 表头：复用 calls-row 的 grid 保证列对齐，列随 showProject 增减「项目」列（文案与项目抽屉表头一致） */
   const head = (
     <div className="calls-row calls-table-head" role="presentation">
-      <span className="calls-time">时间</span>
-      <span className="calls-phase">状态</span>
-      <span className="calls-client">凭证</span>
-      <span className="calls-action">动作</span>
-      {showProject && <span className="calls-project">项目</span>}
+      <span className="calls-time">{t('time')}</span>
+      <span className="calls-phase">{t('status')}</span>
+      <span className="calls-client">{t('credential')}</span>
+      <span className="calls-action">{t('action')}</span>
+      {showProject && <span className="calls-project">{t('project')}</span>}
     </div>
   )
   const shellClass = `calls-list${variantClass ? ` ${variantClass}` : ''}`
   if (loading && items.length === 0) {
-    return <div className={shellClass}>{head}<p className="calls-empty" role="status">正在读取调用记录…</p></div>
+    return <div className={shellClass}>{head}<p className="calls-empty" role="status">{t('loadingCallRecords')}</p></div>
   }
   if (items.length === 0) {
     return <div className={shellClass}>{head}<p className="calls-empty">{emptyText}</p></div>
@@ -89,7 +90,7 @@ export function CallsRecordList({ items, projects, showProject = true, onOpenRec
           <div className="calls-row" role="listitem" key={item.id}>
             <span className="calls-time">{formatCallTime(item.updatedAt)}</span>
             <span className={`calls-phase ${item.phase}`}>{PHASE_LABELS[item.phase]}</span>
-            <span className="calls-client" title={item.client ?? '未知来源'}>{item.client ?? (item.source === 'gui' ? '桌面端' : '未知来源')}</span>
+            <span className="calls-client" title={item.client ?? t('unknownSource')}>{item.client ?? (item.source === 'gui' ? t('desktop') : t('unknownSource'))}</span>
             {(() => {
               const label = callActionLabel(item)
               const openable = Boolean(onOpenRecord) && canOpenRecord(item)
@@ -105,8 +106,8 @@ export function CallsRecordList({ items, projects, showProject = true, onOpenRec
                 <button
                   type="button"
                   className="calls-action calls-action-link"
-                  title="打开这条记录对应的对象"
-                  aria-label={`打开${label}`}
+                  title={t('openTheItemAssociatedWithThisRecord')}
+                  aria-label={t('open', { label: label })}
                   onClick={() => onOpenRecord?.(item)}
                 >
                   <span className="calls-action-label">{label}<span className="calls-open" aria-hidden="true">↗</span></span>
@@ -120,7 +121,7 @@ export function CallsRecordList({ items, projects, showProject = true, onOpenRec
                   <span className="p-icon" aria-hidden="true">
                     {isProjectIconUrl(project.icon)
                       ? <img src={project.icon} alt="" />
-                      : project.icon?.trim() || project.name.slice(0, 1) || '项'}
+                      : project.icon?.trim() || project.name.slice(0, 1) || t('items')}
                   </span>
                 )}
                 <span className="calls-project-name">{project?.name || '—'}</span>
@@ -145,7 +146,7 @@ export function CallsTodoList({ items, onOpenRecord }: {
   onOpenRecord?: (record: CallRecord) => void
 }) {
   if (items.length === 0) {
-    return <p className="calls-empty">当前筛选条件下该项目没有调用记录。</p>
+    return <p className="calls-empty">{t('noCallRecordsForThisProjectMatchTheCurrent')}</p>
   }
   return (
     <div className="calls-todo-list" role="list">
@@ -158,14 +159,14 @@ export function CallsTodoList({ items, onOpenRecord }: {
             className={`calls-todo${openable ? ' openable' : ''}`}
             role="listitem"
             key={item.id}
-            title={openable ? '打开这条记录对应的对象' : undefined}
+            title={openable ? t('openTheItemAssociatedWithThisRecord') : undefined}
             onClick={() => { if (openable) onOpenRecord?.(item) }}
           >
             <span className={`calls-todo-icon ${item.domain}`}>{action.slice(0, 2)}</span>
             <span className="calls-todo-body">
               <span className="calls-todo-title">{action}</span>
               <span className="calls-todo-meta">
-                <span className="pdot" />{item.client ?? (item.source === 'gui' ? '桌面端' : '未知来源')}
+                <span className="pdot" />{item.client ?? (item.source === 'gui' ? t('desktop') : t('unknownSource'))}
                 {item.documentPath && (
                   <>
                     <span className="sep">·</span>

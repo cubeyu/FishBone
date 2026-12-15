@@ -1,3 +1,5 @@
+import { formatIdeaDate, ideasT as t } from '../../messages/ideas'
+import { enumLabel } from '../../i18n'
 import React, { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { INSPIRATION_STATUS, INSPIRATION_STATUS_LABELS, type Inspiration, type InspirationStatus, type Project, type TaskAttachment } from '../../../shared/models'
 import { Select, ComboBox } from '../common/Select'
@@ -70,7 +72,7 @@ export function InspirationIconPicker({
         ref={btnRef}
         type="button"
         className="ins-composer-more"
-        title="灵感图标"
+        title={t('ideaIcon')}
         onClick={(e) => { e.stopPropagation(); setOpen(!open) }}
       >
         <Cur size={15} strokeWidth={1.8} />
@@ -149,7 +151,7 @@ const timeOf = (iso?: string | null): string => {
   if (!iso) return '—'
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return '—'
-  const md = `${date.getMonth() + 1}月${date.getDate()}日`
+  const md = t('monthDay', { month: date.getMonth() + 1, day: date.getDate() })
   const hm = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
   return `${md} ${hm}`
 }
@@ -238,10 +240,10 @@ export function InspirationPanel({
     if (!r.ok) return
     if (r.skipped.length > 0) {
       void alertDialog({
-        title: '有文件被跳过',
+        title: t('someFilesWereSkipped'),
         message: (
           <div className="modal-text">
-            <p style={{ margin: 0 }}>以下文件超过 20MB，没有导入：</p>
+            <p style={{ margin: 0 }}>{t('theseFilesExceed20MbAndWereNotImported')}</p>
             <ul style={{ margin: '8px 0 0', paddingLeft: 18, fontSize: 12, color: 'var(--muted)' }}>
               {r.skipped.map((name) => <li key={name}>{name}</li>)}
             </ul>
@@ -256,7 +258,7 @@ export function InspirationPanel({
   /* 拖入/选择的文件读取为 base64（图片、视频生成预览），单文件上限 20MB */
   const readFiles = (files: FileList | File[]): void => {
     void readPendingMedia(files).then(({ items, skipped }) => {
-      if (skipped.length > 0) alertLines('有文件被跳过', skipped, '以下文件超过 20MB，没有导入：')
+      if (skipped.length > 0) alertLines(t('someFilesWereSkipped'), skipped, t('theseFilesExceed20MbAndWereNotImported'))
       if (items.length > 0) setPendingFiles((current) => [...current, ...items])
     }).catch(() => undefined)
   }
@@ -289,7 +291,7 @@ export function InspirationPanel({
     if (!api) return
     api.inspirations.remove(row.id)
       .then(() => notify(true))
-      .catch((err: Error) => toast(err.message || '删除失败'))
+      .catch((err: Error) => toast(err.message || t('couldNotDelete')))
   }
 
   /** 随手发：回车/按钮直接发布，正文里的 #标签 自动识别；附件随发布落盘 */
@@ -307,7 +309,7 @@ export function InspirationPanel({
         for (const f of files) {
           const r = await api.inspirations.addAttachment({ inspirationId: ins.id, fileName: f.name, dataBase64: f.dataBase64 })
           if (r.ok) saved.push(r.attachment)
-          else toast(`附件「${f.name}」保存失败：${r.error}`)
+          else toast(t('couldNotSaveAttachment', { name: f.name, error: r.error }))
         }
         if (saved.length > 0) {
           await api.inspirations.update(ins.id, {
@@ -319,7 +321,7 @@ export function InspirationPanel({
         composerApi.current?.clear()
         composerApi.current?.focus()
       })
-      .catch((err: Error) => toast(err.message || '发布失败'))
+      .catch((err: Error) => toast(err.message || t('couldNotPost')))
       .finally(() => setPublishing(false))
   }
 
@@ -365,7 +367,7 @@ export function InspirationPanel({
           ref={composerApi}
           text={draft}
           onTextChange={(v) => setDraft(v)}
-          placeholder="记个点子，#标签 自动识别（⌘Enter 发布，可拖入图片/媒体）"
+          placeholder={t('writeAnIdeaTagsAreDetectedAutomaticallyEnterTo')}
           minHeight={66}
           onSubmit={() => publish()}
           composingRef={composerComposingRef}
@@ -393,7 +395,7 @@ export function InspirationPanel({
             {pendingFiles.map((f, i) => (
               <span className="ins-attach" key={`${f.name}-${i}`}>
                 <MediaThumb src={f.preview} kind={f.kind} name={f.name} />
-                <button className="ins-attach-x" title="移除" onClick={() => setPendingFiles((cur) => cur.filter((_, idx) => idx !== i))}>×</button>
+                <button className="ins-attach-x" title={t('remove')} onClick={() => setPendingFiles((cur) => cur.filter((_, idx) => idx !== i))}>×</button>
               </span>
             ))}
           </div>
@@ -408,7 +410,7 @@ export function InspirationPanel({
           />
           <button
             className="ins-composer-more"
-            title="添加素材（图片 / 媒体 / 文件）"
+            title={t('addAttachmentsImagesMediaFiles')}
             onClick={() => void pickFiles()}
           >
             <Icon name="plus" size={15} />
@@ -416,30 +418,29 @@ export function InspirationPanel({
           <button
             ref={projBtnRef}
             className={`ins-proj-dd${projOpen ? ' open' : ''}`}
-            title="关联项目"
+            title={t('linkProject')}
             onClick={() => setProjOpen(v => !v)}
           >
-            {projectNameById.get(composerProjectId) ?? '未关联'}
+            {projectNameById.get(composerProjectId) ?? t('notLinked')}
             <span className="ical-caret" />
           </button>
           <button
             ref={tagBtnRef}
             className={`ins-proj-dd${tagOpen ? ' open' : ''}`}
-            title="标签（点击插入到正文）"
+            title={t('tagsClickToInsertIntoText')}
             onClick={() => { setMenuQuery(''); setTagOpen(v => !v) }}
           >
-            <span># 标签</span>
+            <span>{t('tags')}</span>
           </button>
           {dateFilter && (
             <button
               className="ins-date-chip"
-              title="选中了日历日期：新灵感将记入这一天。点击取消"
+              title={t('calendarDateSelectedNewIdeasWillUseThisDate')}
               onClick={() => onSelectDate?.(null)}
             >
-              记入 {dateFilter.slice(5).replace('-', '月')}日 · 点击取消
-            </button>
+              {t('saveForDate', { date: formatIdeaDate(dateFilter) })}</button>
           )}
-          <button className="ins-composer-send" disabled={!draft.trim() || publishing} onClick={publish}>记下</button>
+          <button className="ins-composer-send" disabled={!draft.trim() || publishing} onClick={publish}>{t('saveIdea')}</button>
 
           <Popover
             open={tagOpen}
@@ -449,7 +450,7 @@ export function InspirationPanel({
             onOutsideClick={() => setTagOpen(false)}
           >
             <div className="ical-dd-list">
-              {composerTagList.length === 0 && tagOptions.length === 0 && <div className="ins-tags-empty">随手发里输入 #标签 后出现在这里</div>}
+              {composerTagList.length === 0 && tagOptions.length === 0 && <div className="ins-tags-empty">{t('tagsFromYourIdeasAppearHere')}</div>}
               {composerTagList.map((tag, i) => (
                 <button
                   key={tag}
@@ -475,7 +476,7 @@ export function InspirationPanel({
                 className={`ical-dd-item${composerProjectId === '' ? ' active' : ''}`}
                 onClick={() => { setComposerProjectId(''); setProjOpen(false) }}
               >
-                <span>未关联</span>
+                <span>{t('notLinked')}</span>
               </button>
               {projects.map((p) => (
                 <button
@@ -497,17 +498,17 @@ export function InspirationPanel({
           value={statusFilter}
           align="left"
           clearable
-          options={[{ value: '', label: '全部状态' }, ...INSPIRATION_STATUS.map(([value, label]) => ({ value, label }))]}
+          options={[{ value: '', label: t('allStatuses') }, ...INSPIRATION_STATUS.map(([value, label]) => ({ value, label: enumLabel(value, label) }))]}
           onChange={setStatusFilter}
         />
-        <ComboBox value={projectFilter} options={projectOptions} onChange={setProjectFilter} freeText={false} placeholder="项目" menuWidth={140} clearable />
+        <ComboBox value={projectFilter} options={projectOptions} onChange={setProjectFilter} freeText={false} placeholder={t('project')} menuWidth={140} clearable />
         <div className="task-search ins-search">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" />
           </svg>
-          <input ref={searchRef} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索灵感" />
+          <input ref={searchRef} value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t('searchIdeas')} />
           {search && (
-            <button type="button" className="task-search-clear" title="清空" onClick={() => setSearch('')}>×</button>
+            <button type="button" className="task-search-clear" title={t('clear')} onClick={() => setSearch('')}>×</button>
           )}
         </div>
         {hasFilter && (
@@ -515,16 +516,16 @@ export function InspirationPanel({
             type="button"
             className="task-filter-clear"
             onClick={() => { setSearch(''); setStatusFilter(''); setProjectFilter(''); onSelectTag?.(null); onSelectDate?.(null) }}
-          >清空</button>
+          >{t('clear')}</button>
         )}
         <span className="ins-filter-spacer" />
       </div>
 
       {/* ── 时间线卡片流 ── */}
       {rows.length === 0 ? (
-        <Empty title="还没有灵感" hint="在上面随手记一条，想到什么就发什么" />
+        <Empty title={t('noIdeasYet')} hint={t('writeAnIdeaAboveWheneverInspirationStrikes')} />
       ) : sorted.length === 0 ? (
-        <Empty title="没有符合筛选条件的灵感" hint="调整筛选条件，或清空筛选" />
+        <Empty title={t('noIdeasMatchTheFilters')} hint={t('adjustOrClearTheFilters')} />
       ) : (
         <div className="ins-timeline">
           <div className="ins-date-group">
@@ -545,7 +546,7 @@ export function InspirationPanel({
           </div>
           <div className="task-end">
             <i />
-            <span>{hasMore ? (loadingMore ? '加载中…' : '滚动加载更多') : '已经到底了'}</span>
+            <span>{hasMore ? (loadingMore ? t('loading') : t('scrollToLoadMore')) : t('youHaveReachedTheEnd')}</span>
             <i />
           </div>
         </div>
@@ -633,7 +634,7 @@ export function InspirationCard({
         <span className="ins-card-time">{timeOf(row.updatedAt ?? row.createdAt)}</span>
         <span className="ins-card-spacer" />
         <span className="ins-status" data-status={statusKey(row.status)}>
-          {INSPIRATION_STATUS_LABELS[row.status as InspirationStatus] ?? row.status}
+          {enumLabel(row.status, INSPIRATION_STATUS_LABELS[row.status as InspirationStatus] ?? row.status)}
         </span>
       </div>
       {/* 有图就把图放正文前面：卡片先看到画面，正文退为说明 */}
@@ -670,21 +671,21 @@ export function InspirationCard({
             ))}
           </div>
         ) : (
-          <span className="ins-no-tags">无标签</span>
+          <span className="ins-no-tags">{t('noTags')}</span>
         )}
         <span className="ins-card-spacer" />
-        {projectName && <span className="ins-card-project" title={`归属于「${projectName}」`}>@{projectName}</span>}
+        {projectName && <span className="ins-card-project" title={t('assignedTo', { name: projectName })}>@{projectName}</span>}
       </div>
       <MediaLightbox media={mediaPreview} onClose={() => setMediaPreview(null)} stopPropagation />
       <Dropdown
         trigger={
-          <button className="task-more" title="更多" onClick={(event) => event.stopPropagation()}>
+          <button className="task-more" title={t('more')} onClick={(event) => event.stopPropagation()}>
             <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
               <circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" />
             </svg>
           </button>
         }
-        triggerTitle="更多"
+        triggerTitle={t('more')}
         triggerClassName="ins-card-more"
         anchorRef={wrapRef}
         onOpenChange={(v) => { if (!v) setArming(false) }}
@@ -703,14 +704,14 @@ export function InspirationCard({
                 const reqName = requirementTitleOf?.(rid) ?? ''
                 const shortName = reqName.length > 5 ? `${reqName.slice(0, 5)}…` : reqName
                 return {
-                  key: 'req', label: '@' + (shortName || '需求'),
+                  key: 'req', label: '@' + (shortName || t('requirement')),
                   onSelect: () => onOpenRequirement(row.projectId, rid),
                 }
               })()
             : null,
-          { key: 'edit', label: '编辑灵感', onSelect: onEdit },
+          { key: 'edit', label: t('editIdea'), onSelect: onEdit },
           {
-            key: 'del', label: arming ? '确认删除灵感' : '删除灵感', danger: true, keepOpen: !arming, dividerBefore: true,
+            key: 'del', label: arming ? t('confirmIdeaDeletion') : t('deleteIdea'), danger: true, keepOpen: !arming, dividerBefore: true,
             onSelect: () => { if (!arming) { setArming(true); return } onDelete() },
           },
         ]}
@@ -744,7 +745,7 @@ export function InspirationEditor({
   /* 顶栏抽屉标签 */
   useDrawerTabReporter(
     {
-      label: (row?.content ?? '').replace(/\n/g, ' ').trim().slice(0, 24) || '灵感',
+      label: (row?.content ?? '').replace(/\n/g, ' ').trim().slice(0, 24) || t('ideas2'),
       close: onClose,
     },
     inspDrawerWidth,
@@ -781,7 +782,7 @@ export function InspirationEditor({
     if (!api) return
     const r = await api.inspirations.pickFiles()
     if (!r.ok) return
-    if (r.skipped.length > 0) alertLines('有文件被跳过', r.skipped, '以下文件超过 20MB，没有导入：')
+    if (r.skipped.length > 0) alertLines(t('someFilesWereSkipped'), r.skipped, t('theseFilesExceed20MbAndWereNotImported'))
     if (r.files.length === 0) return
     setPendingFiles((cur) => [...cur, ...pendingMediaFromPicker(r.files)])
   }
@@ -789,7 +790,7 @@ export function InspirationEditor({
   /* 拖入文件：读取为 base64（图片、视频生成预览），上限 20MB */
   const readDrawerFiles = (files: FileList | File[]): void => {
     void readPendingMedia(files).then(({ items, skipped }) => {
-      if (skipped.length > 0) alertLines('有文件被跳过', skipped, '以下文件超过 20MB，没有导入：')
+      if (skipped.length > 0) alertLines(t('someFilesWereSkipped'), skipped, t('theseFilesExceed20MbAndWereNotImported'))
       if (items.length > 0) setPendingFiles((cur) => [...cur, ...items])
     }).catch(() => undefined)
   }
@@ -844,7 +845,7 @@ export function InspirationEditor({
 
   const submit = async () => {
     const trimmed = content.trim()
-    if (!trimmed) { setError('请填写灵感内容'); return }
+    if (!trimmed) { setError(t('enterYourIdea')); return }
     if (!api) return
     /* 关联需求后状态锁定为已采纳 */
     const lockedStatus = requirementId ? 'adopted' : status
@@ -884,7 +885,7 @@ export function InspirationEditor({
       }
       onSaved(true)
     } catch (err) {
-      setError((err as Error).message || '保存失败')
+      setError((err as Error).message || t('couldNotSave'))
     } finally {
       setUploading(false)
     }
@@ -903,13 +904,13 @@ export function InspirationEditor({
         >
           <div className="ins-fields">
           <div className="field">
-            <label>灵感</label>
+            <label>{t('ideas2')}</label>
             <div className="ins-content-wrap">
             <InspirationEditable
               ref={drawerApi}
               text={content}
               onTextChange={(v) => setContent(v)}
-              placeholder="想到什么就写什么，可拖入图片/媒体"
+              placeholder={t('writeWhateverComesToMindDropImagesOrMedia')}
               minHeight={232}
               composingRef={composingRef}
               onSubmit={() => submit()}
@@ -944,13 +945,13 @@ export function InspirationEditor({
                         {kind === 'file'
                           ? <MediaThumb kind="file" name={a.name} />
                           : (
-                            <button type="button" className="ins-attach-thumb-btn" title="点击预览" onClick={() => setPreview({ src, kind, name: a.name })}>
+                            <button type="button" className="ins-attach-thumb-btn" title={t('clickToPreview')} onClick={() => setPreview({ src, kind, name: a.name })}>
                               <MediaThumb src={src} kind={kind} name={a.name} />
                             </button>
                           )}
                         <span
                           className="ins-attach-x"
-                          title="移除附件记录"
+                          title={t('removeAttachmentRecord')}
                           onClick={() => setAttachments((cur) => cur.filter((x) => x.id !== a.id))}
                         >×</span>
                       </span>
@@ -963,13 +964,13 @@ export function InspirationEditor({
                         {f.kind === 'file' || !f.preview
                           ? <MediaThumb kind="file" name={f.name} />
                           : (
-                            <button type="button" className="ins-attach-thumb-btn" title="点击预览" onClick={() => setPreview({ src: f.preview ?? '', kind, name: f.name })}>
+                            <button type="button" className="ins-attach-thumb-btn" title={t('clickToPreview')} onClick={() => setPreview({ src: f.preview ?? '', kind, name: f.name })}>
                               <MediaThumb src={f.preview} kind={kind} name={f.name} />
                             </button>
                           )}
                         <span
                           className="ins-attach-x"
-                          title="移除待上传素材"
+                          title={t('removePendingAttachment')}
                           onClick={() => setPendingFiles((cur) => cur.filter((_, idx) => idx !== i))}
                         >×</span>
                       </span>
@@ -988,7 +989,7 @@ export function InspirationEditor({
                 <button
                   type="button"
                   className="ins-composer-more"
-                  title="添加素材（图片 / 媒体 / 文件）"
+                  title={t('addAttachmentsImagesMediaFiles')}
                   onClick={() => void pickDrawerFiles()}
                 >
                   <Icon name="plus" size={15} />
@@ -997,10 +998,10 @@ export function InspirationEditor({
                   ref={tagPickerRef}
                   type="button"
                   className={`ins-proj-dd${tagPickerOpen ? ' open' : ''}`}
-                  title="插入标签到正文"
+                  title={t('insertTagIntoText')}
                   onClick={() => setTagPickerOpen(v => !v)}
                 >
-                  <span># 标签</span>
+                  <span>{t('tags')}</span>
                 </button>
                 <Popover
                   open={tagPickerOpen}
@@ -1010,7 +1011,7 @@ export function InspirationEditor({
                   onOutsideClick={() => setTagPickerOpen(false)}
                 >
                   <div className="ical-dd-list">
-                    {drawerTagList.length === 0 && tagCandidates.length === 0 && parseInlineTags(content).length === 0 && <div className="ins-tags-empty">随手发里输入 #标签 后出现在这里</div>}
+                    {drawerTagList.length === 0 && tagCandidates.length === 0 && parseInlineTags(content).length === 0 && <div className="ins-tags-empty">{t('tagsFromYourIdeasAppearHere')}</div>}
                     {drawerTagList.map((tag, i) => (
                       <button
                         key={tag}
@@ -1028,22 +1029,22 @@ export function InspirationEditor({
           </div>
           <div className="ins-field-row">
             <div className="field">
-              <label>项目</label>
+              <label>{t('project')}</label>
               <Select
                 value={projectId}
                 align="left"
                 clearable
                 menuMaxWidth={220}
-                title="关联后就有归属；不关联则留在灵感池"
+                title={t('linkToAssignAProjectOtherwiseItStaysIn')}
                 options={[
-                  { value: '', label: '未关联' },
+                  { value: '', label: t('notLinked') },
                   ...projects.map((p) => ({ value: p.id, label: p.name })),
                 ]}
                 onChange={(v) => { setProjectId(v); setRequirementId(''); setDrawerReqOptions([]) }}
               />
             </div>
             <div className="field">
-              <label>需求</label>
+              <label>{t('requirement')}</label>
               <Select
                 value={requirementId}
                 align="left"
@@ -1051,9 +1052,9 @@ export function InspirationEditor({
                 searchable
                 menuMaxWidth={220}
                 disabled={!projectId}
-                title={projectId ? '选择该项目下的需求进行关联' : '先关联项目后再选择需求'}
+                title={projectId ? t('selectARequirementInThisProjectToLink') : t('linkAProjectBeforeSelectingARequirement')}
                 options={[
-                  { value: '', label: '未关联需求' },
+                  { value: '', label: t('noLinkedRequirement') },
                   ...drawerReqOptions.map((r) => ({ value: r.id, label: r.title })),
                 ]}
                 onChange={(v) => {
@@ -1064,13 +1065,13 @@ export function InspirationEditor({
             </div>
           </div>
           <div className="field">
-            <label>状态{requirementId ? '（关联需求后锁定为已采纳）' : ''}</label>
+            <label>{t('status')}{requirementId ? t('lockedToAdoptedWhenLinkedToARequirement') : ''}</label>
             <Select
               value={requirementId ? 'adopted' : status}
               align="left"
               disabled={!!requirementId}
               menuMaxWidth={260}
-              options={INSPIRATION_STATUS.map(([value, label]) => ({ value, label }))}
+              options={INSPIRATION_STATUS.map(([value, label]) => ({ value, label: enumLabel(value, label) }))}
               onChange={setStatus}
             />
           </div>
@@ -1078,9 +1079,9 @@ export function InspirationEditor({
           </div>
         </div>
         <footer className="task-drawer-foot">
-          <button className="btn-ghost" onClick={onClose}>取消</button>
+          <button className="btn-ghost" onClick={onClose}>{t('cancel')}</button>
           <button className="btn-primary" disabled={!content.trim() || busy || uploading} onClick={() => void submit()}>
-            {row ? '保存' : '记下这条灵感'}
+            {row ? t('save') : t('saveThisIdea')}
           </button>
         </footer>
         <MediaLightbox media={preview} onClose={() => setPreview(null)} />

@@ -1,6 +1,8 @@
 import type {
-  CaptureDraft, CaptureItem, CaptureKind, CapturePreloadApi, CaptureState, CloseDraft,
+  CaptureDraft, CaptureItem, CapturePreloadApi, CaptureState, CloseDraft,
 } from '../../shared/capture'
+import { getLocale, messages, subscribeLocale } from '../i18n'
+import { companionMessages } from '../messages/companions'
 
 declare global {
   interface Window { fishboneCapture?: CapturePreloadApi }
@@ -10,11 +12,16 @@ const api = window.fishboneCapture
 const root = document.getElementById('app')
 if (!root) throw new Error('capture window is missing #app')
 
-const KIND_LABELS: Record<CaptureKind, string> = {
-  requirement: '需求',
-  bug: 'BUG',
-  inspiration: '灵感',
-  document: '知识库',
+/** 词表按稳定类型取值，翻译只发生在展示时。 */
+const t = messages(companionMessages)
+/** 当前卡片的局部文案刷新器；重建卡片时释放，不遍历用户内容。 */
+const textBindings: Array<() => void> = []
+/** 将节点的文本或指定属性绑定到译文；返回原节点，不改变焦点与输入值。 */
+function localized<T extends HTMLElement>(node: T, read: () => string, attribute?: string): T {
+  const refresh = () => { if (attribute) node.setAttribute(attribute, read()); else node.textContent = read() } // 只刷新开发者声明的展示字段。
+  textBindings.push(refresh)
+  refresh()
+  return node
 }
 const DEFAULT_AUTO_CONFIRM_SECONDS = 5
 const CONTENT_MAX_HEIGHT = 220
@@ -30,7 +37,8 @@ let draft: CaptureDraft | undefined
 let closeDraft: CloseDraft | undefined
 let renderedId: string | undefined
 let busy = false
-let error = ''
+/** 错误在展示时取译文；主进程返回的原始错误保持原样。 */
+let error: (() => string) | undefined
 let autoLabel: HTMLElement | null = null
 let autoTimer: number | undefined
 let autoRemaining = DEFAULT_AUTO_CONFIRM_SECONDS
@@ -103,7 +111,7 @@ function kindBadge(item: CaptureItem): HTMLElement {
   const box = el('span', 'kind')
   const dot = el('span', 'dot')
   dot.dataset.kind = item.action === 'close' ? 'close' : item.kind
-  box.append(dot, el('span', undefined, item.action === 'close' ? '关闭' : KIND_LABELS[item.kind]))
+  box.append(dot, localized(el('span'), () => item.action === 'close' ? t('close') : t(item.kind)))
   return box
 }
 
@@ -114,8 +122,8 @@ function head(item: CaptureItem | undefined): HTMLElement {
   const meta = el('div', 'meta')
   if (item) meta.append(kindBadge(item))
   if (item) {
-    const project = el('span', 'project', item.project || '默认项目')
-    project.title = item.project || '默认项目'
+    const project = localized(el('span', 'project'), () => item.project || t('defaultProject')) // 项目原值不翻译。
+    localized(project, () => item.project || t('defaultProject'), 'title')
     meta.append(project)
   }
   box.append(meta)
@@ -136,12 +144,12 @@ function nav(item: CaptureItem): HTMLElement | null {
   const index = Math.max(0, indexOf(item))
   const prev = el('button', 'nav-button', '‹')
   prev.type = 'button'
-  prev.setAttribute('aria-label', '上一条')
+  localized(prev, () => t('previous'), 'aria-label')
   prev.addEventListener('click', () => select(Math.max(0, index - 1)))
   const count = el('span', 'count', `${index + 1}/${state.pending.length}`)
   const next = el('button', 'nav-button', '›')
   next.type = 'button'
-  next.setAttribute('aria-label', '下一条')
+  localized(next, () => t('next'), 'aria-label')
   next.addEventListener('click', () => select(Math.min(state.pending.length - 1, index + 1)))
   box.append(prev, count, next)
   return box
@@ -150,11 +158,11 @@ function nav(item: CaptureItem): HTMLElement | null {
 function actions(item: CaptureItem, parent: HTMLElement): void {
   const footer = el('div', 'actions')
 
-  const later = el('button', 'button ghost', '忽略')
+  const later = localized(el('button', 'button ghost'), () => t('dismiss'))
   later.type = 'button'
   later.disabled = busy
   later.addEventListener('click', () => { void dismiss(item.id) })
-  const save = el('button', 'button primary', busy ? '写入中…' : item.action === 'close' ? '确认关闭' : '确认收录')
+  const save = localized(el('button', 'button primary'), () => busy ? t('saving') : item.action === 'close' ? t('confirmClose') : t('confirmCapture'))
   save.type = 'button'
   save.disabled = busy
   save.addEventListener('click', () => { void approve(item.id) })
@@ -174,12 +182,12 @@ function paintAuto(): void {
     return
   }
   if (autoPaused) {
-    autoLabel.textContent = '编辑中 · 暂停自动确认'
+    autoLabel.textContent = t('editing')
     return
   }
   autoLabel.textContent = autoRemaining > 0
-    ? `${autoRemaining} 秒后自动确认`
-    : '正在自动确认…'
+    ? t('countdown', { seconds: autoRemaining })
+    : t('autoConfirming')
 }
 
 function stopAuto(): void {
@@ -241,11 +249,12 @@ function scheduleResize(): void {
 
 function captureBody(item: CaptureItem & { action: 'capture' }): HTMLElement {
   const box = el('div', 'body')
+  if (item.title) box.append(el('p', 'subject', item.title)) // 用户标题保留原值，独立于摘要编辑。
   const content = el('textarea', 'input content')
   content.value = draft?.summary ?? ''
   content.rows = 2
-  content.placeholder = '内容'
-  content.setAttribute('aria-label', '内容')
+  localized(content, () => t('content'), 'placeholder')
+  localized(content, () => t('content'), 'aria-label')
   content.addEventListener('input', () => {
     if (draft) draft.summary = content.value
     fitContent(content)
@@ -262,7 +271,7 @@ function captureBody(item: CaptureItem & { action: 'capture' }): HTMLElement {
     paintAuto()
   })
   box.append(content)
-  if (error) box.append(el('p', 'error', error))
+  if (error) box.append(localized(el('p', 'error'), () => error?.() ?? ''))
   actions(item, box)
   window.requestAnimationFrame(() => fitContent(content))
   return box
@@ -270,20 +279,21 @@ function captureBody(item: CaptureItem & { action: 'capture' }): HTMLElement {
 
 function closeBody(item: CaptureItem & { action: 'close' }): HTMLElement {
   const box = el('div', 'body')
-  box.append(el('p', 'subject', closeDraft?.title || item.title || item.taskId || item.taskQuery || '未提供任务'))
+  box.append(localized(el('p', 'subject'), () => closeDraft?.title || item.title || item.taskId || item.taskQuery || t('missingTask')))
   if (closeDraft?.summary) box.append(el('p', 'subject muted', closeDraft.summary))
-  if (error) box.append(el('p', 'error', error))
+  if (error) box.append(localized(el('p', 'error'), () => error?.() ?? ''))
   actions(item, box)
   return box
 }
 
 function render(): void {
   if (!root) return
+  textBindings.length = 0
   applyTheme(state)
   stopAuto()
   if (!api) {
     const card = el('div', 'card')
-    card.append(el('p', 'error', '收录窗口没有连上主进程，请从 FishBone 里重新打开。'))
+    card.append(localized(el('p', 'error'), () => t('disconnected')))
     root.replaceChildren(card)
     return
   }
@@ -305,13 +315,13 @@ function render(): void {
 async function approve(id: string): Promise<void> {
   if (!api || busy) return
   if (draft && !draft.summary.trim()) {
-    error = '内容不能为空'
+    error = () => t('emptyContent')
     render()
     return
   }
   stopAuto()
   busy = true
-  error = ''
+  error = undefined
   render()
   const patch = draft
     ? { kind: draft.kind, title: draft.title, summary: draft.summary, project: draft.project, docGroup: draft.docGroup }
@@ -319,7 +329,7 @@ async function approve(id: string): Promise<void> {
   const result = await api.approve(id, patch)
   busy = false
   if (!result.ok) {
-    error = result.message || '写入失败'
+    error = () => result.message || t('writeFailed')
     autoDisabled = true
     render()
   }
@@ -329,12 +339,26 @@ async function dismiss(id: string): Promise<void> {
   if (!api || busy) return
   stopAuto()
   busy = true
-  error = ''
+  error = undefined
   render()
   await api.dismiss(id)
   busy = false
 }
 
+/** 语言变更仅就地更新文案并测高，不重建卡片、重置计时或移动焦点。 */
+function refreshLanguage(): void {
+  document.documentElement.lang = getLocale()
+  document.title = t('captureTitle')
+  root?.setAttribute('aria-label', t('captureTitle'))
+  for (const refresh of textBindings) refresh()
+  paintAuto()
+  // 首次尚无卡片时不抢先排布局帧，保证正文先自适应高度再测量窗口。
+  if (textBindings.length) scheduleResize()
+}
+/** 窗口关闭时释放语言订阅。 */
+const stopLanguage = subscribeLocale(refreshLanguage)
+window.addEventListener('pagehide', stopLanguage, { once: true })
+refreshLanguage()
 if (api) {
   api.onState((next) => {
     state = { ...next, autoConfirm: next.autoConfirm ?? { enabled: true, seconds: DEFAULT_AUTO_CONFIRM_SECONDS } }

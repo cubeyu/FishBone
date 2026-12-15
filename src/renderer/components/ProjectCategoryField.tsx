@@ -1,3 +1,4 @@
+import { projectsT as t } from '../messages/projects'
 import { useId } from 'react'
 import { Select } from './common/Select'
 import './ProjectCategoryField.css'
@@ -14,11 +15,11 @@ export function ProjectCategoryField({ value = '', categories, onChange }: Proje
 
   return (
     <div className="field project-category-field">
-      <label htmlFor={id}>项目分类</label>
+      <label htmlFor={id}>{t('projectCategories')}</label>
       <Select
         id={id}
         value={value}
-        options={[{ value: '', label: '未分类' }, ...options.map(name => ({ value: name, label: name }))]}
+        options={[{ value: '', label: t('uncategorized') }, ...options.map(name => ({ value: name, label: name }))]}
         onChange={onChange}
         align="left"
         menuClassName="project-category-menu"

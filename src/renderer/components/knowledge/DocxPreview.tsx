@@ -1,3 +1,4 @@
+import { knowledgeMessages as t } from '../../messages/knowledge'
 import { useEffect, useRef, useState } from 'react'
 import { PreviewShell, type PreviewStatus } from './PreviewShell'
 import type { PagePreviewProps } from './page-preview-props'
@@ -60,7 +61,7 @@ export function DocxPreview({ url, error }: PagePreviewProps) {
   return (
     <PreviewShell
       label="Word"
-      hint="只读预览"
+      hint={t('readOnlyPreview')}
       status={status}
       error={message}
       onReload={() => setReloadKey((key) => key + 1)}

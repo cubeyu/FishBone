@@ -1,3 +1,5 @@
+import { projectsT as t } from '../messages/projects'
+import { deviceLabel } from '../i18n'
 import type { ProjectType } from '../../shared/models'
 import { DEVICE_TYPE_ICONS } from './common/deviceTypeIcons'
 
@@ -43,24 +45,24 @@ export function MetaRowsEditor({ rows, onChange }: { rows: MetaRow[]; onChange: 
           <input
             className="dash-meta-key"
             type="text"
-            placeholder="名称"
+            placeholder={t('name')}
             value={row.key}
-            aria-label="资料名称"
+            aria-label={t('propertyName')}
             onChange={(event) => update(index, { key: event.target.value })}
           />
           <input
             className="dash-meta-value"
             type="text"
-            placeholder="值"
+            placeholder={t('value')}
             value={row.value}
-            aria-label="资料值"
+            aria-label={t('propertyValue')}
             onChange={(event) => update(index, { value: event.target.value })}
           />
           <button
             type="button"
             className="btn-ghost dash-meta-icon"
-            title="删除这一项"
-            aria-label="删除这一项"
+            title={t('deleteThisItem')}
+            aria-label={t('deleteThisItem')}
             onClick={() => onChange(rows.filter((_, i) => i !== index))}
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" /></svg>
@@ -90,24 +92,24 @@ export function ProjectMetaCard({ meta, description, types }: CardProps) {
   return (
     <section className="dash-panel dash-meta">
       <div className="dash-panel-head">
-        <span className="dash-panel-title">简介</span>
+        <span className="dash-panel-title">{t('description')}</span>
       </div>
 
       {empty ? (
-        <p className="dash-meta-empty">还没有填简介。点右上角「编辑项目」添加简介、支持设备和官网、Bundle ID 这类常量。</p>
+        <p className="dash-meta-empty">{t('noDescriptionYetUseEditProjectInTheTop')}</p>
       ) : (
         <>
           {hasDesc && <p className="dash-meta-desc-text">{description!.trim()}</p>}
           {hasTypes && (
             <div className="dash-meta-types-wrap">
-              <span className="dash-meta-types-label">支持设备</span>
-              <div className="dash-meta-types" aria-label="支持设备">
+              <span className="dash-meta-types-label">{t('supportedDevices')}</span>
+              <div className="dash-meta-types" aria-label={t('supportedDevices')}>
               {types!.map((type) => {
                 const Icon = DEVICE_TYPE_ICONS[type]
                 return (
-                  <span className="dash-meta-type" key={type} title={type}>
+                  <span className="dash-meta-type" key={type} title={deviceLabel(type)}>
                     <Icon size={14} stroke={1.8} aria-hidden="true" />
-                    {type}
+                    {deviceLabel(type)}
                   </span>
                 )
               })}

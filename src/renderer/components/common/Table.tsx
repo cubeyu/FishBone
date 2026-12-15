@@ -1,3 +1,4 @@
+import { taskT } from '../../messages/tasks'
 import { useState } from 'react'
 import { SortGlyph } from './SortGlyphs'
 
@@ -62,8 +63,8 @@ export function TableHead<K extends string>({ columns, sort, onToggleSort }: {
         }
         const active = sort.key === sortKey
         const name = column.sortName ?? column.label
-        const state = active ? (sort.dir === 'desc' ? '降序' : '升序') : '未启用'
-        const hint = active ? `点击改为${sort.dir === 'desc' ? '升序' : '降序'}` : '点击按降序排序'
+        const state = active ? (sort.dir === 'desc' ? taskT('descending') : taskT('ascending')) : taskT('sortInactive')
+        const hint = active ? taskT('sortSwitch', { direction: sort.dir === 'desc' ? taskT('ascending') : taskT('descending') }) : taskT('sortDescending')
         return (
           <button
             key={column.label || index}
@@ -71,7 +72,7 @@ export function TableHead<K extends string>({ columns, sort, onToggleSort }: {
             className={`${column.className ? `${column.className} ` : ''}table-sort${active ? ' active' : ''}`}
             onClick={() => onToggleSort(sortKey)}
             title={`${name}：${column.note ? `${column.note}，` : ''}${hint}`}
-            aria-label={`按${name}排序，当前${state}，${hint}`}
+            aria-label={taskT('sortAria', { name, state, hint })}
           >
             {column.label}
             <SortArrow dir={active ? sort.dir : null} />

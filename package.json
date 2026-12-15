@@ -12,7 +12,9 @@
   "scripts": {
     "dev": "concurrently -k \"vite --config vite.config.ts\" \"wait-on http://localhost:5173 && env -u ELECTRON_RUN_AS_NODE VITE_DEV_SERVER_URL=http://localhost:5173 electron .\"",
     "start": "env -u ELECTRON_RUN_AS_NODE electron .",
-    "build": "node scripts/gen-skills-manifest.mjs && tsc -p tsconfig.json && vite build --config vite.config.ts",
+    "build": "node scripts/check-i18n.cjs && node scripts/gen-skills-manifest.mjs && tsc -p tsconfig.json && vite build --config vite.config.ts",
+    "verify:i18n": "node scripts/check-i18n.cjs && node scripts/verify-i18n.cjs && node scripts/verify-i18n-task.cjs && node scripts/verify-i18n-mcp-display.cjs && ELECTRON_RUN_AS_NODE=1 electron scripts/verify-i18n-data.cjs && node scripts/verify-i18n-companions.cjs --unit",
+    "verify:i18n-native": "env -u ELECTRON_RUN_AS_NODE electron scripts/verify-i18n-native.cjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "pack:dir": "pnpm run build && electron-builder --dir --publish never",
     "pack:mac": "pnpm run build && electron-builder --mac --publish never",
@@ -27,6 +29,7 @@
     "verify:inspirations": "ELECTRON_RUN_AS_NODE=1 electron scripts/verify-inspiration-model.js",
     "verify:outline": "node scripts/verify-knowledge-outline.js",
     "verify:knowledge-agent": "node scripts/verify-knowledge-agent.js",
+    "verify:mcp-native": "electron scripts/verify-mcp-capture-native.cjs",
     "verify:text-preview": "node scripts/verify-text-preview.js",
     "verify:media-paths": "node scripts/verify-media-paths.js",
     "verify:release-notes": "node scripts/verify-release-notes.js",
@@ -178,6 +181,12 @@
       "artifactName": "${productName}-${version}-${arch}-portable.${ext}"
     },
     "linux": {
+      "description": "Manage projects, requirements, bugs, releases and local knowledge bases for independent developers.",
+      "desktop": {
+        "entry": {
+          "Comment[zh_CN]": "面向个人开发者的项目管理工作台，管理需求、缺陷、版本和本地知识库。"
+        }
+      },
       "target": [
         "AppImage"
       ],

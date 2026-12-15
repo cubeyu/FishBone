@@ -1,3 +1,5 @@
+[English](README.en.md) · 简体中文
+
 <p align="center">
   <a href="https://github.com/taokoplay/FishBone/releases/latest">
     <picture>
@@ -72,6 +74,8 @@ FishBone 是给**个人开发者**用的多项目管理工作台。它把项目�
 > 截图为 macOS 2x Retina 实际运行画面（应用窗口 2880 × 1800），统一合成在演示背景上以呈现窗口的玻璃材质；画面内项目为演示数据。
 
 ## 下载安装
+
+当前源码支持简体中文和英文。首次启动默认跟随系统，中文环境显示简体中文，其他环境显示英文。可在 **设置 → 常规 → 应用语言**（Settings → General → App language）随时切换。语言偏好保存在本机，不会翻译或改名已有项目、文档、标签和目录。
 
 从 [最新 Release](https://github.com/taokoplay/FishBone/releases/latest) 下载对应安装包：
 

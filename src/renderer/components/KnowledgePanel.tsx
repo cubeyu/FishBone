@@ -1,3 +1,4 @@
+import { knowledgeMessages as t, knowledgeErrorText } from '../messages/knowledge'
 import { Suspense, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties, type Ref } from 'react'
 import { IconDots, IconEye, IconMaximize, IconMinimize, IconPencil, IconSearch } from '@tabler/icons-react'
 import type { Project, VaultDocEntry, VaultDocument, VaultPermission } from '../../shared/models'
@@ -176,7 +177,7 @@ function KnowledgeWorkspace({
 
   const vaultRoot = project.vaultRoot
   /** 底部栏只显示 Vault 的文件夹名（项目已在顶栏，不需要重复） */
-  const vaultDisplayName = vaultRoot ? baseName(vaultRoot) : '未绑定知识库'
+  const vaultDisplayName = vaultRoot ? baseName(vaultRoot) : t('noKnowledgeBaseConnected')
 
   // Scope every asynchronous comparison to the actual editor and trusted GUI path.
   const key = JSON.stringify([project.id, vaultRoot, activePath])
@@ -214,7 +215,7 @@ function KnowledgeWorkspace({
   }, [focus, onFocusConsumed])
 
   const expanded = documentExpanded && !!doc
-  const expandLabel = expanded ? '还原文档布局' : '放大文档'
+  const expandLabel = expanded ? t('restoreDocumentLayout') : t('expandDocument')
 
   useEffect(() => {
     if (!doc) setDocumentExpanded(false)
@@ -265,7 +266,7 @@ function KnowledgeWorkspace({
     if (!api) return
     const result = await api.vault.importDesignFile(project.id)
     if (!result.ok) {
-      if (!result.canceled) setError(result.error || '导入失败')
+      if (!result.canceled) setError(result.error || t('importFailed'))
       return
     }
     load()
@@ -301,7 +302,7 @@ function KnowledgeWorkspace({
       .catch((err: Error) => {
         setEntries([])
         setVaultMissing(/Vault 目录不存在/.test(err.message))
-        setError(err.message || '读取 Vault 失败')
+        setError(err.message || t('unableToReadVault'))
       })
       .finally(() => setLoading(false))
   }, [api, project.id, vaultRoot])
@@ -327,7 +328,7 @@ function KnowledgeWorkspace({
           ...(result ? [result] : []),
         ])
       } catch (cause) {
-        setError(cause instanceof Error ? cause.message : '保存访问限制失败')
+        setError(cause instanceof Error ? cause.message : t('unableToSaveAccessRestrictions'))
       }
     },
     [api, project.id, vaultRoot],
@@ -340,7 +341,7 @@ function KnowledgeWorkspace({
         (row) => !(isSameVaultRoot(row.vaultRoot, vaultRoot) && row.path.toLowerCase() === target.toLowerCase()),
       ))
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '清除访问限制失败')
+      setError(cause instanceof Error ? cause.message : t('unableToClearAccessRestrictions'))
     }
   }, [api, project.id, vaultRoot])
 
@@ -391,19 +392,19 @@ function KnowledgeWorkspace({
   const shouldShowPage = Boolean(pagePreview) && (pageMode === 'page' || !pageSourceAvailable)
   /* 页面级「结构 / 源码」切换节点：DBML 把它放进自己的工具条，其他类型留在文档头部 */
   const pageModeSwitch = pageSourceAvailable ? (
-    <div className="kb-mode-toggle" role="group" aria-label="文件视图">
+    <div className="kb-mode-toggle" role="group" aria-label={t('fileView')}>
       <button
         type="button"
         className={pageMode === 'page' ? 'on' : ''}
         aria-pressed={pageMode === 'page'}
         onClick={() => setPageMode('page')}
-      >{pagePreview?.pageLabel ?? '预览'}</button>
+      >{pagePreview?.pageLabel ?? t('preview')}</button>
       <button
         type="button"
         className={pageMode === 'source' ? 'on' : ''}
         aria-pressed={pageMode === 'source'}
         onClick={() => setPageMode('source')}
-      >{pagePreview?.sourceLabel ?? '源码'}</button>
+      >{pagePreview?.sourceLabel ?? t('source')}</button>
     </div>
   ) : null
   const dirty = Boolean(doc) && !isTextDoc && draft !== doc?.content
@@ -473,7 +474,7 @@ function KnowledgeWorkspace({
      查找交给视图跨全部条目搜，命中粒度是条目 */
   const viewFindActive = findSupported && shouldShowPage && (pagePreview?.id === 'openapi' || pagePreview?.id === 'dbml')
   /* 计数后缀：接口视图按接口数，结构视图按表数 */
-  const viewFindSuffix = pagePreview?.id === 'dbml' ? ' 张表' : ' 个接口'
+  const viewFindSuffix = pagePreview?.id === 'dbml' ? t('tables3') : t('endpoints')
 
   /* 当前视图的可搜正文根：Markdown 阅读区、源码预览、DBML 视图；隐藏的备用视图跳过 */
   const findBodyRoot = useCallback((): HTMLElement | null => {
@@ -717,7 +718,7 @@ function KnowledgeWorkspace({
         if (cancelled) return
         setPreviewUrl(doc.updatedAt ? `${url}?v=${encodeURIComponent(doc.updatedAt)}` : url)
       })
-      .catch((err: Error) => { if (!cancelled) setPreviewError(err.message || '无法加载预览') })
+      .catch((err: Error) => { if (!cancelled) setPreviewError(err.message || t('unableToLoadPreview')) })
     return () => { cancelled = true }
   }, [api, project.id, doc?.path, doc?.updatedAt, pagePreview, shouldShowPage])
 
@@ -838,7 +839,7 @@ function KnowledgeWorkspace({
     const accessible = await api.vault.ensureAccess(target).catch(() => false)
     if (!accessible) {
       const picked = await api.dialog.pickDirectory(target)
-      if (!picked) { setError('该目录尚未授权访问，请重新选择目录'); return }
+      if (!picked) { setError(t('accessToThisFolderIsNotAuthorizedChoose')); return }
       acceptPickedDirectory(picked)
       return
     }
@@ -848,7 +849,7 @@ function KnowledgeWorkspace({
       onProjectPatch({ vaultRoot: target })
       setError('')
     } catch (err) {
-      setError((err as Error).message || '切换失败')
+      setError((err as Error).message || t('unableToSwitch'))
     } finally {
       setBusy(false)
     }
@@ -860,26 +861,26 @@ function KnowledgeWorkspace({
     if (mode === 'edit' && !(await flushSave())) return
     const root = project.vaultRoot
     const confirmed = await confirmDialog({
-      title: '解绑知识库？',
+      title: t('disconnectKnowledgeBase'),
       message: (
         <div className="kb-unbind-confirm">
-          <p>项目「{project.name}」将不再读取这个知识库：</p>
+          <p>{t('project')}{project.name}{t('willNoLongerReadThisKnowledgeBase')}</p>
           <code className="kb-unbind-path">{root.replace(/^\/Users\/[^/]+/, '~')}</code>
           <ul>
-            <li>磁盘上的文件和 Obsidian 配置<strong>不会被删除</strong></li>
-            <li>知识库页面会回到「连接知识库」引导，可重新绑定或新建</li>
-            <li>解绑后这个目录可以被其他项目绑定</li>
+            <li>{t('filesAndObsidianConfigurationOnDisk')}<strong>{t('willNotBeDeleted')}</strong></li>
+            <li>{t('theKnowledgePageWillReturnToSetupYou')}</li>
+            <li>{t('otherProjectsCanConnectToThisFolderAfter')}</li>
           </ul>
         </div>
       ),
-      confirmLabel: '解绑知识库',
-      cancelLabel: '取消',
+      confirmLabel: t('disconnectKnowledgeBase2'),
+      cancelLabel: t('cancel'),
       danger: true,
     })
     if (!confirmed) return
     api.vault.unbind(project.id)
       .then(() => { onProjectPatch({ vaultRoot: '' }); setError('') })
-      .catch((err: Error) => setError(err.message || '解绑失败'))
+      .catch((err: Error) => setError(err.message || t('unableToDisconnect')))
   }
 
   const inspectCurrent = useCallback(async () => {
@@ -940,7 +941,7 @@ function KnowledgeWorkspace({
         setDoc(updated); setSaveState('saved')
         return draftRef.current === content
       } catch {
-        if (mounted.current && live.current.key === key) { setError('保存失败，草稿已保留'); setSaveState('idle') }
+        if (mounted.current && live.current.key === key) { setError(t('saveFailedYourDraftHasBeenKept')); setSaveState('idle') }
         return false
       }
     }
@@ -969,7 +970,7 @@ function KnowledgeWorkspace({
     const result = await inspectDraft(() => api.vault.read(project.id, doc.path), review.stored.content)
     if (!mounted.current || key !== live.current.key || live.current.doc !== doc) return
     if (result.kind === 'unavailable') { setReview(null); setIssue({key,kind:result.kind}); return }
-    if (result.kind === 'changed') { setReview({key,stored:result.stored}); setError('磁盘内容再次变化，请重新核对'); return }
+    if (result.kind === 'changed') { setReview({key,stored:result.stored}); setError(t('theFileOnDiskChangedAgainReviewIt')); return }
     // Explicitly adopt the inspected revision as the new baseline before resuming saving.
     if (useDisk) { historyRef.current.push(draftRef.current); draftRef.current = result.stored.content; setDraft(result.stored.content) }
     setDoc(result.stored); setIssue(null); setReview(null); setSaveState('idle')
@@ -983,14 +984,14 @@ function KnowledgeWorkspace({
   async function insertFiles(files: File[]) {
     if (!api || !doc || files.length === 0) return
     const accepted = files.filter((file) => /^(image|video)\//.test(file.type) || /\.(png|jpe?g|gif|webp|svg|avif|heic|heif|mp4|m4v|mov|webm|mkv)$/i.test(file.name))
-    if (accepted.length === 0) { setError('只支持图片或视频文件'); return }
+    if (accepted.length === 0) { setError(t('onlyImageAndVideoFilesAreSupported')); return }
 
     let snippet = ''
     for (const file of accepted) {
       const base64 = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader()
         reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '')
-        reader.onerror = () => reject(new Error('读取文件失败'))
+        reader.onerror = () => reject(new Error(t('unableToReadFile')))
         reader.readAsDataURL(file)
       }).catch(() => '')
       if (!base64) continue
@@ -998,7 +999,7 @@ function KnowledgeWorkspace({
         const asset = await api.vault.importAsset(project.id, { fileName: file.name, dataBase64: base64 })
         snippet += `${snippet ? '\n' : ''}![${file.name.replace(/\.[^.]+$/, '')}](${asset.path})`
       } catch (err) {
-        setError((err as Error).message || '插入失败')
+        setError((err as Error).message || t('unableToInsert'))
       }
     }
     if (!snippet) return
@@ -1052,7 +1053,7 @@ function KnowledgeWorkspace({
   function copyContent(content: string) {
     navigator.clipboard?.writeText(content)
       .then(() => setCopied(true))
-      .catch(() => setError('复制失败，请重试'))
+      .catch(() => setError(t('copyFailedTryAgain')))
   }
 
   /** 用 Obsidian 打开（含未安装 / 需重启提示），target 为空表示整个库 */
@@ -1062,8 +1063,8 @@ function KnowledgeWorkspace({
         if (res?.needsInstall) { setInstallTip(true); return }
         if (res?.needsRestart) {
           alertDialog({
-            title: '已注册到 Obsidian',
-            message: `已把「${baseName(vaultRoot ?? '')}」注册到 Obsidian。\n\n请重启一次 Obsidian，之后就能直接打开文档了。`,
+            title: t('registeredWithObsidian'),
+            message: t('obsidianRestart', { name: baseName(vaultRoot ?? '') }),
           })
         }
       })
@@ -1079,8 +1080,8 @@ function KnowledgeWorkspace({
   function copyAbsolutePath(relativePath: string) {
     api?.vault.absolutePath(project.id, relativePath)
       .then((absolutePath) => api.copyText(absolutePath))
-      .then(() => toast('已复制完整路径'))
-      .catch((err: Error) => setError(err.message || '复制失败，请重试'))
+      .then(() => toast(t('fullPathCopied')))
+      .catch((err: Error) => setError(err.message || t('copyFailedTryAgain')))
   }
 
   /**
@@ -1099,17 +1100,17 @@ function KnowledgeWorkspace({
     api?.vault.absolutePath(project.id, relativePath)
       .then((absolutePath) => snippet(absolutePath), () => snippet())
       .then((text) => api?.copyText(text))
-      .then(() => toast('已复制，粘贴给 Agent 即可'))
-      .catch((err: Error) => setError(err.message || '复制失败，请重试'))
+      .then(() => toast(t('copiedPasteItIntoYourAgent')))
+      .catch((err: Error) => setError(err.message || t('copyFailedTryAgain')))
   }
 
   /** 用系统默认应用打开非 Markdown 文件；失败时把原因显示出来 */
   function openWithDefaultApp(relativePath: string) {
     api?.fs.openPath(`${(vaultRoot ?? '').replace(/\/+$/, '')}/${relativePath}`)
       .then((result) => {
-        if (result && 'error' in result) setError(result.error || '无法用默认应用打开')
+        if (result && 'error' in result) setError(result.error || t('unableToOpenInTheDefaultApp'))
       })
-      .catch((err: Error) => setError(err.message || '无法用默认应用打开'))
+      .catch((err: Error) => setError(err.message || t('unableToOpenInTheDefaultApp')))
   }
 
   function trashNode(target: string, kind: 'file' | 'dir') {
@@ -1123,7 +1124,7 @@ function KnowledgeWorkspace({
         }
         load()
       })
-      .catch((err: Error) => setError(err.message || '删除失败'))
+      .catch((err: Error) => setError(err.message || t('unableToDelete')))
   }
 
   function doBind(root: string) {
@@ -1131,7 +1132,7 @@ function KnowledgeWorkspace({
     setBusy(true)
     api.vault.bind(project.id, root)
       .then(() => { onProjectPatch({ vaultRoot: root }); setError('') })
-      .catch((err: Error) => setError(err.message || '绑定失败'))
+      .catch((err: Error) => setError(err.message || t('unableToConnect')))
       .finally(() => setBusy(false))
   }
 
@@ -1143,19 +1144,19 @@ function KnowledgeWorkspace({
       setBusy(false)
       if (info.hasConfig) { doBind(root); return }
       const tip = info.mdCount > 0
-        ? `「${info.name}」里已有 ${info.mdCount} 篇 Markdown，但还不是 Obsidian 库。\n\n是否初始化（写入 .obsidian 配置）后绑定？`
-        : `「${info.name}」还不是 Obsidian 库。\n\n是否初始化后绑定？`
+        ? t('initializeMarkdownVault', { name: info.name, count: info.mdCount })
+        : t('initializeVault', { name: info.name })
       const confirmed = await confirmDialog({
-        title: '初始化并绑定知识库',
+        title: t('initializeAndConnectKnowledgeBase'),
         message: tip,
-        confirmLabel: '初始化并绑定',
+        confirmLabel: t('initializeAndConnect'),
       })
       if (!confirmed) return
       setBusy(true)
       api.vault.initConfig(root)
         .then(() => doBind(root))
-        .catch((err: Error) => { setBusy(false); setError(err.message || '初始化失败') })
-    }).catch((err: Error) => { setBusy(false); setError(err.message || '目录不可用') })
+        .catch((err: Error) => { setBusy(false); setError(err.message || t('initializationFailed')) })
+    }).catch((err: Error) => { setBusy(false); setError(err.message || t('folderUnavailable')) })
   }
 
   /** 选择已有的 Vault 目录；若不是 Obsidian 库则询问是否初始化 */
@@ -1172,7 +1173,7 @@ function KnowledgeWorkspace({
     setBusy(true)
     api.vault.createInProject(project.id)
       .then((binding) => { onProjectPatch({ vaultRoot: binding.rootPath }); setError('') })
-      .catch((err: Error) => setError(err.message || '创建失败'))
+      .catch((err: Error) => setError(err.message || t('unableToCreate')))
       .finally(() => setBusy(false))
   }
 
@@ -1187,7 +1188,7 @@ function KnowledgeWorkspace({
       : api.vault.createDoc(project.id, target).then((entry) => { load(); setActivePath(entry.path) })
     action
       .then(() => { setCreating(false); setNewDoc({ name: '', dir: '' }) })
-      .catch((err: Error) => setError(err.message || '新建失败'))
+      .catch((err: Error) => setError(err.message || t('unableToCreate2')))
       .finally(() => setBusy(false))
   }
 
@@ -1212,8 +1213,8 @@ function KnowledgeWorkspace({
   const permReadFrom = ownDoc?.denyRead ? undefined : docAccess?.readFrom
   const permWriteFrom = ownDoc?.denyWrite ? undefined : docAccess?.writeFrom
   const permNote = [
-    permReadFrom ? `读取锁定自「${permReadFrom}」` : '',
-    permWriteFrom ? `写入锁定自「${permWriteFrom}」` : '',
+    permReadFrom ? t('readLockedFrom', { path: permReadFrom }) : '',
+    permWriteFrom ? t('writeLockedFrom', { path: permWriteFrom }) : '',
   ].filter(Boolean).join('；')
 
   /* ── 已绑定：左右两栏 ── */
@@ -1236,7 +1237,7 @@ function KnowledgeWorkspace({
           <div className="kb-side-actions">
           <Dropdown
             triggerClassName="kb-add-wrap"
-            trigger={<button className="kb-icon-btn" title="添加">
+            trigger={<button className="kb-icon-btn" title={t('add')}>
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
                 <path d="M12 5.5v13M5.5 12h13" />
               </svg>
@@ -1248,31 +1249,31 @@ function KnowledgeWorkspace({
             items={[
               {
                 key: 'doc',
-                label: '新建 Markdown',
+                label: t('newMarkdown'),
                 icon: <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round"><path d="M6 3h8l4 4v14H6z" /><path d="M14 3v4h4" /></svg>,
                 onSelect: () => { setCreatingKind('doc'); setCreating(true) },
               },
               {
                 key: 'folder',
-                label: '新建文件夹',
+                label: t('newFolder'),
                 icon: <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5V18a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18z" /></svg>,
                 onSelect: () => { setCreatingKind('folder'); setCreating(true) },
               },
               {
                 key: 'import',
-                label: '导入数据库 / 接口文件…',
+                label: t('importDatabaseAPIFiles'),
                 dividerBefore: true,
                 icon: <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round"><ellipse cx="12" cy="6" rx="7" ry="3" /><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3" /></svg>,
                 onSelect: () => { void importDesignFile() },
               },
             ]}
           />
-          <button className="kb-icon-btn" title={allCollapsed ? '全部展开' : '全部收起'} onClick={toggleAllFolders}>
+          <button className="kb-icon-btn" title={allCollapsed ? t('expandAll') : t('collapseAll')} onClick={toggleAllFolders}>
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
               {allCollapsed ? <path d="m7 10 5 5 5-5" /> : <path d="m7 14 5-5 5 5" />}
             </svg>
           </button>
-          <button className="kb-icon-btn" title="刷新" onClick={load}>
+          <button className="kb-icon-btn" title={t('refresh')} onClick={load}>
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M20 11a8 8 0 1 0-2.3 5.7" /><path d="M20 5v6h-6" />
             </svg>
@@ -1280,7 +1281,7 @@ function KnowledgeWorkspace({
           </div>
           <Dropdown
             triggerClassName="kb-more-wrap"
-            trigger={<button className="kb-icon-btn" title="更多">
+            trigger={<button className="kb-icon-btn" title={t('more')}>
               <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
                 <circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" />
               </svg>
@@ -1295,21 +1296,21 @@ function KnowledgeWorkspace({
               !activePath || /\.md$/i.test(activePath)
                 ? {
                     key: 'obsidian',
-                    label: '在 Obsidian 打开',
+                    label: t('openInObsidian'),
                     icon: obsidianGlyph,
                     onSelect: () => openInObsidian(activePath ?? undefined),
                   }
                 : null,
               {
                 key: 'reveal',
-                label: '在访达显示',
+                label: t('showInFileManager'),
                 icon: folderGlyph,
                 onSelect: () => reveal(activePath ?? undefined),
               },
               doc
                 ? {
                     key: 'copy-path',
-                    label: '复制文档路径',
+                    label: t('copyDocumentPath'),
                     dividerBefore: true,
                     icon: copyPathGlyph,
                     onSelect: () => copyAbsolutePath(doc.path),
@@ -1318,7 +1319,7 @@ function KnowledgeWorkspace({
               doc
                 ? {
                     key: 'copy-agent',
-                    label: '复制给 Agent',
+                    label: t('copyForAgent'),
                     icon: agentGlyph,
                     onSelect: () => copyForAgent(doc.path, false),
                   }
@@ -1326,8 +1327,8 @@ function KnowledgeWorkspace({
               doc
                 ? {
                     key: 'deny-read',
-                    label: <>禁止 MCP 读取{ownDoc?.denyRead && <span className="menu-check">✓</span>}</>,
-                    sectionLabel: 'MCP 访问限制',
+                    label: <>{t('blockMCPReading')}{ownDoc?.denyRead && <span className="menu-check">✓</span>}</>,
+                    sectionLabel: t('mCPAccessRestrictions'),
                     dividerBefore: true,
                     icon: denyReadGlyph(11),
                     onSelect: () => { void applyPermission(doc.path, 'file', { denyRead: !(ownDoc?.denyRead ?? false) }) },
@@ -1336,7 +1337,7 @@ function KnowledgeWorkspace({
               doc
                 ? {
                     key: 'deny-write',
-                    label: <>禁止 MCP 写入{ownDoc?.denyWrite && <span className="menu-check">✓</span>}</>,
+                    label: <>{t('blockMCPWriting')}{ownDoc?.denyWrite && <span className="menu-check">✓</span>}</>,
                     icon: denyWriteGlyph(11),
                     /* 没有单独清除项时，继承说明挂在最后一项下面 */
                     note: ownDoc ? undefined : permNote,
@@ -1346,7 +1347,7 @@ function KnowledgeWorkspace({
               doc && ownDoc
                 ? {
                     key: 'clear-perm',
-                    label: '清除访问限制',
+                    label: t('clearAccessRestrictions'),
                     icon: resetSmall,
                     note: permNote,
                     onSelect: () => { void clearPermissionFor(doc.path) },
@@ -1355,7 +1356,7 @@ function KnowledgeWorkspace({
               project.vaultRoot
                 ? {
                     key: 'unbind',
-                    label: '解绑当前知识库',
+                    label: t('disconnectCurrentKnowledgeBase'),
                     dividerBefore: true,
                     danger: true,
                     icon: trashGlyph,
@@ -1369,9 +1370,8 @@ function KnowledgeWorkspace({
         <div className="kb-meta-line" title={vaultRoot}>
           <span className="kb-vault-name">{baseName(vaultRoot)}</span>
           <span>
-            {entries.filter((entry) => (entry.kind ?? 'doc') === 'doc').length} 篇
-            {entries.some((entry) => (entry.kind ?? 'doc') !== 'doc')
-              ? ` · ${entries.filter((entry) => (entry.kind ?? 'doc') !== 'doc').length} 个文件`
+            {entries.filter((entry) => (entry.kind ?? 'doc') === 'doc').length}{t('documents')}{entries.some((entry) => (entry.kind ?? 'doc') !== 'doc')
+              ? t('fileCountSuffix', { count: entries.filter((entry) => (entry.kind ?? 'doc') !== 'doc').length })
               : ''}
           </span>
         </div>
@@ -1379,9 +1379,9 @@ function KnowledgeWorkspace({
         <div className="kb-tree-viewport">
           {/* 引导线位置由 TreeView 提供，CSS 通过 --kb-tree-guide 消费，避免两处写死不同步 */}
           <div className="kb-tree" style={{ '--kb-tree-guide': `${TREE_GUIDE}px` } as CSSProperties}>
-            {loading && <p className="kb-hint">加载中…</p>}
-            {!loading && entries.length === 0 && <p className="kb-hint">这个 Vault 里还没有 Markdown 文档</p>}
-            {!loading && entries.length > 0 && filtered.length === 0 && <p className="kb-hint">没有匹配「{query}」的文档</p>}
+            {loading && <p className="kb-hint">{t('loading2')}</p>}
+            {!loading && entries.length === 0 && <p className="kb-hint">{t('noMarkdownDocumentsInThisVaultYet')}</p>}
+            {!loading && entries.length > 0 && filtered.length === 0 && <p className="kb-hint">{t('noMatchingDocuments', { query })}</p>}
             <TreeView
               node={tree}
               depth={0}
@@ -1440,14 +1440,14 @@ function KnowledgeWorkspace({
             })),
             {
               key: 'create',
-              label: '创建新 Vault',
+              label: t('createNewVault'),
               icon: plusGlyph,
               dividerBefore: knownVaults.length > 0,
               onSelect: () => createVaultInProject(),
             },
             {
               key: 'open-local',
-              label: '打开本地仓库',
+              label: t('openLocalRepository'),
               icon: folderGlyph,
               onSelect: () => pickVault(),
             },
@@ -1473,35 +1473,33 @@ function KnowledgeWorkspace({
                     return (
                       <span className="kb-doc-locks">
                         {effective.denyRead && (
-                          <span className="kb-doc-lock" title={readFrom ? `禁止 MCP 读取（继承自 ${readFrom}）` : '禁止 MCP 读取'}>
-                            {denyReadGlyph(10)}MCP 不可读
-                          </span>
+                          <span className="kb-doc-lock" title={readFrom ? t('inheritedReadBlock', { path: readFrom }) : t('blockMCPReading')}>
+                            {denyReadGlyph(10)}{t('mCPReadBlocked')}</span>
                         )}
                         {effective.denyWrite && (
-                          <span className="kb-doc-lock" title={writeFrom ? `禁止 MCP 写入（继承自 ${writeFrom}）` : '禁止 MCP 写入'}>
-                            {denyWriteGlyph(10)}MCP 不可写
-                          </span>
+                          <span className="kb-doc-lock" title={writeFrom ? t('inheritedWriteBlock', { path: writeFrom }) : t('blockMCPWriting')}>
+                            {denyWriteGlyph(10)}{t('mCPWriteBlocked')}</span>
                         )}
                       </span>
                     )
                   })()}
                 </div>
                 <p className="kb-doc-path">
-                  {doc.path} · {formatSize(doc.size)} · 更新于 {day(doc.updatedAt)}{dirty ? ' · 未保存' : ''}
+                  {doc.path} · {formatSize(doc.size)}{t('updated')}{day(doc.updatedAt)}{dirty ? t('unsaved') : ''}
                 </p>
                 {location && mode === 'preview' && !searchHeading && (
                   <p className="kb-doc-path" role="status">{revisionMatches
-                    ? `正文命中位于第 ${location.matchLine} 行。`
-                    : '文档已更新，已打开最新内容。请重新搜索以定位段落。'}</p>
+                    ? t('matchAtLine', { line: location.matchLine })
+                    : t('theDocumentChangedTheLatestContentIsOpen')}</p>
                 )}
               </div>
               <div className="kb-doc-actions">
                 {mode === 'edit' ? (
                   <>
                     <span className="kb-save-state">
-                      {conflict ? '暂停保存' : saveState === 'saving' ? '保存中…' : dirty ? '未保存' : saveState === 'saved' ? '已保存' : ''}
+                      {conflict ? t('savingPaused') : saveState === 'saving' ? t('saving') : dirty ? t('unsaved2') : saveState === 'saved' ? t('saved') : ''}
                     </span>
-                    <button type="button" className="btn-primary kb-doc-icon" title="预览" aria-label="预览" onClick={exitEditMode}>
+                    <button type="button" className="btn-primary kb-doc-icon" title={t('preview')} aria-label={t('preview')} onClick={exitEditMode}>
                       <IconEye size={16} stroke={1.7} aria-hidden="true" />
                     </button>
                   </>
@@ -1514,8 +1512,8 @@ function KnowledgeWorkspace({
                       <button
                         type="button"
                         className="btn-ghost kb-doc-icon"
-                        title={outlineOpen ? '隐藏文档导航' : '显示文档导航'}
-                        aria-label="文档导航"
+                        title={outlineOpen ? t('hideDocumentOutline') : t('showDocumentOutline')}
+                        aria-label={t('documentOutline')}
                         aria-pressed={outlineOpen}
                         onClick={() => setOutlineOpen((open) => !open)}
                       >
@@ -1525,8 +1523,8 @@ function KnowledgeWorkspace({
                     <button
                       type="button"
                       className="btn-ghost kb-doc-icon"
-                      title="编辑文档"
-                      aria-label="编辑文档"
+                      title={t('editDocument')}
+                      aria-label={t('editDocument')}
                       disabled={docLoading || doc.path !== activePath}
                       onClick={() => {
                         setDraft(doc.content)
@@ -1556,8 +1554,8 @@ function KnowledgeWorkspace({
                   <button
                     type="button"
                     className="btn-ghost kb-doc-icon"
-                    title={findOpen ? '关闭查找（Esc）' : '在当前文档中查找（⌘F）'}
-                    aria-label="在当前文档中查找"
+                    title={findOpen ? t('closeFindEsc') : t('findInDocumentF')}
+                    aria-label={t('findInDocument')}
                     aria-pressed={findOpen}
                     onClick={() => { if (findOpen) closeFind(); else openFind() }}
                   >
@@ -1578,7 +1576,7 @@ function KnowledgeWorkspace({
                 {/* 文件操作收进「更多」：放最右，位置固定，不随文档类型变动的按钮数量而移动 */}
                 <Dropdown
                   trigger={
-                    <button type="button" className="btn-ghost kb-doc-icon" title="更多" aria-label="更多">
+                    <button type="button" className="btn-ghost kb-doc-icon" title={t('more')} aria-label={t('more')}>
                       <IconDots size={16} stroke={1.7} aria-hidden="true" />
                     </button>
                   }
@@ -1591,8 +1589,8 @@ function KnowledgeWorkspace({
                       ? {
                           key: 'toggle-view',
                           label: pageMode === 'page'
-                            ? `查看${pagePreview?.sourceLabel ?? '源码'}`
-                            : `查看${pagePreview?.pageLabel ?? '预览'}`,
+                            ? t('viewMode', { mode: pagePreview?.sourceLabel ?? t('source') })
+                            : t('viewMode', { mode: pagePreview?.pageLabel ?? t('preview') }),
                           onSelect: () => setPageMode(pageMode === 'page' ? 'source' : 'page'),
                         }
                       : null,
@@ -1600,13 +1598,13 @@ function KnowledgeWorkspace({
                     isTextDoc || !pagePreview || pageSourceAvailable
                       ? {
                           key: 'copy',
-                          label: copied ? '已复制' : '复制全文',
+                          label: copied ? t('copied') : t('copyEntireContent'),
                           dividerBefore: Boolean(isDesignDoc && pageSourceAvailable),
                           onSelect: () => copyContent(doc.content),
                         }
                       : null,
-                    { key: 'open-default', label: '用默认应用打开', onSelect: () => openWithDefaultApp(doc.path) },
-                    { key: 'reveal', label: '在访达显示', onSelect: () => reveal(doc.path) },
+                    { key: 'open-default', label: t('openInDefaultApp'), onSelect: () => openWithDefaultApp(doc.path) },
+                    { key: 'reveal', label: t('showInFileManager'), onSelect: () => reveal(doc.path) },
                   ]}
                 />
               </div>
@@ -1627,20 +1625,20 @@ function KnowledgeWorkspace({
 
             {conflict && mode === 'edit' && (
               <div role="status" className="kb-draft-notice">
-                <span>{conflict.kind === 'changed' ? '此文档有外部更新。' : '无法核对当前文件，可能已移动或暂不可读。'}草稿已保留，自动保存已暂停。</span>
-                <button type="button" className="btn-ghost" onClick={inspectStored}>{conflict.kind === 'changed' ? '查看磁盘版本' : '重新检查'}</button>
-                <button type="button" className="btn-ghost" onClick={() => copyContent(draft)}>{copied ? '已复制' : '复制草稿'}</button>
+                <span>{conflict.kind === 'changed' ? t('thisDocumentWasChangedExternally') : t('unableToCheckThisFileItMayHave')}{t('yourDraftHasBeenKeptAutosaveIsPaused')}</span>
+                <button type="button" className="btn-ghost" onClick={inspectStored}>{conflict.kind === 'changed' ? t('viewDiskVersion') : t('checkAgain')}</button>
+                <button type="button" className="btn-ghost" onClick={() => copyContent(draft)}>{copied ? t('copied') : t('copyDraft')}</button>
               </div>
             )}
             {review?.key === key && conflict && (
-              <Modal open title="核对文档版本" width={800} onClose={() => setReview(null)} footer={<>
-                <button className="btn-ghost" onClick={() => setReview(null)}>继续编辑，暂停保存</button>
-                <button className="btn-ghost" onClick={() => resolveReview(true)}>采用磁盘内容</button>
-                <button className="btn-primary" onClick={() => resolveReview(false)}>用草稿覆盖磁盘版本</button>
+              <Modal open title={t('reviewDocumentVersions')} width={800} onClose={() => setReview(null)} footer={<>
+                <button className="btn-ghost" onClick={() => setReview(null)}>{t('keepEditingPauseSaving')}</button>
+                <button className="btn-ghost" onClick={() => resolveReview(true)}>{t('useDiskContent')}</button>
+                <button className="btn-primary" onClick={() => resolveReview(false)}>{t('overwriteDiskVersionWithDraft')}</button>
               </>}>
                 <div className="kb-draft-versions">
-                  <label>当前草稿<textarea readOnly value={draft} /></label>
-                  <label>磁盘版本<textarea readOnly value={review.stored.content} /></label>
+                  <label>{t('currentDraft')}<textarea readOnly value={draft} /></label>
+                  <label>{t('diskVersion')}<textarea readOnly value={review.stored.content} /></label>
                 </div>
               </Modal>
             )}
@@ -1684,14 +1682,14 @@ function KnowledgeWorkspace({
                     }
                   }}
                 />
-                {dropActive && <div className="kb-drop-hint">松开以插入图片 / 视频</div>}
+                {dropActive && <div className="kb-drop-hint">{t('dropToInsertImagesVideos')}</div>}
               </div>
             ) : DbmlPagePreview ? (
               <>
                 {/* DBML 视图在非编辑状态下常驻同一实例：源码视图只是隐藏它，
                     切来切去才不会丢「选中的库」和表导航状态 */}
                 <div className={shouldShowPage ? 'kb-view-live' : 'kb-view-muted'} aria-hidden={!shouldShowPage}>
-                  <Suspense fallback={<div className="kb-hint">正在加载视图…</div>}>
+                  <Suspense fallback={<div className="kb-hint">{t('loadingView')}</div>}>
                     <DbmlPagePreview
                       path={doc.path}
                       content={doc.content}
@@ -1719,7 +1717,7 @@ function KnowledgeWorkspace({
                 )}
               </>
             ) : OtherPagePreview && shouldShowPage ? (
-              <Suspense fallback={<div className="kb-hint">正在加载视图…</div>}>
+              <Suspense fallback={<div className="kb-hint">{t('loadingView')}</div>}>
                 <OtherPagePreview
                   path={doc.path}
                   content={doc.content}
@@ -1753,7 +1751,7 @@ function KnowledgeWorkspace({
                     void insertFiles([...event.dataTransfer.files])
                   }}
                 >
-                  {docLoading ? <p className="kb-hint">读取中…</p> : renderMarkdown(doc.content, {
+                  {docLoading ? <p className="kb-hint">{t('reading')}</p> : renderMarkdown(doc.content, {
                     resolveMedia: mediaUrl,
                     resolveWikiLink: (target) => ({ resolved: Boolean(resolveWikiPath(target)) }),
                     onWikiLinkClick: openWikiLink,
@@ -1768,11 +1766,11 @@ function KnowledgeWorkspace({
                       })
                     },
                   })}
-                  {dropActive && <div className="kb-drop-hint">松开以插入图片 / 视频</div>}
+                  {dropActive && <div className="kb-drop-hint">{t('dropToInsertImagesVideos')}</div>}
                 </article>
 
                 {outlineOpen && headings.length > 0 && (
-                  <KnowledgeOutline title="文档导航" count={headings.length} onCollapse={() => setOutlineOpen(false)}>
+                  <KnowledgeOutline title={t('documentOutline')} count={headings.length} onCollapse={() => setOutlineOpen(false)}>
                     {headings.map((heading) => (
                       <button
                         key={heading.id}
@@ -1793,22 +1791,22 @@ function KnowledgeWorkspace({
           </>
         ) : oversize && oversize.path === activePath ? (
           <div className="kb-empty kb-oversize">
-            <p>文件较大，未在应用内预览</p>
+            <p>{t('fileTooLargeForInAppPreview')}</p>
             <span title={oversize.path}>
-              {oversize.path} · {formatSize(oversize.size)}（预览上限 {formatSize(TEXT_PREVIEW_MAX_BYTES)}）
+              {t('oversizeDetails', { path: oversize.path, size: formatSize(oversize.size), limit: formatSize(TEXT_PREVIEW_MAX_BYTES) })}
             </span>
             <div className="kb-oversize-actions">
-              <button className="btn-ghost" onClick={() => openWithDefaultApp(oversize.path)}>用默认应用打开</button>
-              <button className="btn-ghost" onClick={() => reveal(oversize.path)}>在访达显示</button>
+              <button className="btn-ghost" onClick={() => openWithDefaultApp(oversize.path)}>{t('openInDefaultApp')}</button>
+              <button className="btn-ghost" onClick={() => reveal(oversize.path)}>{t('showInFileManager')}</button>
             </div>
           </div>
         ) : (
           <div className="kb-empty">
-            <p>{docLoading ? '读取中…' : '选择左侧文档开始阅读'}</p>
-            <span>文档只读展示，编辑请回到 Obsidian</span>
+            <p>{docLoading ? t('reading') : t('selectADocumentOnTheLeftToStart')}</p>
+            <span>{t('documentsAreReadOnlyHereEditThemIn')}</span>
           </div>
         )}
-        {error && <p className="form-error kb-error">{error}</p>}
+        {error && <p className="form-error kb-error">{knowledgeErrorText(error)}</p>}
       </section>
 
       {lightbox && (
@@ -1842,7 +1840,7 @@ function KnowledgeWorkspace({
                 }}
               >
                 {docSmall}
-                <span>添加 Markdown</span>
+                <span>{t('addMarkdown')}</span>
               </button>
               <button
                 className="menu-item"
@@ -1854,7 +1852,7 @@ function KnowledgeWorkspace({
                 }}
               >
                 {folderSmall}
-                <span>添加文件夹</span>
+                <span>{t('addFolder')}</span>
               </button>
               <div className="menu-sep" />
             </>
@@ -1864,7 +1862,7 @@ function KnowledgeWorkspace({
             onClick={() => { const target = nodeMenu.path; setNodeMenu(null); reveal(target) }}
           >
             {folderGlyph}
-            <span>{nodeMenu.kind === 'dir' ? '打开文件夹位置' : '打开文件位置'}</span>
+            <span>{nodeMenu.kind === 'dir' ? t('showFolderLocation') : t('showFileLocation')}</span>
           </button>
           {nodeMenu.kind === 'file' && !/\.md$/i.test(nodeMenu.path) && (
             <button
@@ -1872,7 +1870,7 @@ function KnowledgeWorkspace({
               onClick={() => { const target = nodeMenu.path; setNodeMenu(null); openWithDefaultApp(target) }}
             >
               {fileGlyph}
-              <span>用默认应用打开</span>
+              <span>{t('openInDefaultApp')}</span>
             </button>
           )}
           {nodeMenu.kind === 'file' && /\.md$/i.test(nodeMenu.path) && (
@@ -1881,7 +1879,7 @@ function KnowledgeWorkspace({
               onClick={() => { const target = nodeMenu.path; setNodeMenu(null); openInObsidian(target) }}
             >
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round"><path d="M12 3.2 19.5 7v10L12 20.8 4.5 17V7z" /><path d="M12 3.2V12m0 0 7.5-5M12 12 4.5 7" /></svg>
-              <span>在 Obsidian 打开</span>
+              <span>{t('openInObsidian')}</span>
             </button>
           )}
           <button
@@ -1889,15 +1887,15 @@ function KnowledgeWorkspace({
             onClick={() => { const target = nodeMenu.path; setNodeMenu(null); copyAbsolutePath(target) }}
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h8" /></svg>
-            <span>复制{nodeMenu.kind === 'dir' ? '文件夹' : '文件'}路径</span>
+            <span>{nodeMenu.kind === 'dir' ? t('copyFolderPath') : t('copyFilePath')}</span>
           </button>
           <button
             className="menu-item"
-            title="复制项目 ID 与相对路径，Agent 通过 FishBone MCP 直接读取"
+            title={t('copyProjectIDAndRelativePathSoYour')}
             onClick={() => { const target = nodeMenu.path; setNodeMenu(null); copyForAgent(target, nodeMenu.kind === 'dir') }}
           >
             {agentGlyph}
-            <span>复制给 Agent</span>
+            <span>{t('copyForAgent')}</span>
           </button>
           {(() => {
             const own = ownPermissionFor(nodeMenu.path)
@@ -1905,13 +1903,13 @@ function KnowledgeWorkspace({
             const readFrom = own?.denyRead ? undefined : effective.readFrom
             const writeFrom = own?.denyWrite ? undefined : effective.writeFrom
             const inheritedNotes = [
-              readFrom ? `读取锁定自「${readFrom}」` : '',
-              writeFrom ? `写入锁定自「${writeFrom}」` : '',
+              readFrom ? t('readLockedFrom', { path: readFrom }) : '',
+              writeFrom ? t('writeLockedFrom', { path: writeFrom }) : '',
             ].filter(Boolean)
             return (
               <>
                 <div className="menu-sep" />
-                <div className="menu-section-label">MCP 访问限制</div>
+                <div className="menu-section-label">{t('mCPAccessRestrictions')}</div>
                 <button
                   className="menu-item"
                   onClick={() => {
@@ -1921,7 +1919,7 @@ function KnowledgeWorkspace({
                   }}
                 >
                   {denyReadGlyph(11)}
-                  <span>禁止 MCP 读取</span>
+                  <span>{t('blockMCPReading')}</span>
                   {own?.denyRead && <span className="menu-check">✓</span>}
                 </button>
                 <button
@@ -1933,7 +1931,7 @@ function KnowledgeWorkspace({
                   }}
                 >
                   {denyWriteGlyph(11)}
-                  <span>禁止 MCP 写入</span>
+                  <span>{t('blockMCPWriting')}</span>
                   {own?.denyWrite && <span className="menu-check">✓</span>}
                 </button>
                 {own && (
@@ -1946,7 +1944,7 @@ function KnowledgeWorkspace({
                     }}
                   >
                     {resetSmall}
-                    <span>清除访问限制</span>
+                    <span>{t('clearAccessRestrictions')}</span>
                   </button>
                 )}
                 {inheritedNotes.length > 0 && <div className="menu-note">{inheritedNotes.join('；')}</div>}
@@ -1966,10 +1964,10 @@ function KnowledgeWorkspace({
             {trashGlyph}
             <span>
               {nodeArm.armedKey === 'delete'
-                ? '确认删除'
+                ? t('confirmDeletion')
                 : nodeMenu.kind === 'dir'
-                  ? '删除文件夹'
-                  : /\.md$/i.test(nodeMenu.path) ? '删除文档' : '删除文件'}
+                  ? t('deleteFolder')
+                  : /\.md$/i.test(nodeMenu.path) ? t('deleteDocument') : t('deleteFile')}
             </span>
           </button>
         </>)}
@@ -1989,14 +1987,14 @@ function KnowledgeWorkspace({
             onClick={() => { const target = mediaMenu.path; setMediaMenu(null); reveal(target) }}
           >
             {folderGlyph}
-            <span>打开文件位置</span>
+            <span>{t('showFileLocation')}</span>
           </button>
           <button
             className="menu-item"
             onClick={() => { const target = mediaMenu.path; setMediaMenu(null); openInObsidian(target) }}
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round"><path d="M12 3.2 19.5 7v10L12 20.8 4.5 17V7z" /><path d="M12 3.2V12m0 0 7.5-5M12 12 4.5 7" /></svg>
-            <span>在 Obsidian 打开</span>
+            <span>{t('openInObsidian')}</span>
           </button>
           <div className="menu-sep" />
           <button
@@ -2004,15 +2002,15 @@ function KnowledgeWorkspace({
             onClick={() => { const target = mediaMenu.path; setMediaMenu(null); copyAbsolutePath(target) }}
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h8" /></svg>
-            <span>复制文件路径</span>
+            <span>{t('copyFilePath')}</span>
           </button>
           <button
             className="menu-item"
-            title="复制本机路径与附件挂载方法，Agent 直接处理这个文件"
+            title={t('copyTheLocalPathAndAttachmentInstructionsSo')}
             onClick={() => { const target = mediaMenu.path; setMediaMenu(null); copyForAgent(target, false) }}
           >
             {agentGlyph}
-            <span>复制给 Agent</span>
+            <span>{t('copyForAgent')}</span>
           </button>
           <div className="menu-sep" />
           <button
@@ -2024,32 +2022,29 @@ function KnowledgeWorkspace({
               setMediaMenu(null)
               api.vault.trash(project.id, target)
                 .then(() => load())
-                .catch((err: Error) => setError(err.message || '删除失败'))
+                .catch((err: Error) => setError(err.message || t('unableToDelete')))
             }}
           >
             {trashGlyph}
-            <span>{mediaArm.armedKey === 'delete' ? '确认删除' : '删除素材'}</span>
+            <span>{mediaArm.armedKey === 'delete' ? t('confirmDeletion') : t('deleteAsset')}</span>
           </button>
         </>)}
       </ContextMenu>
 
       <Modal
         open={installTip}
-        title="未检测到 Obsidian"
+        title={t('obsidianNotFound')}
         onClose={() => setInstallTip(false)}
         footer={<>
-          <button className="btn-ghost" onClick={() => setInstallTip(false)}>稍后</button>
+          <button className="btn-ghost" onClick={() => setInstallTip(false)}>{t('later')}</button>
           <button
             className="btn-primary"
             onClick={() => { api?.app.openUrl('https://obsidian.md/download').catch(() => undefined) }}
-          >前往下载</button>
+          >{t('download')}</button>
         </>}
       >
-        <p className="modal-text">打开文档需要本机安装 Obsidian。</p>
-        <p className="modal-text muted">
-          FishBone 只负责读取你的 Vault，编辑与双链都在 Obsidian 里完成。
-          安装后回到这里点「在 Obsidian 打开」即可，Vault 目录无需迁移。
-        </p>
+        <p className="modal-text">{t('installObsidianOnThisComputerToOpenDocuments')}</p>
+        <p className="modal-text muted">{t('fishBoneReadsYourVaultEditingAndBacklinksAre')}</p>
       </Modal>
 
       <CreateEntryModal

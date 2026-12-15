@@ -3,8 +3,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { WindowMaterial } from '../shared/desktop-api'
+import { isPreference, type LanguagePreference } from '../shared/i18n/locale'
 
 interface AppSettingsData {
+  /** 所有项目共用的界面语言。 */
+  language?: LanguagePreference
   /** 新建项目默认保存根目录；空/缺失时使用 文档/FishBoneLib */
   defaultProjectDir?: string
   /** Windows 11 窗口材质（mica / acrylic / none）；未设置时由主进程按系统能力取默认值 */
@@ -92,10 +95,23 @@ export class AppSettings {
     return this.captureAutoConfirmSeconds()
   }
 
-  private persist(): void {
+  /** 旧版本、非法偏好均按跟随系统处理，不主动改写原文件。 */
+  language(): LanguagePreference {
+    return isPreference(this.data.language) ? this.data.language : 'system'
+  }
+
+  /** 原子替换成功后才更新当前偏好，避免磁盘失败时内存和界面不一致。 */
+  setLanguage(language: LanguagePreference): void {
+    if (!isPreference(language)) throw new TypeError('Invalid language')
+    const next = { ...this.data, language }
+    this.persist(next)
+    this.data = next
+  }
+
+  private persist(data = this.data): void {
     fs.mkdirSync(path.dirname(this.file), { recursive: true })
     const temp = `${this.file}.tmp`
-    fs.writeFileSync(temp, JSON.stringify(this.data, null, 2) + '\n', 'utf8')
+    fs.writeFileSync(temp, JSON.stringify(data, null, 2) + '\n', 'utf8')
     fs.renameSync(temp, this.file)
   }
 }

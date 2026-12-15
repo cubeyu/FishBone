@@ -1,3 +1,4 @@
+import { assetsMessages as t } from '../../messages/assets'
 import { useState } from 'react'
 import { Popover } from '../common/Popover'
 
@@ -46,21 +47,21 @@ export function MaterialPrefsPanel({ anchor, prefs, onChange, onClose }: {
     <Popover open anchor={anchor} width={340} estimatedHeight={330} align="left" onOutsideClick={onClose} className="mat-pref-popover">
       <div className="mat-pref" onClick={(e) => e.stopPropagation()}>
         <div className="mat-pref-row">
-          <span className="mat-pref-label">视图</span>
+          <span className="mat-pref-label">{t('view')}</span>
           <div className="mat-pref-seg-group">
-            <button type="button" className={segBtn(prefs.layout === 'grid')} onClick={() => set({ layout: 'grid' })}>网格</button>
-            <button type="button" className={segBtn(prefs.layout === 'list')} onClick={() => set({ layout: 'list' })}>列表</button>
+            <button type="button" className={segBtn(prefs.layout === 'grid')} onClick={() => set({ layout: 'grid' })}>{t('grid')}</button>
+            <button type="button" className={segBtn(prefs.layout === 'list')} onClick={() => set({ layout: 'list' })}>{t('list')}</button>
           </div>
         </div>
         <div className="mat-pref-row">
-          <span className="mat-pref-label">填充方式</span>
+          <span className="mat-pref-label">{t('imageFit')}</span>
           <div className="mat-pref-seg-group">
-            <button type="button" className={segBtn(prefs.fill === 'cover')} onClick={() => set({ fill: 'cover' })}>填充</button>
-            <button type="button" className={segBtn(prefs.fill === 'fit')} onClick={() => set({ fill: 'fit' })}>适应</button>
+            <button type="button" className={segBtn(prefs.fill === 'cover')} onClick={() => set({ fill: 'cover' })}>{t('cover')}</button>
+            <button type="button" className={segBtn(prefs.fill === 'fit')} onClick={() => set({ fill: 'fit' })}>{t('fit')}</button>
           </div>
         </div>
         <div className="mat-pref-row">
-          <span className="mat-pref-label">卡片大小</span>
+          <span className="mat-pref-label">{t('cardSize')}</span>
           <div className="mat-pref-seg-group">
             {(['S', 'M', 'L'] as const).map((s) => (
               <button key={s} type="button" className={segBtn(prefs.size === s)} onClick={() => set({ size: s })}>{s}</button>
@@ -68,7 +69,7 @@ export function MaterialPrefsPanel({ anchor, prefs, onChange, onClose }: {
           </div>
         </div>
         <div className="mat-pref-row">
-          <span className="mat-pref-label">显示扩展名标签</span>
+          <span className="mat-pref-label">{t('showFileExtensions')}</span>
           <button
             type="button"
             className={`mat-pref-switch${prefs.extLabel ? ' on' : ''}`}

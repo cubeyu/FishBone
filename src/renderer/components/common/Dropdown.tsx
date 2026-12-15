@@ -1,3 +1,4 @@
+import { taskT } from '../../messages/tasks'
 import { Fragment, cloneElement, isValidElement, useEffect, useRef, useState, type ReactNode, type MutableRefObject } from 'react'
 import { Popover } from './Popover'
 import { useArmedAction } from './useArmedAction'
@@ -147,7 +148,7 @@ export function Dropdown({
               </Fragment>
             )
           })}
-          {visible.length === 0 && <div className="menu-empty">暂无可选项</div>}
+          {visible.length === 0 && <div className="menu-empty">{taskT('noOptions')}</div>}
         </div>
       </Popover>
     </span>

@@ -1,3 +1,4 @@
+import { knowledgeMessages as t } from '../../messages/knowledge'
 import { useEffect, useState } from 'react'
 import { PreviewShell, type PreviewStatus } from './PreviewShell'
 import type { PagePreviewProps } from './page-preview-props'
@@ -61,7 +62,7 @@ export function XlsxPreview({ url, error }: PagePreviewProps) {
             truncated: matrix.length > MAX_ROWS || matrix.some((row) => row.length > MAX_COLS),
           }
         })
-        if (parsed.length === 0) throw new Error('工作簿里没有工作表')
+        if (parsed.length === 0) throw new Error(t('noWorksheetsInThisWorkbook'))
         if (!cancelled) {
           setSheets(parsed)
           setStatus('ready')
@@ -80,8 +81,8 @@ export function XlsxPreview({ url, error }: PagePreviewProps) {
 
   return (
     <PreviewShell
-      label="表格"
-      hint="只读预览"
+      label={t('spreadsheet')}
+      hint={t('readOnlyPreview')}
       status={status}
       error={message}
       onReload={() => setReloadKey((key) => key + 1)}
@@ -122,11 +123,11 @@ export function XlsxPreview({ url, error }: PagePreviewProps) {
               </tbody>
             </table>
           ) : status === 'ready' ? (
-            <div className="kb-page-empty">空表格</div>
+            <div className="kb-page-empty">{t('emptyWorksheet')}</div>
           ) : null}
         </div>
         {current?.truncated && (
-          <p className="kb-sheet-note">仅显示前 {MAX_ROWS} 行 / {MAX_COLS} 列，完整内容请用默认应用打开。</p>
+          <p className="kb-sheet-note">{t('sheetTruncated', { rows: MAX_ROWS, columns: MAX_COLS })}</p>
         )}
       </div>
     </PreviewShell>

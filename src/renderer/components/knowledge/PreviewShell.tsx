@@ -1,3 +1,4 @@
+import { knowledgeMessages as t, knowledgeErrorText } from '../../messages/knowledge'
 import type { ReactNode } from 'react'
 
 export type PreviewStatus = 'loading' | 'ready' | 'error'
@@ -18,13 +19,13 @@ export function PreviewShell({
       <div className="kb-page-bar">
         <span className="kb-page-label">{label}</span>
         {hint && <span className="kb-page-hint">{hint}</span>}
-        <button type="button" className="kb-page-reload" onClick={onReload}>刷新</button>
+        <button type="button" className="kb-page-reload" onClick={onReload}>{t('refresh')}</button>
       </div>
       <div className="kb-page-body">
         {children}
         {status !== 'ready' && (
           <div className={`kb-page-state${status === 'error' ? ' error' : ''}`}>
-            {status === 'error' ? (error || '加载失败') : '正在加载…'}
+            {status === 'error' ? (error ? knowledgeErrorText(error) : t('failedToLoad')) : t('loading')}
           </div>
         )}
       </div>

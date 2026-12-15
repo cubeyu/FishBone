@@ -1,3 +1,4 @@
+import { knowledgeMessages as t } from '../../messages/knowledge'
 import React from 'react'
 import type { VaultDocEntry } from '../../../shared/models'
 import type { VaultAccess } from '../../../shared/vault-permissions'
@@ -9,10 +10,10 @@ function LockMarks({ access }: { access?: VaultAccess }) {
   if (!access) return null
   const marks: Array<{ key: 'read' | 'write'; from?: string; glyph: React.ReactNode; label: string }> = []
   if (access.denyRead) {
-    marks.push({ key: 'read', from: access.readFrom, glyph: denyReadGlyph(10), label: '禁止 MCP 读取' })
+    marks.push({ key: 'read', from: access.readFrom, glyph: denyReadGlyph(10), label: t('blockMCPReading') })
   }
   if (access.denyWrite) {
-    marks.push({ key: 'write', from: access.writeFrom, glyph: denyWriteGlyph(10), label: '禁止 MCP 写入' })
+    marks.push({ key: 'write', from: access.writeFrom, glyph: denyWriteGlyph(10), label: t('blockMCPWriting') })
   }
   if (marks.length === 0) return null
   return (
@@ -21,7 +22,7 @@ function LockMarks({ access }: { access?: VaultAccess }) {
         <span
           key={mark.key}
           className={`kb-node-lock${mark.from ? ' inherited' : ''}`}
-          title={mark.from ? `${mark.label}（继承自 ${mark.from}）` : mark.label}
+          title={mark.from ? t('inheritedRestriction', { label: mark.label, path: mark.from }) : mark.label}
         >
           {mark.glyph}
         </span>

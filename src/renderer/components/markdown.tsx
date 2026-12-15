@@ -1,3 +1,4 @@
+import { knowledgeMessages as t } from '../messages/knowledge'
 import React, { useEffect, useState } from 'react'
 import { markdownBlocks, markdownLines } from '../../shared/markdown-outline'
 import { MermaidDiagram } from './common/MermaidDiagram'
@@ -332,7 +333,7 @@ function inline(text: string, depth = 0, options: RenderOptions = {}): React.Rea
             <span
               key={`m${key++}`}
               className="md-media md-media-image"
-              title="点击放大"
+              title={t('clickToEnlarge')}
               onClick={() => options.onMediaClick?.(raw, 'image')}
               onContextMenu={(event) => options.onMediaContextMenu?.(raw, 'image', event)}
             >
@@ -359,7 +360,7 @@ function inline(text: string, depth = 0, options: RenderOptions = {}): React.Rea
           className={`md-wikilink${exists ? '' : ' unresolved'}${clickable ? ' clickable' : ''}`}
           role={clickable ? 'link' : undefined}
           tabIndex={clickable ? 0 : undefined}
-          title={exists ? `跳转到「${label}」` : `文档不存在：${docPart}`}
+          title={exists ? t('jumpToDocument', { name: label }) : t('missingDocument', { path: docPart })}
           onClick={clickable ? (event) => { event.stopPropagation(); options.onWikiLinkClick?.(target) } : undefined}
           onKeyDown={clickable ? (event) => {
             if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); options.onWikiLinkClick?.(target) }
@@ -405,7 +406,7 @@ function BrokenImage({ src, alt }: { src: string; alt: string }) {
           <path d="M15.5 9.5h.01" />
           <path d="m3 3 18 18" />
         </svg>
-        <span className="md-image-broken-name">{alt || '图片'}</span>
+        <span className="md-image-broken-name">{alt || t('image')}</span>
       </span>
     )
   }

@@ -1,3 +1,4 @@
+import { nativeT } from './native-messages'
 import { app, BrowserWindow, ipcMain, net, session, shell } from 'electron'
 import type { ElectronHttpExecutor } from 'electron-updater/out/electronHttpExecutor'
 import { spawnSync } from 'node:child_process'
@@ -137,7 +138,7 @@ function autoUpdater(): AutoUpdater {
   autoUpdater.on('update-not-available', () => publish({ status: 'none', version: undefined, message: undefined }))
   autoUpdater.on('download-progress', (progress) => publish({ status: 'downloading', progress: Math.round(progress.percent) }))
   autoUpdater.on('update-downloaded', (info) => publish({ status: 'downloaded', version: info.version, progress: 100 }))
-  autoUpdater.on('error', (error) => publish({ status: 'error', message: error?.message ?? '更新出错' }))
+  autoUpdater.on('error', (error) => publish({ status: 'error', message: error?.message ?? nativeT('updateError') }))
   engine = autoUpdater
   return autoUpdater
 }
@@ -194,7 +195,7 @@ async function fetchLatestRelease(): Promise<{ version: string; releaseUrl: stri
     errors.push((error as Error).message)
   }
 
-  throw new Error(errors.at(-1) || '检查更新失败')
+  throw new Error(errors.at(-1) || nativeT('checkFailed'))
 }
 
 async function checkGitHubRelease(): Promise<UpdateState> {
@@ -207,7 +208,7 @@ async function checkGitHubRelease(): Promise<UpdateState> {
     return publish({
       status: 'error',
       releaseUrl: RELEASES_PAGE,
-      message: '检查更新失败：无法获取最新版本（可能是 GitHub 限流或网络不可达），可打开发布页手动下载',
+      message: nativeT('checkOffline'),
     })
   }
 }
@@ -225,17 +226,17 @@ async function runCheck(): Promise<UpdateState> {
       try {
         await autoUpdater().checkForUpdates()
       } catch (error) {
-        publish({ status: 'error', message: (error as Error).message || '检查更新失败' })
+        publish({ status: 'error', message: (error as Error).message || nativeT('checkFailed') })
       }
       return state
     case 'manual':
       return checkGitHubRelease()
     case 'app-store':
-      return publish({ status: 'none', message: '更新由 Mac App Store 提供' })
+      return publish({ status: 'none', message: nativeT('macStore') })
     case 'microsoft-store':
-      return publish({ status: 'none', message: '更新由 Microsoft Store 提供' })
+      return publish({ status: 'none', message: nativeT('windowsStore') })
     default:
-      return publish({ status: 'none', message: '开发模式不检查更新' })
+      return publish({ status: 'none', message: nativeT('development') })
   }
 }
 
@@ -249,7 +250,7 @@ async function changelog(): Promise<UpdateChangelog> {
     })
     if (!response.ok) throw new Error(`更新日志返回 ${response.status}`)
     const entries = parseReleaseAtom(await response.text())
-    if (entries.length === 0) throw new Error('没有可用的更新日志')
+    if (entries.length === 0) throw new Error(nativeT('noNotes'))
     const data: UpdateChangelog = { entries, sourceUrl: `https://github.com/${REPO}/releases` }
     changelogCache = { at: Date.now(), data }
     return data
@@ -265,7 +266,7 @@ async function download(): Promise<UpdateState> {
   try {
     await autoUpdater().downloadUpdate()
   } catch (error) {
-    publish({ status: 'error', message: (error as Error).message || '下载更新失败' })
+    publish({ status: 'error', message: (error as Error).message || nativeT('downloadFailed') })
   }
   return state
 }

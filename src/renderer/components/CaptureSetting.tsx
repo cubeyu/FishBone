@@ -1,3 +1,4 @@
+import { settingsT as t } from '../messages/settings'
 import { useEffect, useState } from 'react'
 import type { CaptureAutoConfirm } from '../../shared/capture'
 
@@ -15,7 +16,7 @@ export function CaptureSetting() {
     let alive = true
     void api.getSettings()
       .then((next) => { if (alive) setSettings(next) })
-      .catch(() => { if (alive) setError('暂时无法读取收录设置') })
+      .catch(() => { if (alive) setError(t('captureSettingsAreCurrentlyUnavailable')) })
     return () => { alive = false }
   }, [api])
 
@@ -26,7 +27,7 @@ export function CaptureSetting() {
     try {
       setSettings(await api.setSettings(patch))
     } catch {
-      setError('收录设置更新失败，请重试')
+      setError(t('couldNotUpdateCaptureSettingsTryAgain'))
     } finally {
       setBusy(false)
     }
@@ -38,21 +39,21 @@ export function CaptureSetting() {
 
   return (
     <>
-      <div className="set-caption">Agent 收录</div>
+      <div className="set-caption">{t('agentCapture')}</div>
       <div className="set-group">
         <div className="set-item">
           <div>
-            <div className="t">自动确认收录</div>
+            <div className="t">{t('confirmCapturesAutomatically')}</div>
             <div className="d">
               {api
-                ? 'Agent 提交后，右上角确认卡在倒计时结束时自动写入；关闭后需要手动点「确认收录」。'
-                : '请在 FishBone 桌面端开启。'}
+                ? t('afterAnAgentSubmitsACaptureTheCardIn')
+                : t('enableThisInTheFishboneDesktopApp')}
             </div>
           </div>
           <button
             type="button"
             role="switch"
-            aria-label="自动确认收录"
+            aria-label={t('confirmCapturesAutomatically')}
             aria-checked={enabled}
             className={`switch${enabled ? ' on' : ''}`}
             disabled={!api || settings === null || busy}
@@ -63,10 +64,10 @@ export function CaptureSetting() {
         </div>
         <div className="set-item">
           <div>
-            <div className="t">自动确认倒计时</div>
-            <div className="d">到点后自动写入；编辑内容时暂停，失焦后重新计时。</div>
+            <div className="t">{t('autoConfirmCountdown')}</div>
+            <div className="d">{t('savesWhenTimeIsUpEditingPausesTheCountdown')}</div>
           </div>
-          <div className="task-tabs" role="group" aria-label="自动确认秒数">
+          <div className="task-tabs" role="group" aria-label={t('secondsBeforeAutoConfirm')}>
             {options.map((value) => (
               <button
                 key={value}
@@ -76,8 +77,7 @@ export function CaptureSetting() {
                 disabled={!api || settings === null || busy || !enabled}
                 onClick={() => { void update({ seconds: value }) }}
               >
-                {value} 秒
-              </button>
+                {t('confirmAfterSeconds', { seconds: value })}</button>
             ))}
           </div>
         </div>

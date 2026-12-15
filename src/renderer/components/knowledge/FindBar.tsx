@@ -1,3 +1,4 @@
+import { knowledgeMessages as t } from '../../messages/knowledge'
 import { IconChevronDown, IconChevronUp, IconSearch, IconX } from '@tabler/icons-react'
 import type { RefObject } from 'react'
 
@@ -21,7 +22,7 @@ interface Props {
  */
 export function FindBar({ inputRef, query, count, index, countSuffix, onQueryChange, onPrev, onNext, onClose }: Props) {
   return (
-    <div className="kb-find-bar" role="search" aria-label="在当前文档中查找">
+    <div className="kb-find-bar" role="search" aria-label={t('findInDocument')}>
       <label className="kb-find-field">
         <span className="kb-find-icon" aria-hidden="true"><IconSearch size={14} stroke={1.8} /></span>
         <input
@@ -30,8 +31,8 @@ export function FindBar({ inputRef, query, count, index, countSuffix, onQueryCha
           type="text"
           value={query}
           spellCheck={false}
-          placeholder="在当前文档中查找"
-          aria-label="查找内容"
+          placeholder={t('findInDocument')}
+          aria-label={t('searchText')}
           onChange={(event) => onQueryChange(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
@@ -49,15 +50,15 @@ export function FindBar({ inputRef, query, count, index, countSuffix, onQueryCha
         />
         {query.trim() !== '' && (
           <span className={`kb-find-count${count === 0 ? ' is-empty' : ''}`} aria-live="polite">
-            {count === 0 ? '无匹配' : `${index + 1}/${count}${countSuffix ?? ''}`}
+            {count === 0 ? t('noMatches') : `${index + 1}/${count}${countSuffix ?? ''}`}
           </span>
         )}
       </label>
       <button
         type="button"
         className="btn-ghost kb-find-btn"
-        title="上一个（Shift+Enter）"
-        aria-label="上一个匹配"
+        title={t('previousShiftEnter')}
+        aria-label={t('previousMatch')}
         disabled={count === 0}
         onClick={onPrev}
       >
@@ -66,8 +67,8 @@ export function FindBar({ inputRef, query, count, index, countSuffix, onQueryCha
       <button
         type="button"
         className="btn-ghost kb-find-btn"
-        title="下一个（Enter）"
-        aria-label="下一个匹配"
+        title={t('nextEnter')}
+        aria-label={t('nextMatch')}
         disabled={count === 0}
         onClick={onNext}
       >
@@ -76,8 +77,8 @@ export function FindBar({ inputRef, query, count, index, countSuffix, onQueryCha
       <button
         type="button"
         className="btn-ghost kb-find-btn"
-        title="关闭查找（Esc）"
-        aria-label="关闭查找"
+        title={t('closeFindEsc')}
+        aria-label={t('closeFind')}
         onClick={onClose}
       >
         <IconX size={15} stroke={1.8} aria-hidden="true" />

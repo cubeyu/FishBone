@@ -1,3 +1,4 @@
+import { knowledgeMessages as t } from '../../messages/knowledge'
 import { useState } from 'react'
 import { PreviewShell } from './PreviewShell'
 import type { PagePreviewProps } from './page-preview-props'
@@ -9,7 +10,7 @@ export function PdfPreview({ url, path, error }: PagePreviewProps) {
   return (
     <PreviewShell
       label="PDF"
-      hint="内置阅读器"
+      hint={t('builtInReader')}
       status={error ? 'error' : url ? 'ready' : 'loading'}
       error={error}
       onReload={() => setReloadKey((key) => key + 1)}
@@ -19,7 +20,7 @@ export function PdfPreview({ url, path, error }: PagePreviewProps) {
           key={reloadKey}
           className="kb-page-frame kb-pdf-frame"
           src={url}
-          title={`${path} PDF 预览`}
+          title={t('pdfPreviewTitle', { path: path })}
         />
       )}
     </PreviewShell>

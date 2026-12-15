@@ -1,9 +1,10 @@
-/** 调用记录页与统计块共用的中文标签，避免两处各维护一份后走偏 */
+import { settingsT as t } from '../messages/settings'
+/** 调用记录页与统计块共用的显示标签，读取时跟随当前语言。 */
 
 export const ACTION_LABELS: Record<string, string> = {
-  read: '读取', create: '新建', bind: '关联', update: '修改', append: '追加', move: '移动', delete: '删除',
+  get read() { return t('read') }, get create() { return t('create') }, get bind() { return t('link') }, get update() { return t('update') }, get append() { return t('append') }, get move() { return t('move') }, get delete() { return t('delete') },
 }
 
 export const DOMAIN_LABELS: Record<string, string> = {
-  knowledge: '知识库', version: '版本', task: '任务', inspiration: '灵感', project: '项目', other: '其他',
+  get knowledge() { return t('knowledgeBase') }, get version() { return t('version') }, get task() { return t('tasks') }, get inspiration() { return t('ideas') }, get project() { return t('project') }, get other() { return t('other') },
 }

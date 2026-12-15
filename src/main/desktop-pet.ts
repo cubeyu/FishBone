@@ -4,6 +4,7 @@ import path from 'node:path'
 import { AmbientClock, walkCycleDip, walkMotionAt, type AmbientPose } from '../shared/pet-ambient'
 import { petDragThresholdDip, type PetDragPhase } from '../shared/pet-input'
 import type { ActivityFeed } from './activity-feed'
+import { currentLocale } from './language'
 
 const WIDTH = 180
 const HEIGHT = 220
@@ -85,12 +86,12 @@ export class DesktopPet {
     if (this.loading) return this.loading
     try {
       this.tray = new Tray(nativeImage.createFromPath(this.icon).resize({ width: 18, height: 18 }))
-      this.tray.setToolTip('FishBone 桌宠')
+      this.tray.setToolTip(currentLocale() === 'en' ? 'FishBone Desktop Companion' : 'FishBone 桌宠')
       this.refreshMenu()
       const area = screen.getPrimaryDisplay().workArea
       const position = this.clampDock(this.dock ?? { x: area.x + area.width - WIDTH - 24, y: area.y + area.height - HEIGHT - 16 })
       const win = new BrowserWindow({
-        title: 'FishBone 桌宠', width: WIDTH, height: HEIGHT,
+        title: currentLocale() === 'en' ? 'FishBone Desktop Companion' : 'FishBone 桌宠', width: WIDTH, height: HEIGHT,
         ...position,
         transparent: true, backgroundColor: '#00000000', frame: false, hasShadow: false,
         show: false, alwaysOnTop: true, focusable: false, resizable: false, skipTaskbar: true,
@@ -179,11 +180,20 @@ export class DesktopPet {
     } catch (error) { this.dispose(); throw error }
   }
 
+  /** 刷新存活窗口标题和托盘语言；无入参，不改变跟随、散步、拖拽或动画状态。 */
+  refreshLanguage(): void {
+    const title = currentLocale() === 'en' ? 'FishBone Desktop Companion' : 'FishBone 桌宠' // 每次读取主进程最新快照。
+    if (this.window && !this.window.isDestroyed()) this.window.setTitle(title)
+    this.tray?.setToolTip(title)
+    this.refreshMenu()
+  }
+
   private refreshMenu(): void {
+    const english = currentLocale() === 'en' // 菜单重建只更新展示，勾选仍从现有状态读取。
     this.tray?.setContextMenu(Menu.buildFromTemplate([
-        { label: '项目活动', click: this.openActivity },
-        { label: '打开 FishBone', click: this.openMain },
-        { label: '跟随鼠标', type: 'checkbox', checked: this.follow && this.supportsCursor, enabled: this.supportsCursor,
+        { label: english ? 'Project activity' : '项目活动', click: this.openActivity },
+        { label: english ? 'Open FishBone' : '打开 FishBone', click: this.openMain },
+        { label: english ? 'Follow cursor' : '跟随鼠标', type: 'checkbox', checked: this.follow && this.supportsCursor, enabled: this.supportsCursor,
           click: item => {
             this.resetAmbient()
             this.follow = item.checked
@@ -192,7 +202,7 @@ export class DesktopPet {
             this.refreshMenu()
             this.persist()
           } },
-        { label: '附近散步', type: 'checkbox', checked: this.stroll && this.supportsCursor, enabled: this.supportsCursor,
+        { label: english ? 'Stroll nearby' : '附近散步', type: 'checkbox', checked: this.stroll && this.supportsCursor, enabled: this.supportsCursor,
           click: item => {
             this.resetAmbient()
             this.stroll = item.checked
@@ -204,7 +214,7 @@ export class DesktopPet {
             this.pauseWalk(); this.refreshMenu(); this.persist()
           } },
         { type: 'separator' },
-        { label: '退出 FishBone', click: () => app.quit() },
+        { label: english ? 'Quit FishBone' : '退出 FishBone', click: () => app.quit() },
       ]))
   }
 

@@ -1,3 +1,5 @@
+import { settingsT as t } from '../messages/settings'
+import { deviceLabel, enumLabel, getLocale } from '../i18n'
 import { useEffect, useRef, useState } from 'react'
 import type {
   Bug, Inspiration, Project, ReleaseVersionWithBuilds, Requirement, VaultDocument,
@@ -19,23 +21,23 @@ type Detail =
 const DRAWER_WIDTH = 520
 
 const KIND_LABELS: Record<Detail['kind'], string> = {
-  task: '需求 / BUG',
-  inspiration: '灵感',
-  version: '版本',
-  document: '文档',
-  project: '项目',
+  get task() { return t('requirementsBugs') },
+  get inspiration() { return t('ideas') },
+  get version() { return t('version') },
+  get document() { return t('documents') },
+  get project() { return t('project') },
 }
 
 function fmtDate(value?: string | number | null): string {
   if (value === undefined || value === null || value === '') return '—'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return String(value)
-  return date.toLocaleString('zh-CN', { hour12: false })
+  return date.toLocaleString(getLocale(), { hour12: false })
 }
 
 function statusLabel(kind: TaskKind, status?: string): string {
   const table = kind === 'requirements' ? REQUIREMENT_STATUS : BUG_STATUS
-  return table.find(([value]) => value === status)?.[1] ?? status ?? '—'
+  return enumLabel(status ?? '', table.find(([value]) => value === status)?.[1] ?? status ?? '—')
 }
 
 function Field({ label, value, markdown = false }: {
@@ -77,10 +79,10 @@ function MarkdownText({ text }: { text: string }): React.JSX.Element {
 }
 
 function titleOf(detail: Detail | null): string {
-  if (!detail) return '调用记录详情'
+  if (!detail) return t('callRecordDetails')
   if (detail.kind === 'task') return detail.row.title
   if (detail.kind === 'inspiration') {
-    const first = detail.row.content.split('\n').map((line) => line.trim()).find(Boolean) ?? '灵感'
+    const first = detail.row.content.split('\n').map((line) => line.trim()).find(Boolean) ?? t('ideas')
     return first.length > 48 ? `${first.slice(0, 48)}…` : first
   }
   if (detail.kind === 'version') return detail.row.version
@@ -107,43 +109,43 @@ export function CallRecordDetailDrawer({ record, projects, onClose }: {
     setDetail(null)
     const load = async (): Promise<Detail> => {
       const api = window.desktopApi
-      if (!api) throw new Error('桌面端 API 不可用')
+      if (!api) throw new Error(t('desktopApiIsUnavailable'))
       if (record.subject === 'task') {
-        if (!record.projectId || !record.resourceId) throw new Error('这条记录没有保存任务 ID')
+        if (!record.projectId || !record.resourceId) throw new Error(t('thisRecordHasNoTaskId'))
         const [requirements, bugs] = await Promise.all([
           api.requirements.list(record.projectId).catch(() => []),
           api.bugs.list(record.projectId).catch(() => []),
         ])
         const requirement = requirements.find((row) => row.id === record.resourceId)
         const bug = requirement ? undefined : bugs.find((row) => row.id === record.resourceId)
-        if (!requirement && !bug) throw new Error('找不到这条需求 / BUG，可能已被删除')
+        if (!requirement && !bug) throw new Error(t('thisRequirementOrBugMayHaveBeenDeleted'))
         return { kind: 'task', taskKind: requirement ? 'requirements' : 'bugs', row: (requirement ?? bug) as TaskRow }
       }
       if (record.subject === 'inspiration') {
-        if (!record.resourceId) throw new Error('这条记录没有保存灵感 ID')
+        if (!record.resourceId) throw new Error(t('thisRecordHasNoIdeaId'))
         const rows = await api.inspirations.list()
         const row = rows.find((item) => item.id === record.resourceId)
-        if (!row) throw new Error('找不到这条灵感，可能已被删除')
+        if (!row) throw new Error(t('thisIdeaMayHaveBeenDeleted'))
         return { kind: 'inspiration', row }
       }
       if (record.subject === 'version') {
-        if (!record.projectId || !record.resourceId) throw new Error('这条记录没有保存版本 ID')
+        if (!record.projectId || !record.resourceId) throw new Error(t('thisRecordHasNoVersionId'))
         const rows = await api.versions.list(record.projectId)
         const row = rows.find((item) => item.id === record.resourceId)
-        if (!row) throw new Error('找不到这个版本，可能已被删除')
+        if (!row) throw new Error(t('thisVersionMayHaveBeenDeleted'))
         return { kind: 'version', row }
       }
       if (record.subject === 'document') {
         const path = record.documentPath ?? record.resourceId
-        if (!record.projectId || !path) throw new Error('这条记录没有保存文档路径')
+        if (!record.projectId || !path) throw new Error(t('thisRecordHasNoDocumentPath'))
         const doc = await api.vault.read(record.projectId, path)
         return { kind: 'document', doc }
       }
       if (record.subject === 'project') {
-        if (!project) throw new Error('找不到这个项目')
+        if (!project) throw new Error(t('projectNotFound'))
         return { kind: 'project', project }
       }
-      throw new Error('这条记录没有可打开的对象')
+      throw new Error(t('thisRecordHasNoItemToOpen'))
     }
     void load()
       .then((next) => { if (alive) setDetail(next) })
@@ -173,13 +175,13 @@ export function CallRecordDetailDrawer({ record, projects, onClose }: {
   const heading = titleOf(detail)
   const kindLabel = detail
     ? detail.kind === 'task'
-      ? detail.taskKind === 'bugs' ? 'BUG' : '需求'
+      ? detail.taskKind === 'bugs' ? t('bug') : t('requirement')
       : KIND_LABELS[detail.kind]
-    : '调用记录'
+    : t('callRecords')
   useDrawerTabReporter({ label: heading, kind: kindLabel, close: onClose }, DRAWER_WIDTH)
 
   return (
-    <aside ref={drawerRef} className="task-drawer calls-detail-drawer" style={{ width: `min(${DRAWER_WIDTH}px, 92vw)` }} role="dialog" aria-label="调用记录详情">
+    <aside ref={drawerRef} className="task-drawer calls-detail-drawer" style={{ width: `min(${DRAWER_WIDTH}px, 92vw)` }} role="dialog" aria-label={t('callRecordDetails')}>
       <div className="calls-detail-head">
         <div className="calls-detail-heading">
           <div className="calls-detail-kind">{kindLabel}</div>
@@ -187,83 +189,83 @@ export function CallRecordDetailDrawer({ record, projects, onClose }: {
             {project?.name ?? '—'}{record.client ? ` · ${record.client}` : ''} · {fmtDate(record.updatedAt)}
           </div>
         </div>
-        <button className="calls-detail-close" type="button" aria-label="关闭" onClick={onClose}>×</button>
+        <button className="calls-detail-close" type="button" aria-label={t('close')} onClick={onClose}>×</button>
       </div>
 
       <div className="task-drawer-body calls-detail-body">
-        {loading ? <p className="calls-empty">正在读取详情…</p>
+        {loading ? <p className="calls-empty">{t('loadingDetails')}</p>
           : error ? <p className="calls-detail-error">{error}</p>
             : detail === null ? null
               : detail.kind === 'task' ? (
                 <>
                   <div className="calls-detail-grid">
-                    <Field label="状态" value={statusLabel(detail.taskKind, detail.row.status)} />
+                    <Field label={t('status')} value={statusLabel(detail.taskKind, detail.row.status)} />
                     <Field
-                      label={detail.taskKind === 'requirements' ? '优先级' : '严重程度'}
+                      label={detail.taskKind === 'requirements' ? t('priority') : t('severity')}
                       value={detail.taskKind === 'requirements'
-                        ? optionLabel(REQUIREMENT_PRIORITY_OPTIONS, (detail.row as Requirement).priority ?? '')
-                        : optionLabel(BUG_SEVERITY_OPTIONS, (detail.row as Bug).severity ?? '')}
+                        ? enumLabel((detail.row as Requirement).priority ?? '', optionLabel(REQUIREMENT_PRIORITY_OPTIONS, (detail.row as Requirement).priority ?? ''))
+                        : enumLabel((detail.row as Bug).severity ?? '', optionLabel(BUG_SEVERITY_OPTIONS, (detail.row as Bug).severity ?? ''))}
                     />
-                    <Field label="来源" value={detail.row.source} />
-                    <Field label="分类" value={detail.row.category} />
-                    <Field label="标签" value={detail.row.tags?.length ? detail.row.tags.join(' · ') : undefined} />
-                    <Field label="更新时间" value={fmtDate(detail.row.updatedAt)} />
+                    <Field label={t('source')} value={detail.row.source} />
+                    <Field label={t('category')} value={detail.row.category} />
+                    <Field label={t('tags')} value={detail.row.tags?.length ? detail.row.tags.join(' · ') : undefined} />
+                    <Field label={t('updated')} value={fmtDate(detail.row.updatedAt)} />
                   </div>
-                  <Field label="描述" markdown value={detail.row.description} />
+                  <Field label={t('description')} markdown value={detail.row.description} />
                   {detail.taskKind === 'requirements'
-                    ? <Field label="验收条件" markdown value={(detail.row as Requirement).acceptance} />
+                    ? <Field label={t('acceptanceCriteria')} markdown value={(detail.row as Requirement).acceptance} />
                     : <>
-                      <Field label="复现步骤" markdown value={(detail.row as Bug).reproSteps} />
-                      <Field label="运行环境" markdown value={(detail.row as Bug).environment} />
-                      <Field label="期望结果" markdown value={(detail.row as Bug).expected} />
-                      <Field label="实际结果" markdown value={(detail.row as Bug).actual} />
+                      <Field label={t('stepsToReproduce')} markdown value={(detail.row as Bug).reproSteps} />
+                      <Field label={t('environment')} markdown value={(detail.row as Bug).environment} />
+                      <Field label={t('expectedResult')} markdown value={(detail.row as Bug).expected} />
+                      <Field label={t('actualResult')} markdown value={(detail.row as Bug).actual} />
                     </>}
                 </>
               ) : detail.kind === 'inspiration' ? (
                 <>
                   <div className="calls-detail-grid">
-                    <Field label="状态" value={INSPIRATION_STATUS_LABELS[detail.row.status] ?? detail.row.status} />
-                    <Field label="时间" value={fmtDate(detail.row.updatedAt ?? detail.row.createdAt)} />
-                    <Field label="标签" value={detail.row.tags?.length ? detail.row.tags.join(' · ') : undefined} />
+                    <Field label={t('status')} value={enumLabel(detail.row.status, INSPIRATION_STATUS_LABELS[detail.row.status] ?? detail.row.status)} />
+                    <Field label={t('time')} value={fmtDate(detail.row.updatedAt ?? detail.row.createdAt)} />
+                    <Field label={t('tags')} value={detail.row.tags?.length ? detail.row.tags.join(' · ') : undefined} />
                   </div>
-                  <Field label="内容" markdown value={detail.row.content} />
+                  <Field label={t('content')} markdown value={detail.row.content} />
                 </>
               ) : detail.kind === 'version' ? (
                 <>
                   <div className="calls-detail-grid">
-                    <Field label="状态" value={VERSION_STATUS_LABELS[detail.row.status] ?? detail.row.status} />
-                    <Field label="计划发布" value={fmtDate(detail.row.plannedAt)} />
-                    <Field label="实际发布" value={fmtDate(detail.row.releaseAt)} />
-                    <Field label="发布记录" value={`${detail.row.builds?.length ?? 0} 个`} />
-                    <Field label="设备类型" value={detail.row.deviceTypes?.length ? detail.row.deviceTypes.join(' · ') : undefined} />
-                    <Field label="渠道" value={detail.row.channelType} />
+                    <Field label={t('status')} value={enumLabel(detail.row.status, VERSION_STATUS_LABELS[detail.row.status] ?? detail.row.status)} />
+                    <Field label={t('plannedRelease')} value={fmtDate(detail.row.plannedAt)} />
+                    <Field label={t('released')} value={fmtDate(detail.row.releaseAt)} />
+                    <Field label={t('releases')} value={t('releases2', { count: detail.row.builds?.length ?? 0 })} />
+                    <Field label={t('deviceTypes')} value={detail.row.deviceTypes?.length ? detail.row.deviceTypes.map(deviceLabel).join(' · ') : undefined} />
+                    <Field label={t('channel')} value={detail.row.channelType} />
                   </div>
-                  <Field label="更新内容" markdown value={detail.row.notes} />
+                  <Field label={t('releaseNotes')} markdown value={detail.row.notes} />
                 </>
               ) : detail.kind === 'document' ? (
                 <>
                   <div className="calls-detail-grid">
-                    <Field label="路径" value={detail.doc.path} />
-                    <Field label="更新时间" value={fmtDate(detail.doc.updatedAt)} />
-                    <Field label="大小" value={detail.doc.size === undefined ? undefined : `${detail.doc.size} B`} />
+                    <Field label={t('path')} value={detail.doc.path} />
+                    <Field label={t('updated')} value={fmtDate(detail.doc.updatedAt)} />
+                    <Field label={t('size')} value={detail.doc.size === undefined ? undefined : `${detail.doc.size} B`} />
                   </div>
                   {detail.doc.content.trim()
-                    ? <Field label="正文" markdown value={detail.doc.content} />
-                    : <Field label="正文" value="（空文档）" />}
+                    ? <Field label={t('body')} markdown value={detail.doc.content} />
+                    : <Field label={t('body')} value={t('emptyDocument')} />}
                 </>
               ) : (
                 <>
                   <div className="calls-detail-grid">
-                    <Field label="分类" value={detail.project.category} />
-                    <Field label="类型" value={detail.project.types?.length ? detail.project.types.join(' · ') : undefined} />
+                    <Field label={t('category')} value={detail.project.category} />
+                    <Field label={t('type')} value={detail.project.types?.length ? detail.project.types.map(deviceLabel).join(' · ') : undefined} />
                   </div>
-                  <Field label="简介" markdown value={detail.project.description} />
+                  <Field label={t('description2')} markdown value={detail.project.description} />
                 </>
               )}
       </div>
 
       <footer className="task-drawer-foot">
-        <button className="btn-soft" type="button" onClick={onClose}>关闭</button>
+        <button className="btn-soft" type="button" onClick={onClose}>{t('close')}</button>
       </footer>
     </aside>
   )

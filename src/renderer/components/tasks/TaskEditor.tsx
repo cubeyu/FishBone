@@ -1,3 +1,5 @@
+import { taskSourceLabel, taskT } from '../../messages/tasks'
+import { deviceLabel, enumLabel } from '../../i18n'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Bug, Inspiration, Requirement, TaskAttachment } from '../../../shared/models'
 import type { TaskMeta } from './taskMeta'
@@ -46,8 +48,8 @@ function readAsDataUrl(file: File): Promise<string> {
   })
 }
 
-/** 附件只接受图片与视频，其它类型统一提示 */
-const MEDIA_ONLY_HINT = '仅支持拖入图片或视频（截图 / 录屏）'
+/** 无入参；返回当前语言的附件格式提示，避免模块加载时固定译文。 */
+const MEDIA_ONLY_HINT = () => taskT('mediaOnly')
 
 /* 状态枚举也来自 shared/task-enums：这里只做别名导出，保持既有引用不变 */
 export const REQUIREMENT_STATUS = REQUIREMENT_STATUS_OPTIONS
@@ -95,6 +97,7 @@ export function TaskEditor({
   const req = row as Requirement | null
 
   const [title, setTitle] = useState(row?.title ?? '')
+  /** 旧字段拼入正文的兼容格式保持原样，避免语言切换改写保存数据。 */
   const [description, setDescription] = useState(() => {
     const base = row?.description ?? ''
     if (kind === 'bugs' && bug?.reproSteps) {
@@ -142,6 +145,7 @@ export function TaskEditor({
     return [...base, ...extras]
   }, [projectTypes, types])
   const [acceptance, setAcceptance] = useState(req?.acceptance ?? bug?.acceptance ?? '')
+  /** 历史复现/关闭字段的中文序列化沿用原行为，不作为界面译文替换。 */
   const [environment, setEnvironment] = useState(() => {
     const REPRO_LABEL: Record<string, string> = {
       always: '必现 100%', high: '高频 >50%', low: '偶现 <50%', once: '仅出现一次',
@@ -163,7 +167,8 @@ export function TaskEditor({
   const [uploading, setUploading] = useState(false)
   const dragDepth = useRef(0)
   const [preview, setPreview] = useState<PreviewMedia | null>(null)
-  const [error, setError] = useState('')
+  /** 系统提示延迟到渲染时取词，切换语言保留提示与未保存表单。 */
+  const [error, setError] = useState<string | (() => string)>('')
   const [dragging, setDragging] = useState(false)
   const [categoryOpen, setCategoryOpen] = useState(false)
   const categoryRef = useRef<HTMLDivElement>(null)
@@ -252,7 +257,7 @@ export function TaskEditor({
   async function upload(file: File | undefined) {
     if (!file || !row) return
     if (!isMediaFile(file)) {
-      setError(`「${file.name}」不是图片或视频，已跳过`)
+      setError(() => () => taskT('attachmentSkipped', { name: file.name }))
       return
     }
     setUploading(true)
@@ -273,7 +278,7 @@ export function TaskEditor({
       if (!result.ok) throw new Error(result.error)
       setAttachments((current) => [...current, result.attachment])
     } catch (err) {
-      setError((err as Error).message || '附件上传失败')
+      setError(() => () => (err as Error).message || taskT('uploadFailed'))
     } finally {
       setUploading(false)
     }
@@ -285,18 +290,19 @@ export function TaskEditor({
     const media = files.filter(isMediaFile)
     const skipped = files.length - media.length
     if (media.length === 0) {
-      setError(MEDIA_ONLY_HINT)
+      setError(() => MEDIA_ONLY_HINT)
       return
     }
     setUploading(true)
     setError('')
-    const issues: string[] = []
-    if (skipped > 0) issues.push(`已跳过 ${skipped} 个非图片/视频文件`)
+    /** 多条附件提示保留参数，在当前语言下统一展示。 */
+    const issues: Array<() => string> = []
+    if (skipped > 0) issues.push(() => taskT('filesSkipped', { count: skipped }))
     const queued: PendingAttachment[] = []
     try {
       for (const file of media) {
         if (file.size > 20 * 1024 * 1024) {
-          issues.push(`「${file.name}」超过 20MB，已跳过`)
+          issues.push(() => taskT('attachmentTooLarge', { name: file.name }))
           continue
         }
         const dataUrl = await readAsDataUrl(file)
@@ -310,12 +316,12 @@ export function TaskEditor({
         })
       }
     } catch {
-      issues.push('读取附件失败，请重新拖入')
+      issues.push(() => taskT('readAttachmentFailed'))
     } finally {
       setUploading(false)
     }
     if (queued.length > 0) setPendingAttachments((current) => [...current, ...queued])
-    if (issues.length > 0) setError(issues.join('；'))
+    if (issues.length > 0) setError(() => () => issues.map((format) => format()).join('\n'))
   }
 
   /** 拖入文件：已保存记录立即上传，新建记录先暂存 */
@@ -333,17 +339,17 @@ export function TaskEditor({
     const media = files.filter(isMediaFile)
     const skipped = files.length - media.length
     if (media.length === 0) {
-      setError(MEDIA_ONLY_HINT)
+      setError(() => MEDIA_ONLY_HINT)
       return
     }
     for (const file of media) {
       await upload(file)
     }
-    if (skipped > 0) setError(`已跳过 ${skipped} 个非图片/视频文件`)
+    if (skipped > 0) setError(() => () => taskT('filesSkipped', { count: skipped }))
   }
 
   function submit() {
-    if (!title.trim()) { setError('请填写标题'); return }
+    if (!title.trim()) { setError(() => () => taskT('titleRequired')); return }
     const input: TaskInput = {
       title: title.trim(),
       source: source.trim() || undefined,
@@ -373,8 +379,8 @@ export function TaskEditor({
   /* 顶栏抽屉标签（需求标题 / BUG 标题） */
   useDrawerTabReporter(
     {
-      label: row?.title?.trim() || (kind === 'bugs' ? '新建 BUG' : '新建需求'),
-      kind: kind === 'bugs' ? 'BUG' : '需求',
+      label: row?.title?.trim() || (kind === 'bugs' ? taskT('newBug') : taskT('newRequirement')),
+      kind: kind === 'bugs' ? taskT('bug') : taskT('requirement'),
       close: onClose,
     },
     drawerWidth,
@@ -404,24 +410,24 @@ export function TaskEditor({
         >
           <div className="task-form">
         <label className="field">
-          <span>标题</span>
-          <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="动词 + 对象，例如：支持微信登录自动续期" />
+          <span>{taskT('title')}</span>
+          <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={taskT('titlePlaceholder')} />
         </label>
 
         <label className="field field-tall">
-          <span>详细描述（Markdown）</span>
-          <textarea rows={4} value={description} onChange={(e) => setDescription(e.target.value)} placeholder={isBug ? '## 现象\n（现象与影响；用户原话用 > 引用）\n\n## 复现步骤\n1. 从打开 App 开始，一行一步到现象出现' : '## 背景\n（谁在什么场景遇到什么问题）\n\n## 价值\n（解决后的收益）'} />
+          <span>{taskT('description')}</span>
+          <textarea rows={4} value={description} onChange={(e) => setDescription(e.target.value)} placeholder={isBug ? taskT('bugDescriptionPlaceholder') : taskT('requirementDescriptionPlaceholder')} />
         </label>
 
         {isBug && (
           <>
             <label className="field field-mid">
-              <span>环境 / 复现信息</span>
+              <span>{taskT('environment')}</span>
               <textarea
                 rows={2}
                 value={environment}
                 onChange={(e) => setEnvironment(e.target.value)}
-                placeholder={'设备 / 机型：\n系统版本：\n浏览器 / 运行时：\n网络：\n复现概率：必现 100% / 偶现\n修复版本：'}
+                placeholder={taskT('environmentPlaceholder')}
               />
             </label>
           </>
@@ -430,7 +436,7 @@ export function TaskEditor({
 
 
         <div className="field">
-          <span>附件（截图 / 录屏）</span>
+          <span>{taskT('attachments')}</span>
           <div className="attachment-grid">
             {attachments.map((item) => {
               const url = `fishbone-media://file?path=${encodeURIComponent(item.path)}`
@@ -439,7 +445,7 @@ export function TaskEditor({
                   <button
                     type="button"
                     className="attachment-preview"
-                    title={item.kind === 'file' ? item.name : '点击查看大图'}
+                    title={item.kind === 'file' ? item.name : taskT('previewAttachment')}
                     onClick={() => {
                       if (item.kind === 'file') return
                       setPreview({ name: item.name, kind: item.kind, url })
@@ -454,7 +460,7 @@ export function TaskEditor({
                   <button
                     type="button"
                     className="attachment-remove"
-                    title="移除附件"
+                    title={taskT('removeAttachment')}
                     onClick={() => setAttachments((current) => current.filter((a) => a.id !== item.id))}
                   >
                     <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
@@ -470,18 +476,18 @@ export function TaskEditor({
                 <button
                   type="button"
                   className="attachment-preview"
-                  title="点击查看大图"
+                  title={taskT('previewAttachment')}
                   onClick={() => setPreview({ name: item.name, kind: item.kind, url: item.preview })}
                 >
                   {item.kind === 'video'
                     ? <video src={item.preview} muted preload="metadata" />
                     : <img src={item.preview} alt={item.name} />}
                 </button>
-                <span className="attachment-pending-badge">待保存</span>
+                <span className="attachment-pending-badge">{taskT('pendingSave')}</span>
                 <button
                   type="button"
                   className="attachment-remove"
-                  title="移除附件"
+                  title={taskT('removeAttachment')}
                   onClick={() => setPendingAttachments((current) => current.filter((a) => a.key !== item.key))}
                 >
                   <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
@@ -491,7 +497,7 @@ export function TaskEditor({
               </div>
             ))}
             <label className="attachment-add">
-              {uploading ? (row ? '上传中…' : '读取中…') : '＋ 添加'}
+              {uploading ? (row ? taskT('uploading') : taskT('reading')) : taskT('addAttachment')}
               <input
                 type="file"
                 accept="image/*,video/*"
@@ -506,13 +512,13 @@ export function TaskEditor({
               />
             </label>
           </div>
-          {!row && <p className="field-hint">拖入或点击「＋ 添加」截图 / 录屏，保存记录时会一起上传（单个文件 ≤ 20MB）</p>}
+          {!row && <p className="field-hint">{taskT('attachmentHint')}</p>}
         </div>
 
 
         <div className="task-form-row task-form-row-4 task-form-row-auto">
           <div className="field">
-            <span>分类</span>
+            <span>{taskT('category')}</span>
             <div className="meta-select" ref={categoryRef}>
               <button type="button" className="meta-select-btn" onClick={() => setCategoryOpen((v) => !v)}>
                 {category}
@@ -531,7 +537,7 @@ export function TaskEditor({
                   className="tag-picker-search"
                   autoFocus
                   value={newCategory}
-                  placeholder="搜索或输入新分类后回车"
+                  placeholder={taskT('categoryPlaceholder')}
                   onChange={(e) => setNewCategory(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Escape') { setCategoryOpen(false); return }
@@ -578,7 +584,7 @@ export function TaskEditor({
                           <span
                             className="tag-picker-del"
                             role="button"
-                            title="删除该分类"
+                            title={taskT('deleteCategory')}
                             onClick={(event) => {
                               event.stopPropagation()
                               const next = categories.filter((c) => c !== item)
@@ -590,30 +596,30 @@ export function TaskEditor({
                       </button>
                     ))}
                   {categories.filter((item) => !newCategory.trim() || item.toLowerCase().includes(newCategory.trim().toLowerCase())).length === 0 && (
-                    <div className="tag-picker-empty">回车创建「{newCategory.trim()}」</div>
+                    <div className="tag-picker-empty">{taskT('createValue', { value: newCategory.trim() })}</div>
                   )}
                 </div>
               </Popover>
             </div>
           </div>
           <label className="field">
-            <span>状态</span>
-            <Select value={status} options={statusOptions.map(([value, label]) => ({ value, label }))} onChange={setStatus} />
+            <span>{taskT('status')}</span>
+            <Select value={status} options={statusOptions.map(([value, label]) => ({ value, label: enumLabel(value, label) }))} onChange={setStatus} />
           </label>
           <label className="field">
-            <span>{isBug ? '严重程度' : '优先级'}</span>
+            <span>{isBug ? taskT('severity') : taskT('priority')}</span>
             <Select
               value={isBug ? severity : priority}
-              options={(isBug ? BUG_SEVERITY_OPTIONS : REQUIREMENT_PRIORITY_OPTIONS).map(([value, label]) => ({ value, label }))}
+              options={(isBug ? BUG_SEVERITY_OPTIONS : REQUIREMENT_PRIORITY_OPTIONS).map(([value, label]) => ({ value, label: enumLabel(value, label) }))}
               onChange={(value) => (isBug ? setSeverity(value) : setPriority(value))}
             />
           </label>
 
           <label className="field">
-            <span>{isBug ? '发现版本' : '目标版本'}</span>
+            <span>{isBug ? taskT('foundVersion') : taskT('targetVersion')}</span>
             <Select
               value={versionId}
-              options={[{ value: '', label: '未分配' }, ...versions.map((v) => ({ value: v.id, label: `v${v.version} · ${v.statusLabel}` }))]}
+              options={[{ value: '', label: taskT('unassigned') }, ...versions.map((v) => ({ value: v.id, label: `v${v.version} · ${enumLabel(v.statusLabel, v.statusLabel)}` }))]}
               onChange={setVersionId}
             />
           </label>
@@ -621,29 +627,30 @@ export function TaskEditor({
 
         <div className="task-form-row task-form-row-auto">
           <label className="field">
-            <span>来源</span>
+            <span>{taskT('source')}</span>
             <ComboBox
               value={source}
               options={SOURCE_OPTIONS}
+              optionLabel={taskSourceLabel}
               onChange={setSource}
-              placeholder="点选或直接输入"
+              placeholder={taskT('sourcePlaceholder')}
               menuWidth={180}
               boundaryRef={drawerBodyRef}
             />
           </label>
           <label className="field">
-            <span>联系方式</span>
+            <span>{taskT('contact')}</span>
             <input
               value={contact}
               onChange={(e) => setContact(e.target.value)}
-              placeholder="优先能联系到的：QQ 号 / 邮箱 / 微信号；有昵称用「昵称+账号」"
+              placeholder={taskT('contactPlaceholder')}
             />
           </label>
         </div>
 
         <div className="field">
-          <span>设备类型</span>
-          <div className="seg-tabs ver-device-tabs" role="group" aria-label="设备类型">
+          <span>{taskT('devices')}</span>
+          <div className="seg-tabs ver-device-tabs" role="group" aria-label={taskT('devices')}>
             {deviceOptions.map((type) => {
               const Icon = DEVICE_TYPE_ICONS[type]
               const on = types.includes(type)
@@ -653,11 +660,11 @@ export function TaskEditor({
                   type="button"
                   className={on ? 'active' : ''}
                   aria-pressed={on}
-                  title={type}
+                  title={deviceLabel(type)}
                   onClick={() => setTypes((current) => toggle(current, type))}
                 >
                   <Icon size={16} stroke={1.8} aria-hidden="true" />
-                  <span className="ver-device-label">{type}</span>
+                  <span className="ver-device-label">{deviceLabel(type)}</span>
                 </button>
               )
             })}
@@ -665,7 +672,7 @@ export function TaskEditor({
         </div>
 
         <div className="field">
-          <span>标签</span>
+          <span>{taskT('tags')}</span>
           <div className="tag-picker" ref={tagPickerRef}>
             {tags.map((tag) => (
               <button key={tag} type="button" className="chip active" onClick={() => setTags((current) => current.filter((t) => t !== tag))}>
@@ -676,7 +683,7 @@ export function TaskEditor({
               type="button"
               className="chip ghost tag-add"
               onClick={() => { setTagPickerOpen((v) => !v); setTagDraft('') }}
-            >+ 添加</button>
+            >{taskT('add')}</button>
             <Popover
               open={tagPickerOpen}
               anchor={tagPickerRef.current}
@@ -690,7 +697,7 @@ export function TaskEditor({
                   className="tag-picker-search"
                   autoFocus
                   value={tagDraft}
-                  placeholder="搜索或输入新标签后回车"
+                  placeholder={taskT('tagPlaceholder')}
                   onChange={(e) => setTagDraft(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
@@ -722,7 +729,7 @@ export function TaskEditor({
                         <span
                           className="tag-picker-del"
                           role="button"
-                          title="从标签库删除"
+                          title={taskT('deleteTag')}
                           onClick={(event) => {
                             event.stopPropagation()
                             onMetaChange({ ...meta, tags: meta.tags.filter((t) => t !== tag) })
@@ -731,14 +738,14 @@ export function TaskEditor({
                       </button>
                     ))}
                   {meta.tags.filter((tag) => !tagDraft.trim() || tag.toLowerCase().includes(tagDraft.trim().toLowerCase())).length === 0 && (
-                    <div className="tag-picker-empty">回车创建「{tagDraft.trim()}」</div>
+                    <div className="tag-picker-empty">{taskT('createValue', { value: tagDraft.trim() })}</div>
                   )}
                 </div>
             </Popover>
           </div>
         </div>
         <div className="field">
-          <span>关联灵感</span>
+          <span>{taskT('linkedInspirations')}</span>
           <div className="tag-picker" ref={inspPickerRef}>
             {linkedInsp.map((id) => {
               const ins = (inspirations ?? []).find((item) => item.id === id)
@@ -753,7 +760,7 @@ export function TaskEditor({
               type="button"
               className="chip ghost tag-add"
               onClick={() => setInspPickerOpen((v) => !v)}
-            >+ 添加</button>
+            >{taskT('add')}</button>
             <Popover
               open={inspPickerOpen}
               anchor={inspPickerRef.current}
@@ -766,7 +773,7 @@ export function TaskEditor({
                 className="tag-picker-search"
                 autoFocus
                 value={inspSearch}
-                placeholder="搜索灵感内容…"
+                placeholder={taskT('searchInspirations')}
                 onChange={(e) => setInspSearch(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Escape') setInspPickerOpen(false) }}
               />
@@ -787,7 +794,7 @@ export function TaskEditor({
                       className="tag-picker-item"
                       onClick={() => setLinkedInsp((cur) => (cur.includes(ins.id) ? cur : [...cur, ins.id]))}
                     >
-                      {(ins.content ?? '').replace(/\n/g, ' ').slice(0, 34) || '（空灵感）'}
+                      {(ins.content ?? '').replace(/\n/g, ' ').slice(0, 34) || taskT('emptyInspiration')}
                     </button>
                   ))}
                 {(inspirations ?? [])
@@ -799,7 +806,7 @@ export function TaskEditor({
                     return (ins.content ?? '').toLowerCase().includes(q)
                   }).length === 0 && (
                   <div className="tag-picker-empty">
-                    {inspSearch.trim() ? '没有匹配的灵感' : '没有可关联的灵感'}
+                    {inspSearch.trim() ? taskT('noMatchingInspiration') : taskT('noAvailableInspiration')}
                   </div>
                 )}
               </div>
@@ -809,28 +816,28 @@ export function TaskEditor({
 
 
         <label className="field field-mid">
-          <span>验收标准</span>
+          <span>{taskT('acceptance')}</span>
           <textarea
             rows={2}
             value={acceptance}
             onChange={(e) => setAcceptance(e.target.value)}
-            placeholder="满足哪些条件算完成"
+            placeholder={taskT('acceptancePlaceholder')}
           />
         </label>
 
-        {error && <p className="form-error">{error}</p>}
+        {error && <p className="form-error">{typeof error === 'function' ? error() : error}</p>}
           </div>
         </div>
         <footer className="task-drawer-foot">
-          <button className="btn-ghost" onClick={onClose}>取消</button>
-          <button className="btn-primary" onClick={submit} disabled={busy}>{busy ? '保存中…' : '保存'}</button>
+          <button className="btn-ghost" onClick={onClose}>{taskT('cancel')}</button>
+          <button className="btn-primary" onClick={submit} disabled={busy}>{busy ? taskT('saving') : taskT('save')}</button>
         </footer>
         {dragging && (
           <div className="task-drop-hint">
             <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
               <path d="M12 16V4" /><path d="m7 9 5-5 5 5" /><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
             </svg>
-            <span>松开即可添加截图 / 录屏</span>
+            <span>{taskT('dropAttachments')}</span>
           </div>
         )}
       </DrawerShell>
@@ -852,7 +859,7 @@ export function TaskEditor({
               />}
           <div className="task-attachment-bar">
             <span>{preview.name}</span>
-            <button type="button" onClick={() => setPreview(null)}>关闭</button>
+            <button type="button" onClick={() => setPreview(null)}>{taskT('close')}</button>
           </div>
         </div>
       )}

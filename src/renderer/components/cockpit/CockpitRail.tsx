@@ -1,3 +1,4 @@
+import { t } from '../../messages/dashboard'
 import { Icon } from '../common/ui'
 
 /** 首页第二栏宽度：只有一列视图，固定窄栏，不参与拖动 */
@@ -8,9 +9,9 @@ export const COCKPIT_RAIL_WIDTH = 120
  * 新增视图时往这里追加，图标、激活态与布局都会自动跟随。
  */
 export const COCKPIT_VIEWS = [
-  { id: 'todos', label: '待办', icon: 'check' },
-  { id: 'calls', label: '调用', icon: 'mcp-hex' },
-  { id: 'code', label: '代码', icon: 'code' },
+  { id: 'todos', get label() { return t('todos') }, icon: 'check' },
+  { id: 'calls', get label() { return t('calls') }, icon: 'mcp-hex' },
+  { id: 'code', get label() { return t('code') }, icon: 'code' },
 ] as const
 
 export type CockpitViewId = (typeof COCKPIT_VIEWS)[number]['id']
@@ -25,7 +26,7 @@ interface Props {
 export function CockpitRail({ view, onSelectView }: Props) {
   return (
     <aside className="project-rail">
-      <nav className="rail-nav" aria-label="首页视图">
+      <nav className="rail-nav" aria-label={t('homeViews')}>
         {COCKPIT_VIEWS.map((item) => (
           <button
             key={item.id}

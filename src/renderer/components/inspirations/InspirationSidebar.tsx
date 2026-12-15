@@ -1,3 +1,4 @@
+import { ideasT as t } from '../../messages/ideas'
 import { useMemo } from 'react'
 import { InspirationCalendar } from './InspirationCalendar'
 import type { Inspiration } from '../../../shared/models'
@@ -63,11 +64,10 @@ export function InspirationSidebar({
       {/* ── 灵感标签 ── */}
       <div className="ins-tags-section">
         <div className="ins-tags-label">
-          灵感标签
-          <span className="ins-tags-count">{inspirationTags.length}</span>
+          {t('ideaTags')}<span className="ins-tags-count">{inspirationTags.length}</span>
         </div>
         <div className="ins-tags-list">
-          {inspirationTags.length === 0 && <div className="ins-tags-empty">随手发的 #标签 会出现在这里</div>}
+          {inspirationTags.length === 0 && <div className="ins-tags-empty">{t('tagsFromYourIdeasAppearHere2')}</div>}
           {inspirationTags.map(([tag, count]) => (
             <button
               key={tag}

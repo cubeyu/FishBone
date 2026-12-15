@@ -1,3 +1,4 @@
+import { knowledgeMessages as t } from '../../messages/knowledge'
 import type { ReactNode } from 'react'
 import { collapseUpGlyph } from './icons'
 
@@ -37,8 +38,8 @@ export function KnowledgeOutline({
           <button
             type="button"
             className="kb-outline-collapse"
-            title={`隐藏${title}`}
-            aria-label={`隐藏${title}`}
+            title={t('hidePanel', { title: title })}
+            aria-label={t('hidePanel', { title: title })}
             onClick={onCollapse}
           >
             {collapseUpGlyph}

@@ -63,7 +63,14 @@ assert.equal(statusOf(app.listBugs('p1'), 'b1'), 'pending_verify', '旧枚举 re
 assert.equal(statusOf(app.listBugs('p1'), 'b2'), 'open', '中文 待修复 → open')
 
 // ── 3. CRUD ──
-assert.throws(() => app.createVersionContainer('p1', { version: 'v0.1.0' }), /唯一/, '重复版本号应被拒')
+/** 以冲突的版本 ID 及库内记录为准，不依赖面向用户的具体措辞。 */
+function assertVersionConflict(version, existingId) {
+  const before = app.listVersions('p1')
+  assert.throws(() => app.createVersionContainer('p1', { version }),
+    error => error.message.includes(`versionId=${existingId}）`), '重复版本应指明已有的版本 ID')
+  assert.deepStrictEqual(app.listVersions('p1'), before, '拒绝重复版本后原版本与发布记录均应保持不变')
+}
+assertVersionConflict('v0.1.0', v1.id)
 const v3 = app.createVersionContainer('p1', { version: '0.3.0', plannedAt: '2026-12-20' })
 assert.equal(v3.status, 'planning')
 app.addVersionBuild({ versionId: v3.id, kind: 'internal', notes: 'b1' })
@@ -107,7 +114,7 @@ assert.equal(v3b.version, '0.3.1', '已发布容器版本号也可改')
 app.updateVersionBuild(b1.id, { kind: 'production' })
 assert.throws(() => app.updateVersionBuild(b1.id, { versionId: v1.id }), /正式包/, '正式包不能换版本')
 // 唯一性仍保留
-assert.throws(() => app.createVersionContainer('p1', { version: '0.3.1' }), /唯一/, '唯一性仍生效')
+assertVersionConflict('0.3.1', v3.id)
 
 // ── 5. 自由结转与级联删除 ──
 app.transferVersionItems({ requirementIds: ['r1'], bugIds: [], targetVersionId: v2.id })

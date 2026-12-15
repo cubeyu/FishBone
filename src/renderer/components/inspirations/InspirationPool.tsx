@@ -1,3 +1,5 @@
+import { formatIdeaDate, ideasT as t } from '../../messages/ideas'
+import { enumLabel } from '../../i18n'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { INSPIRATION_STATUS, type Inspiration, type InspirationStatus, type Project, type TaskAttachment } from '../../../shared/models'
 import { InspirationCard, InspirationEditor, InspirationIconPicker, parseInlineTags } from './InspirationPanel'
@@ -12,11 +14,12 @@ import { toast } from '../common/Toast'
 /** 单条 tabs：状态三档 + 全部，最后一项是全局池里「未归属」的那批 */
 type PoolTab = 'all' | InspirationStatus | 'inbox'
 
-const POOL_TABS: ReadonlyArray<readonly [PoolTab, string]> = [
-  ['all', '全部'],
-  ...INSPIRATION_STATUS,
-  ['inbox', '未归属'],
-]
+/** 读取当前语言的显示标签；业务标识保持原值。 */
+function getPoolTabs(): ReadonlyArray<readonly [PoolTab, string]> { return [
+  ['all', t('all')],
+  ...INSPIRATION_STATUS.map(([value, label]) => [value, enumLabel(value, label)] as const),
+  ['inbox', t('unassigned')],
+] }
 
 /** YYYY-MM-DD（本地时区） */
 const dateKeyOf = (iso?: string | null): string => {
@@ -107,9 +110,9 @@ export function InspirationPool({
     : tab === 'all' ? mineScoped : mineScoped.filter((row) => row.status === tab)
   /** 左栏筛选摘要：空态文案里回显「为什么没结果」 */
   const filterDesc = selectedDate && selectedTag
-    ? `${selectedDate.slice(5).replace('-', '月')}日 · #${selectedTag}`
+    ? t('dateAndTagFilter', { date: formatIdeaDate(selectedDate), tag: selectedTag })
     : selectedDate
-      ? `${selectedDate.slice(5).replace('-', '月')}日`
+      ? t('dateFilter', { date: formatIdeaDate(selectedDate) })
       : selectedTag ? `#${selectedTag}` : ''
 
   const tagCandidates = useMemo(
@@ -120,7 +123,7 @@ export function InspirationPool({
   /* 拖入/选择的素材读成待上传列表（图片、视频生成预览，单文件上限 20MB） */
   const readFiles = (files: FileList | File[]): void => {
     void readPendingMedia(files).then(({ items, skipped }) => {
-      if (skipped.length > 0) alertLines('有文件被跳过', skipped, '以下文件超过 20MB，没有导入：')
+      if (skipped.length > 0) alertLines(t('someFilesWereSkipped'), skipped, t('theseFilesExceed20MbAndWereNotImported'))
       if (items.length > 0) setPendingFiles((cur) => [...cur, ...items])
     }).catch(() => undefined)
   }
@@ -130,7 +133,7 @@ export function InspirationPool({
     if (!api) return
     const r = await api.inspirations.pickFiles()
     if (!r.ok) return
-    if (r.skipped.length > 0) alertLines('有文件被跳过', r.skipped, '以下文件超过 20MB，没有导入：')
+    if (r.skipped.length > 0) alertLines(t('someFilesWereSkipped'), r.skipped, t('theseFilesExceed20MbAndWereNotImported'))
     if (r.files.length === 0) return
     setPendingFiles((cur) => [...cur, ...pendingMediaFromPicker(r.files)])
   }
@@ -160,13 +163,13 @@ export function InspirationPool({
           dataBase64: file.dataBase64,
         })
         if (result.ok) savedAttachments.push(result.attachment)
-        else toast(`素材「${file.name}」保存失败：${result.error}`)
+        else toast(t('couldNotSaveAttachment2', { name: file.name, error: result.error }))
       }
       let savedRow: Inspiration = saved
       if (savedAttachments.length > 0) {
         const updated = await api.inspirations.update(saved.id, { ...payload, attachments: savedAttachments })
           .catch((err: Error) => {
-            toast(`素材已上传，但回写灵感失败：${err.message}`)
+            toast(t('attachmentUploadedButTheIdeaCouldNotBeUpdated', { error: err.message }))
             return null
           })
         if (updated) savedRow = updated
@@ -175,7 +178,7 @@ export function InspirationPool({
       setDraft('')
       setPendingFiles([])
       onChanged?.()
-    }).catch((err: Error) => toast(err.message || '保存失败'))
+    }).catch((err: Error) => toast(err.message || t('couldNotSave')))
       .finally(() => setSaving(false))
   }
 
@@ -194,7 +197,7 @@ export function InspirationPool({
     }).then(() => {
       load()
       onChanged?.()
-    }).catch((err: Error) => toast(err.message || '收进本项目失败'))
+    }).catch((err: Error) => toast(err.message || t('couldNotMoveToThisProject')))
       .finally(() => setAssigningId(null))
   }
 
@@ -202,7 +205,7 @@ export function InspirationPool({
     if (!api) return
     api.inspirations.remove(row.id)
       .then(() => { load(); onChanged?.() })
-      .catch((err: Error) => toast(err.message || '删除失败'))
+      .catch((err: Error) => toast(err.message || t('couldNotDelete')))
   }
 
   const card = (row: Inspiration) => (
@@ -247,7 +250,7 @@ export function InspirationPool({
           <InspirationEditable
             text={draft}
             onTextChange={setDraft}
-            placeholder="记个点子，#标签 自动识别（⌘Enter 记下，可拖入图片/视频）"
+            placeholder={t('writeAnIdeaTagsAreDetectedAutomaticallyEnterTo2')}
             minHeight={66}
             composingRef={composerComposingRef}
             onHashTrigger={() => undefined}
@@ -262,7 +265,7 @@ export function InspirationPool({
                   <button
                     type="button"
                     className="ins-attach-x"
-                    title="移除"
+                    title={t('remove')}
                     onClick={() => setPendingFiles((cur) => cur.filter((_, i) => i !== index))}
                   >×</button>
                 </span>
@@ -280,21 +283,20 @@ export function InspirationPool({
             <button
               type="button"
               className="ins-composer-more"
-              title="添加素材（图片 / 视频 / 文件）"
+              title={t('addAttachmentsImagesVideosFiles')}
               onClick={() => void pickFiles()}
             >
               <Icon name="plus" size={15} />
             </button>
-            {projectName && <span className="ins-card-project" title="保存到当前项目">@{projectName}</span>}
+            {projectName && <span className="ins-card-project" title={t('saveToCurrentProject')}>@{projectName}</span>}
             {selectedDate && (
               <button
                 type="button"
                 className="ins-date-chip"
-                title="选中了日历日期：新灵感将记入这一天。点击取消"
+                title={t('calendarDateSelectedNewIdeasWillUseThisDate')}
                 onClick={() => setSelectedDate(null)}
               >
-                记入 {selectedDate.slice(5).replace('-', '月')}日 · 点击取消
-              </button>
+                {t('saveForDate', { date: formatIdeaDate(selectedDate) })}</button>
             )}
             <span className="ins-card-spacer" style={{ flex: 1 }} />
             <button
@@ -302,14 +304,14 @@ export function InspirationPool({
               className="ins-composer-send"
               disabled={!draft.trim() || saving}
               onClick={submitDraft}
-            >{saving ? '保存中…' : '记下'}</button>
+            >{saving ? t('saving') : t('saveIdea')}</button>
           </div>
         </div>
 
         {/* ── 一条 tabs（状态三档 + 未归属）+ 右侧清空筛选（筛选本身在左栏） ── */}
         <div className="pool-bar">
-          <div className="task-tabs pool-tabs" role="tablist" aria-label="灵感范围">
-            {POOL_TABS.map(([key, label]) => {
+          <div className="task-tabs pool-tabs" role="tablist" aria-label={t('ideaScope')}>
+            {getPoolTabs().map(([key, label]) => {
               /* 计数跟着左栏筛选走：筛到几个，tab 上就显示几个 */
               const count = key === 'all'
                 ? mineScoped.length
@@ -332,9 +334,9 @@ export function InspirationPool({
             <button
               type="button"
               className="task-filter-clear pool-filter-clear"
-              title={`清空筛选（当前：${filterDesc}）`}
+              title={t('clearFiltersCurrent', { filter: filterDesc })}
               onClick={() => { setSelectedDate(null); setSelectedTag(null) }}
-            >清空</button>
+            >{t('clear')}</button>
           )}
         </div>
 
@@ -342,19 +344,19 @@ export function InspirationPool({
         {visible.length === 0 ? (
           <Empty
             title={!ready
-              ? '读取中…'
+              ? t('loading2')
               : filterDesc
-                ? `没有符合「${filterDesc}」的灵感`
+                ? t('noIdeasMatch', { filter: filterDesc })
                 : showingInbox
-                  ? '没有未归属的灵感'
-                  : mine.length === 0 ? '这个项目还没有灵感' : '该状态下暂无灵感'}
+                  ? t('noUnassignedIdeas')
+                  : mine.length === 0 ? t('noIdeasInThisProjectYet') : t('noIdeasWithThisStatus')}
             hint={!ready
               ? undefined
               : filterDesc
-                ? '换一天或换个标签，也可以点「清空」恢复全部'
+                ? t('chooseAnotherDateOrTagOrSelectClearTo')
                 : showingInbox
-                  ? '全局池里的灵感都有归属了'
-                  : mine.length === 0 ? '在上面随手记一条，想到什么就发什么' : '换个状态查看其他灵感'}
+                  ? t('allIdeasInTheGlobalPoolHaveAProject')
+                  : mine.length === 0 ? t('writeAnIdeaAboveWheneverInspirationStrikes') : t('chooseAnotherStatusToSeeMoreIdeas')}
           />
         ) : (
           <div className="ins-timeline">
@@ -366,11 +368,11 @@ export function InspirationPool({
                     type="button"
                     className="pool-adopt"
                     disabled={assigningId !== null}
-                    title={`把这条灵感归到「${projectName}」`}
+                    title={t('assignThisIdeaTo', { name: projectName })}
                     onClick={() => assign(row)}
                   >
                     <Icon name="check" size={13} />
-                    {assigningId === row.id ? '收进中…' : '收进本项目'}
+                    {assigningId === row.id ? t('moving') : t('moveToThisProject')}
                   </button>
                 </div>
               ) : card(row)))}

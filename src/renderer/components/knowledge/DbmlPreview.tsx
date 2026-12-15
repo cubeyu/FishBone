@@ -1,3 +1,4 @@
+import { knowledgeMessages as t, knowledgeErrorText } from '../../messages/knowledge'
 import { createPortal } from 'react-dom'
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { DbmlErView, DbmlErrorView, DbmlStructureView, type DbmlErHandle } from './DbmlViews'
@@ -89,8 +90,8 @@ export function DbmlPreview({
     }
   }, [compiler, content])
 
-  if (loadError) return <div className="dbml-empty">无法加载 DBML 解析器：{loadError}</div>
-  if (!compiler || !parsed) return <div className="dbml-empty">正在解析…</div>
+  if (loadError) return <div className="dbml-empty">{t('unableToLoadTheDBMLParser')}{knowledgeErrorText(loadError)}</div>
+  if (!compiler || !parsed) return <div className="dbml-empty">{t('parsing')}</div>
   if (parsed.error) {
     const first = parsed.error.diagnostics[0]
     return <DbmlErrorView message={parsed.error.message} line={first?.line} column={first?.column} onEdit={() => onShowSource?.()} />
@@ -123,8 +124,8 @@ export function DbmlPreview({
     <button
       type="button"
       className="dbml-outline-toggle"
-      title={outlineOpen ? '隐藏表导航' : '显示表导航'}
-      aria-label="表导航"
+      title={outlineOpen ? t('hideTableNavigation') : t('showTableNavigation')}
+      aria-label={t('tableNavigation')}
       aria-pressed={outlineOpen}
       onClick={() => setOutlineOpen((open) => !open)}
     >
@@ -142,7 +143,7 @@ export function DbmlPreview({
             type="button"
             className="dbml-schema-current"
             aria-expanded={pickerOpen}
-            title={`当前数据库 ${activeSchema}${schema.dialect ? ` · ${schema.dialect}` : ''}（点击切换）`}
+            title={t('currentDatabaseSwitch', { name: activeSchema, dialect: schema.dialect ? ` · ${schema.dialect}` : '' })}
           >
             <span className="dbml-title">{activeSchema}</span>
             {schema.dialect && <span className="dbml-dialect">{schema.dialect}</span>}
@@ -161,7 +162,7 @@ export function DbmlPreview({
             label: (
               <>
                 <span>{item.name}</span>
-                <span className="dropdown-item-count">{count} 表</span>
+                <span className="dropdown-item-count">{count}{t('tables')}</span>
               </>
             ),
             className: activeSchema === item.name ? 'on' : '',
@@ -174,7 +175,7 @@ export function DbmlPreview({
     : (
       <span
         className="dbml-schema-current dbml-schema-static"
-        title={`当前数据库 ${schema.name || activeSchema}${schema.dialect ? ` · ${schema.dialect}` : ''}`}
+        title={t('currentDatabase', { name: schema.name || activeSchema, dialect: schema.dialect ? ` · ${schema.dialect}` : '' })}
       >
         <span className="dbml-title">{schema.name || activeSchema}</span>
         {schema.dialect && <span className="dbml-dialect">{schema.dialect}</span>}
@@ -191,22 +192,22 @@ export function DbmlPreview({
             ? (headerSlot ? createPortal(schemaPicker, headerSlot) : null)
             : schemaPicker}
           {/* 左侧：二级视图切换（字段 / ER 关系图） */}
-          <div className="kb-mode-toggle" role="group" aria-label="DBML 视图">
-            <button type="button" className={mode === 'structure' ? 'on' : ''} aria-pressed={mode === 'structure'} onClick={() => setMode('structure')}>字段</button>
-            <button type="button" className={mode === 'er' ? 'on' : ''} aria-pressed={mode === 'er'} onClick={() => setMode('er')}>ER 关系图</button>
+          <div className="kb-mode-toggle" role="group" aria-label={t('dBMLView')}>
+            <button type="button" className={mode === 'structure' ? 'on' : ''} aria-pressed={mode === 'structure'} onClick={() => setMode('structure')}>{t('fields')}</button>
+            <button type="button" className={mode === 'er' ? 'on' : ''} aria-pressed={mode === 'er'} onClick={() => setMode('er')}>{t('eRDiagram')}</button>
           </div>
           {/* 表导航开关：面板给了挂载点就进标题行，否则留在工具条 */}
           {actionSlot !== undefined
             ? (actionSlot ? createPortal(outlineToggle, actionSlot) : null)
             : outlineToggle}
           {/* 右侧：统计垫底（margin-left: auto），ER 模式下再挂缩放 */}
-          <span className="dbml-stats">{scopedTables.length} 表 · {columnCount} 字段{scopedRefs.length ? ` · ${scopedRefs.length} 关系` : ''}</span>
+          <span className="dbml-stats">{scopedTables.length}{t('tables2')}{columnCount}{t('fields2')}{scopedRefs.length ? t('relationCount', { count: scopedRefs.length }) : ''}</span>
           {mode === 'er' && (
-            <div className="dbml-zoom" role="group" aria-label="缩放">
-              <button type="button" onClick={() => setZoom((value) => Math.max(0.25, Number((value - 0.1).toFixed(2))))} aria-label="缩小" title="缩小">−</button>
+            <div className="dbml-zoom" role="group" aria-label={t('zoom')}>
+              <button type="button" onClick={() => setZoom((value) => Math.max(0.25, Number((value - 0.1).toFixed(2))))} aria-label={t('zoomOut')} title={t('zoomOut')}>−</button>
               <span>{Math.round(zoom * 100)}%</span>
-              <button type="button" onClick={() => setZoom((value) => Math.min(2.5, Number((value + 0.1).toFixed(2))))} aria-label="放大" title="放大">+</button>
-              <button type="button" className="dbml-zoom-fit" onClick={() => erRef.current?.fit()} title="按容器宽度缩放到整图可见">适应宽度</button>
+              <button type="button" onClick={() => setZoom((value) => Math.min(2.5, Number((value + 0.1).toFixed(2))))} aria-label={t('zoomIn')} title={t('zoomIn')}>+</button>
+              <button type="button" className="dbml-zoom-fit" onClick={() => erRef.current?.fit()} title={t('fitTheEntireDiagramToTheContainerWidth')}>{t('fitWidth')}</button>
             </div>
           )}
         </div>

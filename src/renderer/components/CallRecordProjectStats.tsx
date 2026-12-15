@@ -1,3 +1,5 @@
+import { settingsT as t } from '../messages/settings'
+import { useLocale } from '../use-locale'
 import { useMemo } from 'react'
 import type { CallStats } from '../../shared/activity'
 import { isProjectIconUrl, type Project } from '../../shared/models'
@@ -21,7 +23,8 @@ const percent = (ok: number, total: number) => (total > 0 ? Math.round((ok / tot
  * 维度列取总量前 4 的项。
  */
 export function CallRecordProjectStats({ stats, projects, onOpen }: Props) {
-
+  // 项目名称保留用户原文，仅内置空态与列标签随语言刷新。
+  const locale = useLocale()
   const view = useMemo(() => {
     if (!stats) return null
     const byId = new Map(projects.map((project) => [project.id, project]))
@@ -47,7 +50,7 @@ export function CallRecordProjectStats({ stats, projects, onOpen }: Props) {
       const project = row.key ? byId.get(row.key) : undefined
       return {
         key: row.key || 'none',
-        name: project?.name ?? (row.key ? '已删除的项目' : '无关联项目'),
+        name: project?.name ?? (row.key ? t('deletedProject') : t('noLinkedProject')),
         project,
         rate: percent(row.ok, row.total),
         avg: row.total > 0 ? row.durationMs / row.total : 0,
@@ -57,7 +60,7 @@ export function CallRecordProjectStats({ stats, projects, onOpen }: Props) {
       }
     })
     return { domains, actions, rows }
-  }, [stats, projects])
+  }, [stats, projects, locale])
 
   if (!view) return null
   const { domains, actions } = view
@@ -65,20 +68,20 @@ export function CallRecordProjectStats({ stats, projects, onOpen }: Props) {
   /* 列模板：项目 | 领域列… | [分隔] | 动作列… | [分隔] | 调用 成功 失败 成功率 耗时。
      全列可排序：排序比较走行的 sortValues，表头与逻辑都在通用组件里 */
   const columns: GroupedColumn[] = [
-    { key: 'name', label: '项目', width: 'minmax(140px, 1.3fr)', align: 'left', sortable: true },
+    { key: 'name', label: t('project'), width: 'minmax(140px, 1.3fr)', align: 'left', sortable: true },
     ...domains.map((name): GroupedColumn => ({
       key: `domain:${name}`, label: DOMAIN_LABELS[name] ?? name, width: '52px',
-      sortable: true, headTitle: '领域',
+      sortable: true, headTitle: t('domain'),
     })),
     ...actions.map((name): GroupedColumn => ({
       key: `action:${name}`, label: ACTION_LABELS[name] ?? name, width: '52px',
-      sortable: true, headTitle: '动作',
+      sortable: true, headTitle: t('action'),
     })),
-    { key: 'total', label: '调用', width: '56px', sortable: true },
-    { key: 'ok', label: '成功', width: '52px', sortable: true },
-    { key: 'failed', label: '失败', width: '52px', sortable: true },
-    { key: 'rate', label: '成功率', width: '62px', sortable: true },
-    { key: 'avg', label: '平均耗时', width: '70px', sortable: true },
+    { key: 'total', label: t('calls'), width: '56px', sortable: true },
+    { key: 'ok', label: t('succeeded'), width: '52px', sortable: true },
+    { key: 'failed', label: t('failed'), width: '52px', sortable: true },
+    { key: 'rate', label: t('successRate'), width: '62px', sortable: true },
+    { key: 'avg', label: t('averageDuration'), width: '70px', sortable: true },
   ]
   const separatorsBefore = [
     ...(actions.length > 0 ? [`action:${actions[0]}`] : []),
@@ -89,7 +92,7 @@ export function CallRecordProjectStats({ stats, projects, onOpen }: Props) {
     const project = row.key !== 'none' ? projects.find((item) => item.id === row.key) : undefined
     return {
       key: row.key,
-      title: onOpen ? `查看 ${row.name} 的调用明细` : undefined,
+      title: onOpen ? t('viewCallDetailsFor', { name: row.name }) : undefined,
       onClick: project && onOpen ? () => onOpen(project) : undefined,
       sortValues: {
         name: row.name,
@@ -107,7 +110,7 @@ export function CallRecordProjectStats({ stats, projects, onOpen }: Props) {
             <span className="h-icon">
               {row.project && isProjectIconUrl(row.project.icon)
                 ? <img src={row.project.icon} alt="" />
-                : ((row.project?.icon?.trim() || row.name.slice(0, 1)) || '项')}
+                : ((row.project?.icon?.trim() || row.name.slice(0, 1)) || t('items'))}
             </span>
             <span className="h-name">{row.name}</span>
           </span>
@@ -135,9 +138,9 @@ export function CallRecordProjectStats({ stats, projects, onOpen }: Props) {
       columns={columns}
       separatorsBefore={separatorsBefore}
       rows={tableRows}
-      ariaLabel="按项目的调用统计"
+      ariaLabel={t('callsByProject')}
       className="calls-project-card"
-      emptyText="当前筛选条件下没有调用记录"
+      emptyText={t('noCallRecordsMatchTheCurrentFilters')}
       defaultSort={{ key: 'total', dir: 'desc' }}
     />
   )

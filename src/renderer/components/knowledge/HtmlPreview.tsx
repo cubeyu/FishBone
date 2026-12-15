@@ -1,3 +1,4 @@
+import { knowledgeMessages as t } from '../../messages/knowledge'
 import { useState } from 'react'
 import { PreviewShell } from './PreviewShell'
 import type { PagePreviewProps } from './page-preview-props'
@@ -12,8 +13,8 @@ export function HtmlPreview({ url, path, error }: PagePreviewProps) {
 
   return (
     <PreviewShell
-      label="网页预览"
-      hint="脚本已禁用"
+      label={t('webPreview')}
+      hint={t('scriptsDisabled')}
       status={error ? 'error' : url ? 'ready' : 'loading'}
       error={error}
       onReload={() => setReloadKey((key) => key + 1)}
@@ -25,7 +26,7 @@ export function HtmlPreview({ url, path, error }: PagePreviewProps) {
           src={url}
           sandbox=""
           referrerPolicy="no-referrer"
-          title={`${path} 网页预览`}
+          title={t('webPreviewTitle', { path: path })}
         />
       )}
     </PreviewShell>

@@ -1,3 +1,4 @@
+import { taskT } from '../../messages/tasks'
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import { SortGlyph } from './SortGlyphs'
 
@@ -61,13 +62,13 @@ function SortableHead({ label, active, dir, onClick, title }: {
   onClick: () => void
   title?: string
 }) {
-  const hint = dir === null ? '点击按降序排序' : dir === 'desc' ? '点击改为升序' : '点击恢复默认排序'
+  const hint = dir === null ? taskT('sortDescending') : dir === 'desc' ? taskT('sortAscending') : taskT('sortReset')
   return (
     <button
       type="button"
       className={`calls-sort-head${active ? ' active' : ''}`}
       title={title ? `${title}：${hint}` : hint}
-      aria-label={`按${typeof label === 'string' ? label : ''}排序，当前${dir === null ? '未启用' : dir === 'desc' ? '降序' : '升序'}`}
+      aria-label={taskT('groupSortAria', { name: typeof label === 'string' ? label : '', state: dir === null ? taskT('sortInactive') : dir === 'desc' ? taskT('descending') : taskT('ascending') })}
       onClick={onClick}
     >
       <span className="calls-sort-label">{label}</span>

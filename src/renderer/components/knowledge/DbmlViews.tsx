@@ -1,3 +1,4 @@
+import { knowledgeMessages as t, knowledgeErrorText } from '../../messages/knowledge'
 import { createContext, forwardRef, Fragment, useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactElement } from 'react'
 import type { DbmlSchema, DbmlTable } from '../../../shared/dbml-model'
@@ -50,14 +51,14 @@ export function DbmlStructureView({ schema, selected, onSelect, outlineOpen = tr
             <DbmlTableDetail schema={schema} table={table} />
           </NavigateContext.Provider>
         ) : (
-          <div className="dbml-empty">{schema.tables.length === 0 ? '这个 .dbml 文件里没有表' : '从右侧表导航选一张表查看字段'}</div>
+          <div className="dbml-empty">{schema.tables.length === 0 ? t('noTablesInThisDbmlFile') : t('selectATableOnTheRightToView')}</div>
         )}
       </section>
 
       {/* 收起后整张卡片不渲染（flex 容器里的 hidden 属性会被 display:flex 覆盖） */}
       {outlineOpen && (
         <KnowledgeOutline
-          title="表导航"
+          title={t('tableNavigation')}
           count={schema.tables.length}
           className="dbml-outline"
           onCollapse={onHideOutline}
@@ -155,11 +156,11 @@ function DbmlTableDetail({ schema, table }: DetailProps) {
           </h3>
           {table.note && <p className="dbml-table-note">{table.note}</p>}
         </div>
-        <span className="dbml-count">{table.columns.length} 字段</span>
+        <span className="dbml-count">{table.columns.length}{t('fields2')}</span>
       </header>
       <table className="dbml-columns">
         <thead>
-          <tr><th>字段</th><th>类型</th><th>键</th><th>默认值</th><th>说明</th></tr>
+          <tr><th>{t('fields')}</th><th>{t('type')}</th><th>{t('key')}</th><th>{t('default')}</th><th>{t('description')}</th></tr>
         </thead>
         <tbody>
           {table.columns.map((column) => {
@@ -184,12 +185,11 @@ function DbmlTableDetail({ schema, table }: DetailProps) {
                         type="button"
                         className="dbml-json-toggle"
                         aria-expanded={specOpen}
-                        title={specOpen ? '收起结构' : '展开字段里存的结构'}
+                        title={specOpen ? t('collapseStructure') : t('expandTheStructureStoredInThisField')}
                         onClick={() => toggleSpec(column.name)}
                       >
                         <span className="dbml-json-chip">JSON</span>
-                        {spec.fields.length} 项
-                        <span className="dbml-json-caret" aria-hidden="true">{specOpen ? '收起' : '展开'}</span>
+                        {spec.fields.length}{t('items')}<span className="dbml-json-caret" aria-hidden="true">{specOpen ? t('collapse') : t('expand')}</span>
                       </button>
                     )}
                   </td>
@@ -209,15 +209,15 @@ function DbmlTableDetail({ schema, table }: DetailProps) {
 
       {(outgoing.length > 0 || incoming.length > 0) && (
         <div className="dbml-relations">
-          <h4>关联</h4>
+          <h4>{t('relationships')}</h4>
           {outgoing.map((ref, index) => (
             <button key={`o${index}`} type="button" className="dbml-ref" onClick={() => navigate(dbmlTableKey(ref.from))}>
               <span className="dbml-ref-arrow">→</span>
               <code>{ref.to.columns.join(', ')}</code>
-              <span className="dbml-ref-text">引用</span>
+              <span className="dbml-ref-text">{t('references')}</span>
               <code className="dbml-ref-target">{ref.from.table}</code>
               <code>.{ref.from.columns.join(', ')}</code>
-              {ref.onDelete && ref.onDelete !== 'no action' && <span className="dbml-ref-action">删除 {ref.onDelete}</span>}
+              {ref.onDelete && ref.onDelete !== 'no action' && <span className="dbml-ref-action">{t('delete')}{ref.onDelete}</span>}
             </button>
           ))}
           {incoming.map((ref, index) => (
@@ -225,8 +225,8 @@ function DbmlTableDetail({ schema, table }: DetailProps) {
               <span className="dbml-ref-arrow">←</span>
               <code className="dbml-ref-target">{ref.to.table}</code>
               <code>.{ref.to.columns.join(', ')}</code>
-              <span className="dbml-ref-text">引用本表</span>
-              {ref.onDelete && ref.onDelete !== 'no action' && <span className="dbml-ref-action">删除 {ref.onDelete}</span>}
+              <span className="dbml-ref-text">{t('referencedBy')}</span>
+              {ref.onDelete && ref.onDelete !== 'no action' && <span className="dbml-ref-action">{t('delete')}{ref.onDelete}</span>}
             </button>
           ))}
         </div>
@@ -234,12 +234,12 @@ function DbmlTableDetail({ schema, table }: DetailProps) {
 
       {table.indexes.length > 0 && (
         <div className="dbml-indexes">
-          <h4>索引</h4>
+          <h4>{t('indexes')}</h4>
           {table.indexes.map((index, indexNumber) => (
             <div key={indexNumber} className="dbml-index">
               <code>{index.name || `(${index.columns.join(', ')})`}</code>
               <span>({index.columns.join(', ')})</span>
-              {index.unique && <span className="dbml-key uk">唯一</span>}
+              {index.unique && <span className="dbml-key uk">{t('unique')}</span>}
               {index.note && <span className="dbml-note">{index.note}</span>}
             </div>
           ))}
@@ -263,7 +263,7 @@ function ColumnNote({ note, schema, onNavigate }: { note?: string; schema: DbmlS
             key={index}
             type="button"
             className="dbml-note-ref"
-            title={`跳到 ${target.table}${target.column ? `.${target.column}` : ''}`}
+            title={t('jumpToField', { table: target.table, column: target.column ? `.${target.column}` : '' })}
             onClick={() => onNavigate(target.tableKey)}
           >
             {segment.text}
@@ -316,7 +316,7 @@ function JsonSpecTable({ spec }: { spec: JsonSpec }) {
                 type="button"
                 className={`dbml-json-chevron${isOpen ? ' open' : ''}`}
                 aria-expanded={isOpen}
-                aria-label={isOpen ? `收起 ${field.name} 的子键` : `展开 ${field.name} 的子键`}
+                aria-label={isOpen ? t('collapseChildKeys', { name: field.name }) : t('expandChildKeys', { name: field.name })}
                 onClick={() => toggle(key)}
               >
                 {JSON_FIELD_CHEVRON}
@@ -326,7 +326,7 @@ function JsonSpecTable({ spec }: { spec: JsonSpec }) {
             )}
             <code>{field.name}</code>
           </td>
-          <td>{field.type ? <code className="dbml-type">{field.type}</code> : <span className="dbml-json-empty">未标注</span>}</td>
+          <td>{field.type ? <code className="dbml-type">{field.type}</code> : <span className="dbml-json-empty">{t('unspecified')}</span>}</td>
           <td>{field.description || ''}</td>
         </tr>
       )
@@ -335,9 +335,9 @@ function JsonSpecTable({ spec }: { spec: JsonSpec }) {
     })
   return (
     <div className="dbml-json-body">
-      <span className="dbml-json-title">字段里存的结构</span>
+      <span className="dbml-json-title">{t('structureStoredInThisField')}</span>
       <table className="dbml-json-fields">
-        <thead><tr><th>键</th><th>类型</th><th>说明</th></tr></thead>
+        <thead><tr><th>{t('key')}</th><th>{t('type')}</th><th>{t('description')}</th></tr></thead>
         <tbody>{renderRows(spec.fields, 0, '')}</tbody>
       </table>
     </div>
@@ -394,9 +394,9 @@ export const DbmlErView = forwardRef<DbmlErHandle, ErProps>(function DbmlErView(
         }}
       >
         <div className="dbml-er-canvas" style={{ transform: `scale(${zoom})` }}>
-          {schema.tables.length === 0 && <div className="dbml-empty">没有表</div>}
+          {schema.tables.length === 0 && <div className="dbml-empty">{t('noTables')}</div>}
           {schema.tables.length > 0 && schema.refs.length === 0 && (
-            <div className="dbml-hint">没有 Ref，ER 图只有孤立的表。在源码里加 <code>Ref: parent.id &lt; child.parent_id</code> 画关系线</div>
+            <div className="dbml-hint">{t('noRefDeclarationsTheERDiagramOnlyContains')}<code>Ref: parent.id &lt; child.parent_id</code>{t('toDrawRelationships')}</div>
           )}
           {schema.tables.length > 0 && (
             <MermaidDiagram
@@ -419,13 +419,13 @@ export const DbmlErView = forwardRef<DbmlErHandle, ErProps>(function DbmlErView(
 export function DbmlErrorView({ message, line, column, onEdit }: { message: string; line?: number; column?: number; onEdit: () => void }) {
   return (
     <div className="dbml-error">
-      <h4>无法解析这个 .dbml 文件</h4>
+      <h4>{t('unableToParseThisDbmlFile')}</h4>
       <p>
-        <code>{message}</code>
-        {line != null && <>（第 {line} 行{column != null ? `，第 ${column} 列` : ''}）</>}
+        <code>{knowledgeErrorText(message)}</code>
+        {line != null && <>{t('errorLocation', { line, column: column != null ? t('errorColumn', { column }) : '' })}</>}
       </p>
-      <p className="dbml-hint">常见原因：表名含空格或连字符却没用双引号包起来；字段之间缺少换行；Ref 写在不存在的表上；同一对端点写了两条 Ref。</p>
-      <button type="button" className="btn-ghost" onClick={onEdit}>去源码视图修改</button>
+      <p className="dbml-hint">{t('commonCausesTableNamesWithSpacesOrHyphens')}</p>
+      <button type="button" className="btn-ghost" onClick={onEdit}>{t('editInSourceView')}</button>
     </div>
   )
 }

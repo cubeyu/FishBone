@@ -3,8 +3,8 @@ import { createRoot } from 'react-dom/client'
 import './styles.css'
 import './settings.css'
 import { PROJECT_TYPES, VERSION_STATUS_LABELS, isProjectIconUrl, type Project, type ReleaseVersionWithBuilds, type Inspiration, type TaskAttachment, type MaterialFolder, type Material } from '../shared/models'
-import type { InstalledSkillInfo } from '../shared/skills'
 import type { McpToolProfile } from '../shared/desktop-api'
+import type { InstalledSkillInfo } from '../shared/skills'
 import { BUG_SEVERITY_OPTIONS } from '../shared/task-enums'
 import { IconCloudDownload } from '@tabler/icons-react'
 import { compareVersionNumbers } from '../shared/version-order'
@@ -19,6 +19,15 @@ import { HomeTrendChart, TREND_SERIES_CREATED, type TrendSeriesDef } from './com
 import { ReleaseTimeline, TIMELINE_KINDS, type TimelineKind } from './components/ReleaseTimeline'
 import { RecentDocs } from './components/RecentDocs'
 import { buildTrendSeries } from './trendSeries'
+import { acceptLanguage, deviceLabel, enumLabel, getLanguage, getLocale, subscribeLocale } from './i18n'
+import { isPreference } from '../shared/i18n/locale'
+import { shellT } from './messages/shell'
+import { mcpGroupLabel, mcpToolSummary, mcpParamHelp } from './messages/mcp-display'
+
+/** 月份传入 1–12；格式化时只改变显示，不影响统计窗口或日期键。 */
+function monthName(month: number): string {
+  return getLocale() === 'en' ? new Date(2000, month - 1, 1).toLocaleString('en', { month: 'short' }) : String(month)
+}
 
 /** MCP 凭证的客户端类型标签 */
 const MCP_CLIENT_LABELS: Record<string, string> = {
@@ -26,7 +35,7 @@ const MCP_CLIENT_LABELS: Record<string, string> = {
   cursor: 'Cursor',
   codex: 'Codex',
   dsh: 'DSH',
-  generic: '通用',
+  get generic() { return shellT('generic') },
 }
 
 const MCP_CLIENT_OPTIONS = ['claude-code', 'cursor', 'codex', 'dsh', 'generic'] as const
@@ -60,40 +69,40 @@ function mcpKeySnippet(
         : JSON.stringify({
             mcpServers: { fishbone: { type: 'http', url, headers: { Authorization: `Bearer ${token}` } } },
           }, null, 2)
-  const resources = skills.map((skill) => `fishbone://skills/${skill.name}（v${skill.version}）`).join('、') || '（暂无内置技能）'
+  const resources = skills.map((skill) => `fishbone://skills/${skill.name}（v${skill.version}）`).join(getLocale() === 'en' ? ', ' : '、') || shellT('noBundledSkills')
   return [
-    '把 FishBone 接入你的 MCP，并安装它自带的技能。',
+    shellT('connectIntro'),
     '',
-    '【1】连接 FishBone（只监听本机回环，需 Bearer 令牌）',
+    shellT('connectStep'),
     connect,
     '',
     profile === 'core'
-      ? `这条凭证是「核心」档，只暴露 ${coreToolNames.length} 个工具：${coreToolNames.join('、')}。知识库写入、版本迭代、灵感管理、附件需要「全部」档，届时在 FishBone 设置里切换即可。`
-      : '这条凭证是「全部」档，可以调用 FishBone 的所有工具。',
+      ? shellT('coreAccess', { count: coreToolNames.length, names: coreToolNames.join(getLocale() === 'en' ? ', ' : '、') })
+      : shellT('fullAccess'),
     '',
-    '【2】安装技能',
-    `连接成功后调用 list_mcp_resources，读取 ${resources}，把 SKILL.md 原文写入你的技能目录：`,
+    shellT('installStep'),
+    shellT('readSkills', { resources: resources }),
     'Claude Code → ~/.claude/skills/，Codex → ~/.codex/skills/，DSH / PI-Desktop → ~/.agents/skills/。',
-    '客户端不支持 resources 时跳过这步，工具描述本身已够用。',
+    shellT('resourcesOptional'),
     '',
-    '【3】装完写安装凭据（FishBone 靠它判断这份副本能不能安全更新）',
-    '调用 get_skill_manifest，按返回的 sidecar 约定在技能目录写 .fishbone-skill.json：',
-    '{"skill":"<name>","version":<version>,"sha256":"<同名同版本的 sha256>","installedAt":"<ISO 时间>","appVersion":"<appVersion>"}',
-    '没有这个文件的副本会被当成用户手装，升级时只提示、不覆盖。',
+    shellT('receiptStep'),
+    shellT('receiptInstructions'),
+    shellT('receiptTemplate'),
+    shellT('receiptMissing'),
   ].join('\n')
 }
 
 /** 已安装副本的状态说明：一眼看出落后、被手改还是来源未知 */
 function skillInstallNote(item: InstalledSkillInfo): string {
-  if (item.state === 'no-bundled') return '内置没有同名技能，只展示不处理'
-  if (item.state === 'current') return `与内置 v${item.bundledVersion} 一致`
-  if (item.state === 'ahead') return `高于内置 v${item.bundledVersion}，可能是开发中的版本`
+  if (item.state === 'no-bundled') return shellT('notBundled')
+  if (item.state === 'current') return shellT('matchesBundle', { version: item.bundledVersion ?? '' })
+  if (item.state === 'ahead') return shellT('newerThanBundle', { version: item.bundledVersion ?? '' })
   const gap = item.version > 0
-    ? `落后于内置 v${item.bundledVersion}`
-    : `未标版本（早于版本机制），内置 v${item.bundledVersion}`
-  if (item.ownership === 'modified') return `${gap}；装后被改过，覆盖会丢失本地改动`
-  if (item.ownership === 'foreign') return `${gap}；FishBone 没有这份副本的安装记录（多半是手动复制装的），覆盖前要确认`
-  return `${gap}，可一键更新`
+    ? shellT('olderThanBundle', { version: item.bundledVersion ?? '' })
+    : shellT('unversionedBundle', { version: item.bundledVersion ?? '' })
+  if (item.ownership === 'modified') return shellT('modifiedCopy', { gap: gap })
+  if (item.ownership === 'foreign') return shellT('manualCopy', { gap: gap })
+  return shellT('canUpdate', { gap: gap })
 }
 
 /** 覆盖确认：用应用自己的弹窗，并把「没有安装记录」和「会丢什么」讲清楚 */
@@ -105,22 +114,22 @@ function SkillOverwriteDialog({ item, onClose, onConfirm }: {
   return (
     <Modal
       open={item !== null}
-      title="覆盖技能副本"
+      title={shellT('overwriteSkill')}
       onClose={onClose}
       width={560}
       footer={<>
-        <button className="btn-ghost" onClick={onClose}>取消</button>
-        <button className="btn-danger" onClick={onConfirm}>覆盖</button>
+        <button className="btn-ghost" onClick={onClose}>{shellT('cancel')}</button>
+        <button className="btn-danger" onClick={onConfirm}>{shellT('overwrite')}</button>
       </>}
     >
       <p className="modal-text">
-        {item === null ? '' : `将用内置 v${item.bundledVersion} 覆盖 ${item.rootLabel} 的这一份：`}
+        {item === null ? '' : shellT('overwriteTarget', { version: item.bundledVersion ?? '', root: item.rootLabel })}
       </p>
       {item !== null && <code className="set-path set-path-inline">{item.file}</code>}
       <p className="modal-text muted" style={{ marginTop: 10 }}>
         {item?.ownership === 'modified'
-          ? '覆盖会写入安装凭据 .fishbone-skill.json，之后 FishBone 就能自动更新它；这份副本里的本地修改不会保留。'
-          : '覆盖会写入安装凭据 .fishbone-skill.json，之后 FishBone 就能自动更新它；现在这份文件的内容不会保留。'}
+          ? shellT('overwriteChanges')
+          : shellT('overwriteContent')}
       </p>
     </Modal>
   )
@@ -208,8 +217,8 @@ type ModuleId = 'cockpit' | 'home' | 'knowledge' | 'tasks' | 'inspirations' | 'c
 type TaskTab = 'requirements' | 'bugs'
 /** 完成趋势只看闭环：需求 done、BUG verified；灵感没有「完成」语义，不进这张图 */
 const TREND_SERIES_DONE: readonly TrendSeriesDef[] = [
-  { key: 'req', label: '需求' },
-  { key: 'bug', label: 'BUG' },
+  { key: 'req', get label() { return shellT('requirements') } },
+  { key: 'bug', get label() { return shellT('bugs') } },
 ]
 
 /** 项目工作区内的子页；停在这些页时记下，点一级菜单「项目」回来时接着上次的位置 */
@@ -219,11 +228,11 @@ type AppInfo = Awaited<ReturnType<Window['desktopApi']['app']['info']>>
 type UpdateChannel = Awaited<ReturnType<Window['desktopApi']['updater']['get']>>['channel']
 
 /** 设置页左侧导航：按用途分组 */
-const SET_NAV_GROUPS = [
-  { label: '个人', items: [['general', '常规', 'sliders'], ['appearance', '外观', 'sun'], ['storage', '存储', 'database']] },
-  { label: '项目', items: [['categories', '项目分类', 'folder']] },
-  { label: '集成', items: [['mcp', 'MCP 与技能', 'mcp'], ['vault-permissions', '知识库权限', 'lock']] },
-  { label: '其他', items: [['update', '更新', 'refresh'], ['about', '关于', 'info']] },
+const settingsNavigation = () => [
+  { label: shellT('personal'), items: [['general', shellT('general'), 'sliders'], ['appearance', shellT('appearance'), 'sun'], ['storage', shellT('storage'), 'database']] },
+  { label: shellT('projects'), items: [['categories', shellT('projectCategories'), 'folder']] },
+  { label: shellT('integrations'), items: [['mcp', shellT('mcpSkills'), 'mcp'], ['vault-permissions', shellT('permissions'), 'lock']] },
+  { label: shellT('other'), items: [['update', shellT('updates'), 'refresh'], ['about', shellT('about'), 'info']] },
 ] as const
 
 /* ── 应用 ─────────────────────────────────────── */
@@ -250,29 +259,29 @@ function CopyCommandDialog({ open, onClose, keyId, keyName, url, skills, profile
     window.desktopApi?.mcp.copyKey(keyId)
       .then(({ token: value }) => {
         if (value) setToken(value)
-        else setLoadError('未能读取该凭证的令牌，可能已被删除，请刷新后重试')
+        else setLoadError(shellT('tokenMissing'))
       })
-      .catch(() => setLoadError('读取令牌失败，请重试'))
+      .catch(() => setLoadError(shellT('tokenError')))
   }, [open, keyId])
 
-  const snippet = token ? mcpKeySnippet(client, url, token, skills, profile, coreToolNames) : (loadError || '正在读取令牌…')
+  const snippet = token ? mcpKeySnippet(client, url, token, skills, profile, coreToolNames) : (loadError || shellT('tokenLoading'))
 
   const copy = () => {
     if (!token) return
     window.desktopApi?.copyText(snippet)
-      .then(() => toast('已复制，粘贴给 Agent 即可'))
-      .catch(() => toast('复制失败，可手动选中文本复制'))
+      .then(() => toast(shellT('copied')))
+      .catch(() => toast(shellT('copyFailed')))
   }
 
   return (
     <Modal
       open={open}
-      title={`复制命令 · ${keyName}`}
+      title={shellT('copyForKey', { name: keyName })}
       onClose={onClose}
       width={640}
       footer={<>
-        <button className="btn-ghost" onClick={onClose}>关闭</button>
-        <button className="btn-primary" disabled={!token} onClick={copy}>复制给 Agent</button>
+        <button className="btn-ghost" onClick={onClose}>{shellT('close')}</button>
+        <button className="btn-primary" disabled={!token} onClick={copy}>{shellT('copyForAgent')}</button>
       </>}
     >
       <div className="set-tabs">
@@ -286,7 +295,7 @@ function CopyCommandDialog({ open, onClose, keyId, keyName, url, skills, profile
         ))}
       </div>
       <pre className="mcp-snippet">{snippet}</pre>
-      <p className="modal-text muted">话术已包含连接配置与内置技能的安装步骤；令牌只在本机可见，不会发送到任何服务器。</p>
+      <p className="modal-text muted">{shellT('tokenHint')}</p>
     </Modal>
   )
 }
@@ -315,19 +324,19 @@ function NewCredentialDialog({ open, onClose, onCreate }: {
   return (
     <Modal
       open={open}
-      title="新建凭证"
+      title={shellT('newCredential')}
       onClose={onClose}
       footer={<>
-        <button className="btn-ghost" onClick={onClose}>取消</button>
-        <button className="btn-primary" disabled={!name.trim()} onClick={submit}>新建</button>
+        <button className="btn-ghost" onClick={onClose}>{shellT('cancel')}</button>
+        <button className="btn-primary" disabled={!name.trim()} onClick={submit}>{shellT('new')}</button>
       </>}
     >
       <div className="field">
-        <label>名称</label>
+        <label>{shellT('name')}</label>
         <input
           autoFocus
           value={name}
-          placeholder="给客户端起个名字，如 Claude Code - 设计"
+          placeholder={shellT('nameHint')}
           onChange={(event) => setName(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.nativeEvent.isComposing) submit()
@@ -335,22 +344,25 @@ function NewCredentialDialog({ open, onClose, onCreate }: {
         />
       </div>
       <div className="field">
-        <label>工具档位</label>
+        <label>{shellT('toolProfile')}</label>
         <Select
           value={profile}
-          options={[{ value: 'core', label: '核心：11 个高频工具（推荐）' }, { value: 'full', label: '全部：所有工具' }]}
+          options={[{ value: 'core', label: shellT('coreOption') }, { value: 'full', label: shellT('fullOption') }]}
           onChange={(next) => setProfile(next as McpToolProfile)}
         />
         <p className="modal-text muted" style={{ marginTop: 6 }}>
-          核心档覆盖查项目、记需求/BUG（含截图附件）、读知识库、记灵感与收录；知识库写入、版本迭代、灵感管理需要「全部」档，之后也能在凭证列表里随时切换。
+          {shellT('coreDescription')}
         </p>
       </div>
-      <p className="modal-text muted">新建后自动生成一条 token；在凭证列表里选择要复制成哪种客户端格式即可，接入话术会连带内置技能的安装步骤。</p>
+      <p className="modal-text muted">{shellT('credentialHint')}</p>
     </Modal>
   )
 }
 
 function App(): React.JSX.Element {
+  // 同语种从「跟随系统」切到手选也要同步偏好，不能仅订阅 locale。
+  const language = React.useSyncExternalStore(subscribeLocale, getLanguage)
+  const SET_NAV_GROUPS = useMemo(settingsNavigation, [language.locale])
   const [projects, setProjects] = useState<Project[]>([])
   const [activeProject, setActiveProject] = useState<string | null>(null)
   // null 表示全部，空字符串表示未分类。
@@ -358,7 +370,7 @@ function App(): React.JSX.Element {
   const [categories, setCategories] = useState<string[]>([])
   function categoryApi() {
     const api = window.desktopApi?.projectCategories
-    if (!api) throw new Error('项目分类暂时不可用，请重新打开应用')
+    if (!api) throw new Error(shellT('categoriesUnavailable'))
     return api
   }
   async function updateCategory(name: string, replacement: string | null) {
@@ -374,7 +386,7 @@ function App(): React.JSX.Element {
     setForm(f => f.category === name ? { ...f, category: replacement ?? '' } : f)
   }
   const categoryProjects = categoryFilter === null ? projects : projects.filter(p => (p.category || '') === categoryFilter)
-  const filterLabel = categoryFilter === null ? '全部项目' : categoryFilter || '未分类'
+  const filterLabel = categoryFilter === null ? shellT('allProjects') : categoryFilter || shellT('uncategorized')
   function changeCategory(category: string | null) {
     setCategoryFilter(category)
     setMenuFor(null)
@@ -520,10 +532,10 @@ function App(): React.JSX.Element {
   /* 相对时间文案 */
   const lastSyncLabel = lastSyncAt === null ? '' : (() => {
     const diff = Date.now() - lastSyncAt
-    if (diff < 60000) return '刚刚同步'
-    if (diff < 3600000) return `${Math.floor(diff / 60000)} 分钟前同步`
-    if (diff < 86400000) return `${Math.floor(diff / 3600000)} 小时前同步`
-    return `${Math.floor(diff / 86400000)} 天前同步`
+    if (diff < 60000) return shellT('justSynced')
+    if (diff < 3600000) return shellT('syncedMinutes', { count: Math.floor(diff / 60000) })
+    if (diff < 86400000) return shellT('syncedHours', { count: Math.floor(diff / 3600000) })
+    return diff < 172800000 ? shellT('syncedYesterday') : shellT('syncedDays', { count: Math.floor(diff / 86400000) })
   })()
   /* 离开项目概况 / 切换子页签 / 换项目时收起甘特抽屉，回来不再自动弹 */
   useEffect(() => {
@@ -656,10 +668,10 @@ function App(): React.JSX.Element {
     window.desktopApi?.mcp.updateInstalledSkill(item.rootId, item.name, force)
       .then((result) => {
         if ('error' in result) { toast(result.error); return }
-        toast(`已把 ${item.name} 更新到 v${item.bundledVersion ?? ''}，并写入安装凭据`)
+        toast(shellT('installed', { name: item.name, version: item.bundledVersion ?? '' }))
         loadSkillInstalls()
       })
-      .catch((error: Error) => toast(error.message || '更新失败'))
+      .catch((error: Error) => toast(error.message || shellT('updateFailed')))
   }
 
   /* 只更新带安装凭据、且确实落后的副本：其它情况要逐项确认，不批量动用户文件 */
@@ -672,7 +684,7 @@ function App(): React.JSX.Element {
       const result = await api.mcp.updateInstalledSkill(item.rootId, item.name, false)
       if (!('error' in result)) done += 1
     }
-    toast(done === stale.length ? `已更新 ${done} 份副本` : `更新 ${done}/${stale.length} 份，其余跳过`)
+    toast(done === stale.length ? shellT('copiesUpdated', { count: done }) : shellT('partialUpdate', { done: done, total: stale.length }))
     loadSkillInstalls()
   }
 
@@ -1145,7 +1157,7 @@ function App(): React.JSX.Element {
       bugRate: bugs.length ? Math.round((bugFixed / bugs.length) * 100) : 0,
       insRate: projectIns.length ? Math.round((insAdopted / projectIns.length) * 100) : 0,
     }
-  }, [reqs, bugs, projectIns, trendRange])
+  }, [reqs, bugs, projectIns, trendRange, language.locale])
 
   /* 甘特数据：月 / 季窗口（跨窗口任务两端加延续标记） */
   const ganttData = useMemo(() => {
@@ -1156,16 +1168,16 @@ function App(): React.JSX.Element {
     if (ganttRange === 'year') {
       winStart = new Date(base.getFullYear(), 0, 1)
       winEnd = new Date(base.getFullYear() + 1, 0, 1)
-      rangeLabel = `${base.getFullYear()} 年`
+      rangeLabel = shellT('yearLabel', { year: base.getFullYear() })
     } else if (ganttRange === 'quarter') {
       const quarter = Math.floor(base.getMonth() / 3)
       winStart = new Date(base.getFullYear(), quarter * 3, 1)
       winEnd = new Date(base.getFullYear(), quarter * 3 + 3, 1)
-      rangeLabel = `${base.getFullYear()} 年 Q${quarter + 1}（${quarter * 3 + 1} - ${quarter * 3 + 3} 月）`
+      rangeLabel = shellT('quarterRange', { year: base.getFullYear(), quarter: quarter + 1, start: quarter * 3 + 1, end: quarter * 3 + 3 })
     } else {
       winStart = new Date(base.getFullYear(), base.getMonth(), 1)
       winEnd = new Date(base.getFullYear(), base.getMonth() + 1, 1)
-      rangeLabel = `${base.getFullYear()} 年 ${base.getMonth() + 1} 月`
+      rangeLabel = shellT('monthRange', { year: base.getFullYear(), month: monthName(base.getMonth() + 1) })
     }
     const startMs = winStart.getTime()
     const endMs = winEnd.getTime()
@@ -1205,7 +1217,7 @@ function App(): React.JSX.Element {
         const m = cursor.getMonth()
         const segEnd = Math.min(new Date(cursor.getFullYear(), m + 1, 1).getTime(), endMs)
         const segDays = Math.round((segEnd - cursor.getTime()) / 86400000)
-        monthGroups.push({ label: `${m + 1} 月`, days: segDays })
+        monthGroups.push({ label: shellT('monthLabel', { month: monthName(m + 1) }), days: segDays })
         cursor = new Date(segEnd)
       }
     }
@@ -1215,11 +1227,12 @@ function App(): React.JSX.Element {
       d.getFullYear() === todayDate.getFullYear()
       && d.getMonth() === todayDate.getMonth()
       && d.getDate() === todayDate.getDate()
+    const weekdays = shellT('weekdays').split(' ')
     const dayCells = Array.from({ length: days }, (_, i) => {
       const d = new Date(startMs + i * 86400000)
       return {
         dayNum: d.getDate(),
-        weekday: '日一二三四五六'[d.getDay()],
+        weekday: weekdays[d.getDay()],
         dateLabel: `${d.getMonth() + 1}-${String(d.getDate()).padStart(2, '0')}`,
         isToday: isSameDay(d),
       }
@@ -1252,7 +1265,7 @@ function App(): React.JSX.Element {
           bar: barOf(row.createTime, row.status === 'verified' ? row.updateTime : undefined),
         })),
     }
-  }, [ganttRange, ganttAnchor, reqs, bugs, vers])
+  }, [ganttRange, ganttAnchor, reqs, bugs, vers, language.locale])
 
   /** 甘特状态过滤：空 = 全部 */
   const toggleFilterValue = (current: string[], setter: (v: string[]) => void, value: string) => {
@@ -1313,7 +1326,7 @@ function App(): React.JSX.Element {
               dataBase64: file.dataBase64,
             }).catch((err: Error) => ({ ok: false as const, error: err.message }))
             if (result.ok) uploaded.push(result.attachment)
-            else toast(`附件「${file.name}」保存失败：${result.error}`)
+            else toast(shellT('attachmentError', { name: file.name ?? '', reason: result.error ?? '' }))
           }
           if (uploaded.length > 0) {
             const nextInput = { ...input, attachments: [...(input.attachments ?? []), ...uploaded] }
@@ -1321,7 +1334,7 @@ function App(): React.JSX.Element {
               ? api.bugs.update(saved.id, nextInput)
               : api.requirements.update(saved.id, nextInput)
             ).catch((err: Error) => {
-              toast(`附件已上传，但回写记录失败：${err.message}`)
+              toast(shellT('attachmentLinkError', { reason: err.message }))
             })
           }
         }
@@ -1353,7 +1366,7 @@ function App(): React.JSX.Element {
         setGanttTaskDrawer(null)
         loadTasks(projectId)
       })
-      .catch((err: Error) => toast(err.message || '保存失败'))
+      .catch((err: Error) => toast(err.message || shellT('saveFailed')))
       .finally(() => setTaskBusy(false))
   }
 
@@ -1364,7 +1377,7 @@ function App(): React.JSX.Element {
     const action = kind === 'bugs' ? api.bugs.remove(row.id) : api.requirements.remove(row.id)
     action
       .then(() => { setTaskEditor(null); loadTasks(projectId) })
-      .catch((err: Error) => toast(err.message || '删除失败'))
+      .catch((err: Error) => toast(err.message || shellT('deleteFailed')))
   }
 
   /** Windows 11 窗口材质：写入主进程并同步 data-material（CSS 据此恢复玻璃分层） */
@@ -1386,7 +1399,7 @@ function App(): React.JSX.Element {
     const result: { path: string } | { error: string } = await api.fs.setDefaultDir(picked)
       .catch((error: Error) => ({ error: error.message }))
     if ('error' in result) {
-      toast(`保存默认存储目录失败：${result.error}`)
+      toast(shellT('defaultFolderError', { reason: result.error }))
       return
     }
     setDefaultDir(result.path)
@@ -1431,7 +1444,7 @@ function App(): React.JSX.Element {
     if (!api || !name || !modalMode || projectSubmittingRef.current) return
     /* 新建项目必须选类型：类型决定版本迭代里可选的设备类型 */
     if (modalMode === 'create' && form.types.length === 0) {
-      setFormError('请至少选择一个支持设备')
+      setFormError(shellT('chooseDevice'))
       return
     }
 
@@ -1485,7 +1498,7 @@ function App(): React.JSX.Element {
     if (directory) {
       const result = await api.projects.checkDirectory(directory, editingId ?? undefined).catch(() => null)
       if (result?.ok === false) {
-        setFormError(`该文件夹已被项目「${result.name}」使用，无法重复加入`)
+        setFormError(shellT('duplicateDirectory', { name: result.name }))
         return false
       }
     }
@@ -1540,8 +1553,8 @@ function App(): React.JSX.Element {
 
   function dropIcon(file: File | undefined) {
     if (!file) return
-    if (!file.type.startsWith('image/')) { setFormError('请拖入图片文件'); return }
-    if (file.size > 512 * 1024) { setFormError('图片过大（超过 512 KB），请换一张更小的图片'); return }
+    if (!file.type.startsWith('image/')) { setFormError(shellT('dropImage')); return }
+    if (file.size > 512 * 1024) { setFormError(shellT('imageTooLarge')); return }
     const reader = new FileReader()
     reader.onload = () => {
       setForm((f) => ({ ...f, iconImage: String(reader.result) }))
@@ -1572,16 +1585,16 @@ function App(): React.JSX.Element {
       if (!base) return
       api.fs.ensureProjectFolder(base, p.name).then((res) => {
         if ('canceled' in res) return
-        if ('error' in res) { toast(res.error || '创建项目文件夹失败'); return }
+        if ('error' in res) { toast(res.error || shellT('createFolderError')); return }
         const directory = res.path
         api.projects.checkDirectory(directory, p.id).then((check) => {
           if (check && 'ok' in check && check.ok === false) {
-            toast(`该文件夹已被项目「${check.name}」使用，请选择其他位置`)
+            toast(shellT('folderInUse', { name: check.name }))
             return
           }
           bindProjectFolder(p, directory)
         }).catch(() => bindProjectFolder(p, directory))
-      }).catch((error: Error) => toast(error.message || '创建项目文件夹失败'))
+      }).catch((error: Error) => toast(error.message || shellT('createFolderError')))
     }).catch(() => undefined)
   }
 
@@ -1623,11 +1636,11 @@ function App(): React.JSX.Element {
     const api = window.desktopApi
     if (!api) return
     api.projects.update(p.id, { directory }).then((updated) => {
-      if (!updated) { toast('保存项目文件夹失败，请重试'); return }
+      if (!updated) { toast(shellT('saveFolderRetry')); return }
       setProjects((all) => all.map((x) => (x.id === updated.id ? updated : x)))
       writeManifest(updated)
       setFolderIssue(null)
-    }).catch((error: Error) => toast(error.message || '保存项目文件夹失败'))
+    }).catch((error: Error) => toast(error.message || shellT('saveFolderError')))
   }
 
   /** 原地重建：在丢失路径上重新创建文件夹（失败时保留弹窗并提示，不再静默吞掉） */
@@ -1639,18 +1652,18 @@ function App(): React.JSX.Element {
     const parent = idx > 0 ? dir.slice(0, idx) : dir
     api.fs.ensureProjectFolder(parent, p.name).then((res) => {
       if ('canceled' in res) return
-      if ('error' in res) { toast(res.error || '重建文件夹失败'); return }
+      if ('error' in res) { toast(res.error || shellT('rebuildError')); return }
       // 项目名里的非法字符会被过滤，实际路径可能和原路径不同，一律以结果为准
       bindProjectFolder(p, res.path)
-    }).catch((error: Error) => toast(error.message || '重建文件夹失败'))
+    }).catch((error: Error) => toast(error.message || shellT('rebuildError')))
   }
 
   async function removeProject(id: string, skipConfirm = false) {
     const target = projects.find((p) => p.id === id)
     if (!skipConfirm && !await confirmDialog({
-      title: '删除项目',
-      message: `「${target?.name ?? ''}」及其全部需求、BUG 与版本都会被删除，此操作不可恢复。`,
-      confirmLabel: '删除',
+      title: shellT('deleteProject'),
+      message: shellT('deleteProjectWarning', { name: target?.name ?? '' }),
+      confirmLabel: shellT('delete'),
       danger: true,
     })) return
     window.desktopApi?.projects.remove(id).then(() => {
@@ -1742,7 +1755,7 @@ function App(): React.JSX.Element {
       {isProjectWorkspace ? (
         <button
           className="collapse-btn"
-          title={sidebarCollapsed ? '展开侧栏' : '收起侧栏'}
+          title={sidebarCollapsed ? shellT('expandSidebar') : shellT('collapseSidebar')}
           onClick={() => setSidebarCollapsed((v) => {
             localStorage.setItem('fb.sidebarCollapsed', v ? '0' : '1')
             return !v
@@ -1754,18 +1767,23 @@ function App(): React.JSX.Element {
       {module !== 'settings' && (
         <>
           <span className="topbar-divider" aria-hidden="true" />
-          <span className="topbar-project">{module === 'cockpit' ? '首页' : module === 'inspirations' ? '灵感' : module === 'collections' ? '收藏' : (active?.name ?? 'FishBone')}</span>
+          <span className="topbar-project">{module === 'cockpit' ? shellT('home') : module === 'inspirations' ? shellT('ideas') : module === 'collections' ? shellT('collections') : (active?.name ?? 'FishBone')}</span>
         </>
       )}
       <TopbarDrawerTab variant="chip" />
+      {module === 'cockpit' && projects.length === 0 && (
+        <button type="button" className="set-btn start-project" onClick={openCreate}>
+          <Icon name="plus" size={14} />{shellT('newProject')}
+        </button>
+      )}
       {sidebarCollapsed && active && isProjectWorkspace && (
         <nav className="topbar-tabs">
           {/* 侧栏收起后模块入口移到顶栏：灵感并入项目概况，跨项目全局收集池仍从左侧灯泡进入 */}
           {([
-            ['home', '首页', 'house'],
-            ['knowledge', '知识库', 'compass'],
-            ['tasks', '任务清单', 'check'],
-            ['versions', '版本迭代', 'tag'],
+            ['home', shellT('home'), 'house'],
+            ['knowledge', shellT('knowledge'), 'compass'],
+            ['tasks', shellT('tasks'), 'check'],
+            ['versions', shellT('versions'), 'tag'],
           ] as const).map(([id, label, icon]) => (
             <button
               key={id}
@@ -1782,13 +1800,13 @@ function App(): React.JSX.Element {
 
     {/* ── 功能栏：Logo + 功能图标 + 头像 ── */}
     <aside className="function-rail">
-      <button className="fn-logo" onClick={() => setModule('cockpit')} title="首页（控制舱）"><Logo /></button>
+      <button className="fn-logo" onClick={() => setModule('cockpit')} title={shellT('dashboard')}><Logo /></button>
       <div className="fn-group">
         <button
           className={`fn-btn fn-cockpit${module === 'cockpit' ? ' active' : ''}`}
-          aria-label="首页"
+          aria-label={shellT('home')}
           aria-current={module === 'cockpit' ? 'page' : undefined}
-          title="首页（控制舱）"
+          title={shellT('dashboard')}
           onClick={() => setModule('cockpit')}
         >
           <ProjectHomeMark size={37.5} active={module === 'cockpit'} />
@@ -1796,7 +1814,7 @@ function App(): React.JSX.Element {
         <button
           className={`fn-btn fn-home${isProjectWorkspace ? ' active' : ''}`}
           aria-current={isProjectWorkspace ? 'page' : undefined}
-          title="项目"
+          title={shellT('projects')}
           onClick={() => { if (active) setModule(lastProjectModuleRef.current); else goHome() }}
         >
           {isProjectWorkspace
@@ -1805,25 +1823,25 @@ function App(): React.JSX.Element {
         </button>
         <button
           className={`fn-btn fn-inspirations${module === 'inspirations' ? ' active' : ''}`}
-          aria-label="灵感"
+          aria-label={shellT('ideas')}
           aria-current={module === 'inspirations' ? 'page' : undefined}
-          title="灵感（全局收集池）"
+          title={shellT('ideaPool')}
           onClick={() => setModule('inspirations')}
         >
           <span className="fn-inspirations-icon" aria-hidden="true" />
         </button>
         <button
           className={`fn-btn fn-collections${module === 'collections' ? ' active' : ''}`}
-          aria-label="收藏"
+          aria-label={shellT('collections')}
           aria-current={module === 'collections' ? 'page' : undefined}
-          title="收藏（素材与项目）"
+          title={shellT('savedItems')}
           onClick={() => setModule('collections')}
         >
           <CollectionsGlyph size={18} active={module === 'collections'} />
         </button>
 
       </div>
-      <button className={`fn-btn fn-settings${module === 'settings' ? ' active' : ''}`} aria-label="设置" aria-current={module === 'settings' ? 'page' : undefined} title="设置" onClick={() => setModule('settings')}>
+      <button className={`fn-btn fn-settings${module === 'settings' ? ' active' : ''}`} aria-label={shellT('settings')} aria-current={module === 'settings' ? 'page' : undefined} title={shellT('settings')} onClick={() => setModule('settings')}>
         <span className="fn-settings-icon" aria-hidden="true" />
       </button>
     </aside>
@@ -1866,14 +1884,14 @@ function App(): React.JSX.Element {
         />
       ) : module === 'settings' ? (
         <aside className="settings-rail">
-          <h3>设置</h3>
+          <h3>{shellT('settings')}</h3>
           <div className="set-search">
             <Icon name="search" size={15} />
-            <input placeholder="搜索" value={setSearch} onChange={(e) => setSetSearch(e.target.value)} />
+            <input placeholder={shellT('search')} value={setSearch} onChange={(e) => setSetSearch(e.target.value)} />
           </div>
           {SET_NAV_GROUPS.map((group) => {
             const items = group.items.filter(([id, label]) =>
-              (!hideUpdateModule || id !== 'update') && (!setSearch || label.includes(setSearch)),
+              (!hideUpdateModule || id !== 'update') && (!setSearch || label.toLowerCase().includes(setSearch.toLowerCase())),
             )
             if (items.length === 0) return null
             return (
@@ -1896,9 +1914,9 @@ function App(): React.JSX.Element {
       ) : (
         <aside className="project-rail">
         <div className="rail-actions">
-          <button className="new-project" onClick={openCreate} title="新项目（⌘N）">
+          <button className="new-project" onClick={openCreate} title={shellT('newProjectShortcut')}>
             <Icon name="plus" size={16} />
-            {!sidebarCollapsed && <span>{railWidth >= 190 ? '新建项目' : '新建'}</span>}
+            {!sidebarCollapsed && <span>{railWidth >= 190 ? shellT('newProject') : shellT('new')}</span>}
             {!sidebarCollapsed && railWidth >= 190 && (
               <span className={`kbd-group${railWidth < 250 ? ' compact' : ''}`}>
                 <kbd>⌘</kbd><i>+</i><kbd>N</kbd>
@@ -1907,7 +1925,7 @@ function App(): React.JSX.Element {
           </button>
           <button
             className={`rail-search${globalSearchOpen ? ' active' : ''}`}
-            title="全局搜索（⌘K）"
+            title={shellT('searchShortcut')}
             onClick={() => setGlobalSearchOpen(true)}
           ><Icon name="search" size={16} /></button>
         </div>
@@ -1915,18 +1933,18 @@ function App(): React.JSX.Element {
           <div className="project-empty-card">
             <img className="project-empty-art" src="./branding/project-empty-guide.webp" width={60} height={104} alt="" draggable={false} />
             <div className="project-empty-copy">
-              <strong>暂无项目</strong>
-              <p>请点击上方新建按钮创建项目吧</p>
+              <strong>{shellT('noProjects')}</strong>
+              <p>{shellT('newProjectHint')}</p>
             </div>
           </div>
         )}
         {searchOpen && (
           <div className="rail-filter">
             <Icon name="search" size={14} />
-            <input autoFocus placeholder="搜索项目" value={projectQuery} onChange={(e) => setProjectQuery(e.target.value)} />
+            <input autoFocus placeholder={shellT('searchProjects')} value={projectQuery} onChange={(e) => setProjectQuery(e.target.value)} />
           </div>
         )}
-      {categoryProjects.length > 0 && <div className="rail-label">项目</div>}
+      {categoryProjects.length > 0 && <div className="rail-label">{shellT('projects')}</div>}
       <div className="project-list">
         {categoryProjects.filter((p) => !projectQuery || p.name.toLowerCase().includes(projectQuery.toLowerCase())).map((p) => (
           <div key={p.id} className="project-node">
@@ -1938,7 +1956,7 @@ function App(): React.JSX.Element {
               >
                 {isProjectIconUrl(p.icon)
                   ? <img src={p.icon} alt="" />
-                  : ((p.icon?.trim() || p.name.slice(0, 1)) || '项')}
+                  : ((p.icon?.trim() || p.name.slice(0, 1)) || shellT('projectInitial'))}
               </button>
             ) : (
             <div className="project-row-wrap">
@@ -1949,11 +1967,11 @@ function App(): React.JSX.Element {
                 <span className="p-icon">
                   {isProjectIconUrl(p.icon)
                     ? <img src={p.icon} alt="" />
-                    : ((p.icon?.trim() || p.name.slice(0, 1)) || '项')}
+                    : ((p.icon?.trim() || p.name.slice(0, 1)) || shellT('projectInitial'))}
                 </span>
                 <span className="p-text">
                   <span className="p-name">{p.name}</span>
-                  <span className="p-cat">{(p.category ?? '').trim() || '未分类'}</span>
+                  <span className="p-cat">{(p.category ?? '').trim() || shellT('uncategorized')}</span>
                 </span>
                 <span className={`chev${expanded === p.id ? ' open' : ''}`}><Icon name="chev" size={14} /></span>
               </button>
@@ -1961,7 +1979,7 @@ function App(): React.JSX.Element {
                 trigger={<button
                   type="button"
                   className={`row-more${menuFor === p.id ? ' active' : ''}`}
-                  title="更多"
+                  title={shellT('more')}
                   onMouseDown={(e) => e.stopPropagation()}
                 ><Icon name="dots" size={16} /></button>}
                 open={menuFor === p.id}
@@ -1971,7 +1989,7 @@ function App(): React.JSX.Element {
                 items={[
                   {
                     key: 'edit',
-                    label: '编辑项目',
+                    label: shellT('editProject'),
                     icon: <Icon name="sliders" size={15} />,
                     onSelect: () => openEdit(p),
                   },
@@ -1979,19 +1997,19 @@ function App(): React.JSX.Element {
                     ? null
                     : {
                         key: 'folder',
-                        label: '设置项目文件夹',
+                        label: shellT('setFolder'),
                         icon: <Icon name="folder" size={15} />,
                         onSelect: () => relocateProjectFolder(p),
                       },
                   {
                     key: 'activate',
-                    label: '设为当前项目',
+                    label: shellT('makeCurrent'),
                     icon: <Icon name="check" size={15} />,
                     onSelect: () => { setActiveProject(p.id); setExpanded(p.id); setModule('home') },
                   },
                   {
                     key: 'reveal',
-                    label: '打开文件位置',
+                    label: shellT('showInFolder'),
                     icon: <Icon name="folder" size={15} />,
                     onSelect: () => {
                       const api = window.desktopApi
@@ -2007,8 +2025,8 @@ function App(): React.JSX.Element {
                   },
                   {
                     key: 'delete',
-                    label: '删除项目',
-                    confirmLabel: '确认删除',
+                    label: shellT('deleteProject'),
+                    confirmLabel: shellT('confirmDelete'),
                     dividerBefore: true,
                     danger: true,
                     icon: <Icon name="trash" size={15} />,
@@ -2020,10 +2038,10 @@ function App(): React.JSX.Element {
             )}
             {!sidebarCollapsed && expanded === p.id && (
               <div className="module-tree">
-                <button className={`tree-row${module === 'home' ? ' active' : ''}`} onClick={() => setModule('home')}>项目概况</button>
-                <button className={`tree-row${module === 'knowledge' ? ' active' : ''}`} onClick={() => setModule('knowledge')}>知识库</button>
-                <button className={`tree-row${module === 'tasks' ? ' active' : ''}`} onClick={() => setModule('tasks')}>任务清单</button>
-                <button className={`tree-row${module === 'versions' ? ' active' : ''}`} onClick={() => setModule('versions')}>版本迭代</button>
+                <button className={`tree-row${module === 'home' ? ' active' : ''}`} onClick={() => setModule('home')}>{shellT('overview')}</button>
+                <button className={`tree-row${module === 'knowledge' ? ' active' : ''}`} onClick={() => setModule('knowledge')}>{shellT('knowledge')}</button>
+                <button className={`tree-row${module === 'tasks' ? ' active' : ''}`} onClick={() => setModule('tasks')}>{shellT('tasks')}</button>
+                <button className={`tree-row${module === 'versions' ? ' active' : ''}`} onClick={() => setModule('versions')}>{shellT('versions')}</button>
               </div>
             )}
           </div>
@@ -2031,14 +2049,14 @@ function App(): React.JSX.Element {
       </div>
         <Dropdown
           triggerClassName="kb-vault-bar project-category-bar"
-          trigger={<button type="button" className="kb-vault-switch" aria-label={`切换项目分类，当前：${filterLabel}`} title={`切换项目分类：${filterLabel}`}>
+          trigger={<button type="button" className="kb-vault-switch" aria-label={shellT('categoryCurrent', { label: filterLabel })} title={shellT('changeCategory', { label: filterLabel })}>
             <span className="kb-vault-switch-glyph">{chevronGlyph}</span>
             {!sidebarCollapsed && <span className="kb-vault-switch-name">{filterLabel}</span>}
           </button>}
           width={sidebarCollapsed ? 176 : railWidth - 24}
           items={[null, '', ...categories].map(category => ({
             key: category === null ? 'all' : `category:${category}`,
-            label: category === null ? '全部项目' : category || '未分类',
+            label: category === null ? shellT('allProjects') : category || shellT('uncategorized'),
             count: category === null ? projects.length : projects.filter(p => (p.category || '') === category).length,
             checked: category === categoryFilter,
             onSelect: () => changeCategory(category),
@@ -2075,18 +2093,18 @@ function App(): React.JSX.Element {
             <div className="settings-content">
               {setSection === 'general' && (
                 <>
-                  <h4>常规</h4>
-                  <div className="set-caption">启动</div>
+                  <h4>{shellT('general')}</h4>
+                  <div className="set-caption">{shellT('startup')}</div>
                   <div className="set-group">
                     <div className="set-item">
-                      <div><div className="t">进入项目</div><div className="d">选中项目时默认进入的界面，应用启动后也进入这里</div></div>
+                      <div><div className="t">{shellT('startPage')}</div><div className="d">{shellT('startHint')}</div></div>
                       <Select
                         value={startModulePref}
                         options={[
-                          { value: 'home', label: '项目概况' },
-                          { value: 'knowledge', label: '知识库' },
-                          { value: 'tasks', label: '任务清单' },
-                          { value: 'versions', label: '版本迭代' },
+                          { value: 'home', label: shellT('overview') },
+                          { value: 'knowledge', label: shellT('knowledge') },
+                          { value: 'tasks', label: shellT('tasks') },
+                          { value: 'versions', label: shellT('versions') },
                         ]}
                         onChange={(next) => {
                           const value = next
@@ -2096,22 +2114,32 @@ function App(): React.JSX.Element {
                       />
                     </div>
                     <div className="set-item">
-                      <div><div className="t">应用语言</div><div className="d">应用界面语言</div></div>
-                      <Select value="zh-CN" options={[{ value: 'zh-CN', label: '简体中文' }]} disabled title="更多语言后续支持" />
+                      <div><div className="t">{shellT('language')}</div><div className="d">{shellT('languageHint')}</div></div>
+                      <Select id="app-language" value={language.preference} title={shellT('language')} menuWidth={210}
+                        options={[
+                          { value: 'system', label: shellT('followSystem', { language: language.systemLocale === 'zh-CN' ? shellT('languageChinese') : 'English' }) },
+                          { value: 'zh-CN', label: shellT('languageChinese') },
+                          { value: 'en', label: 'English' },
+                        ]}
+                        onChange={next => {
+                          if (isPreference(next)) void window.desktopApi.setLanguage(next)
+                            .then(acceptLanguage).catch(() => toast(shellT('preferenceError')))
+                        }}
+                      />
                     </div>
                   </div>
 
                   <CaptureSetting />
 
-                  <div className="set-caption">项目</div>
+                  <div className="set-caption">{shellT('projects')}</div>
                   <div className="set-group">
                     <div className="set-item set-item-path">
                       <div className="set-item-path-main">
-                        <div className="t">默认存储目录</div>
-                        <div className="d">新建项目默认保存在该目录下；创建项目时仍可单独指定</div>
-                        <code className="set-path set-path-inline" title={defaultDir}>{defaultDir || '读取中…'}</code>
+                        <div className="t">{shellT('defaultFolder')}</div>
+                        <div className="d">{shellT('defaultFolderHint')}</div>
+                        <code className="set-path set-path-inline" title={defaultDir}>{defaultDir || shellT('reading')}</code>
                       </div>
-                      <button className="set-btn" onClick={() => void changeDefaultDir()}>修改</button>
+                      <button className="set-btn" onClick={() => void changeDefaultDir()}>{shellT('change')}</button>
                     </div>
                   </div>
 
@@ -2126,13 +2154,13 @@ function App(): React.JSX.Element {
               )}
               {setSection === 'appearance' && (
                 <>
-                  <h4>外观</h4>
-                  <div className="set-caption">视觉风格</div>
+                  <h4>{shellT('appearance')}</h4>
+                  <div className="set-caption">{shellT('style')}</div>
                   <div className="set-group">
                     <div className="set-item">
-                      <div><div className="t">模式</div></div>
-                      <div className="task-tabs" role="group" aria-label="外观模式">
-                        {([['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']] as const).map(([id, label]) => (
+                      <div><div className="t">{shellT('mode')}</div></div>
+                      <div className="task-tabs" role="group" aria-label={shellT('colorMode')}>
+                        {([['system', shellT('system')], ['light', shellT('light')], ['dark', shellT('dark')]] as const).map(([id, label]) => (
                           <button
                             key={id}
                             type="button"
@@ -2149,18 +2177,18 @@ function App(): React.JSX.Element {
 
                   {runtimePlatform === 'win32' && !windowMaterialAvailable && (
                     <>
-                      <div className="set-caption">窗口</div>
+                      <div className="set-caption">{shellT('window')}</div>
                       <div className="set-group">
                         <div className="set-item">
                           <div>
-                            <div className="t">窗口材质</div>
+                            <div className="t">{shellT('material')}</div>
                             <div className="d">
                               {materialBuild > 0
-                                ? `当前 Windows build ${materialBuild} 不提供 Mica / 亚克力（需要 build 22621 及以上），界面使用实色背景。`
-                                : '当前系统不提供 Mica / 亚克力，界面使用实色背景。'}
+                                ? shellT('unsupportedBuild', { build: materialBuild })
+                                : shellT('unsupportedMaterial')}
                             </div>
                           </div>
-                          <span className="set-value">不可用</span>
+                          <span className="set-value">{shellT('unavailable')}</span>
                         </div>
                       </div>
                     </>
@@ -2168,19 +2196,19 @@ function App(): React.JSX.Element {
 
                   {windowMaterialAvailable && (
                     <>
-                      <div className="set-caption">窗口</div>
+                      <div className="set-caption">{shellT('window')}</div>
                       <div className="set-group">
                         <div className="set-item">
                           <div>
-                            <div className="t">窗口材质</div>
-                            <div className="d">Windows 11 专属：Mica 省电，亚克力更接近磨砂玻璃</div>
+                            <div className="t">{shellT('material')}</div>
+                            <div className="d">{shellT('materialHint')}</div>
                           </div>
                           <Select
                             value={windowMaterial}
                             options={[
                               { value: 'mica', label: 'Mica' },
-                              { value: 'acrylic', label: '亚克力' },
-                              { value: 'none', label: '关闭（实色）' },
+                              { value: 'acrylic', label: shellT('acrylic') },
+                              { value: 'none', label: shellT('solid') },
                             ]}
                             onChange={(value) => { void changeWindowMaterial(value as WindowMaterial) }}
                           />
@@ -2189,59 +2217,59 @@ function App(): React.JSX.Element {
                     </>
                   )}
 
-                  <div className="set-caption">主题</div>
+                  <div className="set-caption">{shellT('theme')}</div>
                   <div className="set-group">
                     <div className="set-item">
-                      <div><div className="t">主题</div></div>
-                      <Select value="builtin" options={[{ value: 'builtin', label: '内置（默认）' }]} disabled />
+                      <div><div className="t">{shellT('theme')}</div></div>
+                      <Select value="builtin" options={[{ value: 'builtin', label: shellT('builtIn') }]} disabled />
                     </div>
                     <div className="set-item">
-                      <div><div className="t">强调色</div></div>
-                      <span className="set-value"><i className="swatch" style={{ background: 'var(--ink)' }} />默认</span>
+                      <div><div className="t">{shellT('accent')}</div></div>
+                      <span className="set-value"><i className="swatch" style={{ background: 'var(--ink)' }} />{shellT('default')}</span>
                     </div>
                     <div className="set-item">
-                      <div><div className="t">背景</div></div>
+                      <div><div className="t">{shellT('background')}</div></div>
                       <span className="set-value">
                         <i className="swatch" style={{ background: 'var(--surface)' }} />
                         {isDark ? '#232325' : '#FFFFFF'}
                       </span>
                     </div>
                     <div className="set-item">
-                      <div><div className="t">前景</div></div>
+                      <div><div className="t">{shellT('foreground')}</div></div>
                       <span className="set-value">
                         <i className="swatch" style={{ background: 'var(--ink)' }} />
                         {isDark ? '#F2F2F2' : '#1A1C1F'}
                       </span>
                     </div>
                     <div className="set-item">
-                      <div><div className="t">字体</div></div>
-                      <Select value="system" options={[{ value: 'system', label: '系统' }]} disabled />
+                      <div><div className="t">{shellT('font')}</div></div>
+                      <Select value="system" options={[{ value: 'system', label: shellT('systemFont') }]} disabled />
                     </div>
                   </div>
                 </>
               )}
               {setSection === 'storage' && (
                 <>
-                  <h4>存储</h4>
-                  <div className="set-caption">本机数据</div>
+                  <h4>{shellT('storage')}</h4>
+                  <div className="set-caption">{shellT('localData')}</div>
                   <div className="set-group">
                     <div className="set-item">
-                      <div><div className="t">存储引擎</div><div className="d">项目与任务数据的持久化方式</div></div>
-                      <strong className="v">{info?.storage === 'memory' ? '内存（临时）' : 'SQLite（本地持久化）'}</strong>
+                      <div><div className="t">{shellT('engine')}</div><div className="d">{shellT('persistence')}</div></div>
+                      <strong className="v">{info?.storage === 'memory' ? shellT('memory') : shellT('sqlite')}</strong>
                     </div>
                     <div className="set-item set-item-path">
                       <div className="set-item-path-main">
-                        <div className="t">数据库路径</div>
+                        <div className="t">{shellT('dbPath')}</div>
                         <code className="set-path set-path-inline" title={info?.dbPath}>{info?.dbPath ?? '—'}</code>
                       </div>
                       <button
                         className="set-btn"
                         onClick={() => window.desktopApi?.app.revealDataFile().catch(() => undefined)}
-                      >打开文件位置</button>
+                      >{shellT('showInFolder')}</button>
                     </div>
                     <div className="set-item">
-                      <div><div className="t">数据文件夹</div><div className="d">在访达中打开数据所在目录</div></div>
-                      <button className="set-btn" onClick={() => window.desktopApi?.app.openDataFolder().catch(() => undefined)}>打开</button>
+                      <div><div className="t">{shellT('dataFolder')}</div><div className="d">{shellT('showData')}</div></div>
+                      <button className="set-btn" onClick={() => window.desktopApi?.app.openDataFolder().catch(() => undefined)}>{shellT('open')}</button>
                     </div>
                   </div>
                   <ProjectStorageList
@@ -2252,10 +2280,9 @@ function App(): React.JSX.Element {
               )}
               {setSection === 'mcp' && (
                 <>
-                  <h4>MCP 与技能</h4>
+                  <h4>{shellT('mcpSkills')}</h4>
                   <p className="set-hint">
-                    开启后，Agent（Claude Code、Cursor、DSH 等）可以通过 MCP 访问本机知识库、灵感、需求、BUG 和版本。
-                    服务通过本地 HTTP 端点通信，每个客户端用各自的凭证接入，便于区分来源；切换档位后，收窄立即生效，放宽要重开会话才看得到新增工具。
+                    {shellT('mcpInfo')}
                   </p>
 
                   <div className="set-tabs-row">
@@ -2263,31 +2290,31 @@ function App(): React.JSX.Element {
                       <button
                         className={`set-tab${mcpTab === 'overview' ? ' active' : ''}`}
                         onClick={() => setMcpTab('overview')}
-                      >概览</button>
+                      >{shellT('summary')}</button>
                       <button
                         className={`set-tab${mcpTab === 'keys' ? ' active' : ''}`}
                         onClick={() => setMcpTab('keys')}
-                      >凭证{mcpInfo?.http.keys.length ? ` · ${mcpInfo.http.keys.length}` : ''}</button>
+                      >{shellT('credentials')}{mcpInfo?.http.keys.length ? ` · ${mcpInfo.http.keys.length}` : ''}</button>
                       <button
                         className={`set-tab${mcpTab === 'tools' ? ' active' : ''}`}
                         onClick={() => setMcpTab('tools')}
-                      >工具{mcpInfo?.tools.length ? ` · ${mcpInfo.tools.length}` : ''}</button>
+                      >{shellT('tools')}{mcpInfo?.tools.length ? ` · ${mcpInfo.tools.length}` : ''}</button>
                     </div>
                   {mcpInfo?.enabled && (
                     <button
                       className="set-btn"
                       onClick={() => setKeyDialogOpen(true)}
-                    >＋ 新建</button>
+                    >{shellT('add')}</button>
                   )}
                   </div>
 
                   {mcpTab === 'overview' && (<>
-                  <div className="set-caption">开关</div>
+                  <div className="set-caption">{shellT('switches')}</div>
                   <div className="set-group">
                     <div className="set-item">
                       <div>
-                        <div className="t">启用 MCP 服务</div>
-                        <div className="d">关闭后，新的连接和已有连接的工具调用都会被拒绝</div>
+                        <div className="t">{shellT('enableMcp')}</div>
+                        <div className="d">{shellT('disableMcpHint')}</div>
                       </div>
                       <Switch
                         checked={mcpInfo?.enabled ?? false}
@@ -2298,8 +2325,8 @@ function App(): React.JSX.Element {
                     </div>
                     <div className="set-item">
                       <div>
-                        <div className="t">允许写入</div>
-                        <div className="d">允许 Agent 创建、修改或删除业务记录，以及写入知识库文档</div>
+                        <div className="t">{shellT('allowWrite')}</div>
+                        <div className="d">{shellT('writeHint')}</div>
                       </div>
                       <Switch
                         checked={mcpInfo?.allowWrite ?? false}
@@ -2311,11 +2338,12 @@ function App(): React.JSX.Element {
                     </div>
                   </div>
 
-                  <div className="set-caption">连接地址</div>
+
+                  <div className="set-caption">{shellT('connection')}</div>
                   <div className="set-group">
                     <div className="set-item set-item-path">
                       <div className="set-item-path-main">
-                        <div className="t">{mcpInfo?.http.running ? '端点地址' : '未运行'}</div>
+                        <div className="t">{mcpInfo?.http.running ? shellT('endpoint') : shellT('stopped')}</div>
                         <code className="set-path set-path-inline" title={mcpInfo?.http.url ?? undefined}>
                           {mcpInfo?.http.url ?? mcpInfo?.http.error ?? '—'}
                         </code>
@@ -2323,41 +2351,41 @@ function App(): React.JSX.Element {
                     </div>
                   </div>
 
-                  <div className="set-caption">内置技能</div>
+                  <div className="set-caption">{shellT('bundledSkills')}</div>
                   <div className="set-group">
                     {(mcpInfo?.skills ?? []).length > 0 ? (mcpInfo?.skills ?? []).map((skill) => (
                       <div className="set-item" key={skill.name}>
                         <div>
                           <div className="t">{skill.name}<span className="d"> v{skill.version}</span></div>
-                          <div className="d">{skill.description || '随 App 打包的 Agent 技能'}</div>
+                          <div className="d">{skill.description || shellT('skillsHint')}</div>
                           <code className="set-path set-path-inline">{`fishbone://skills/${skill.name}`}</code>
                         </div>
                       </div>
                     )) : (
-                      <div className="set-item"><div className="d">没有随 App 打包的技能</div></div>
+                      <div className="set-item"><div className="d">{shellT('noSkills')}</div></div>
                     )}
                   </div>
 
-                  <div className="set-caption">已安装副本</div>
+                  <div className="set-caption">{shellT('installedCopies')}</div>
                   <div className="set-group">
                     {skillInstalls === null ? (
-                      <div className="set-item"><div className="d">正在检查本机技能目录…</div></div>
+                      <div className="set-item"><div className="d">{shellT('checkingSkills')}</div></div>
                     ) : skillInstalls.length === 0 ? (
                       <div className="set-item">
-                        <div className="d">没有检测到已安装副本。用「复制命令」把接入话术交给 Agent，它会按步骤装到自己的技能目录并写安装凭据。</div>
+                        <div className="d">{shellT('installHint')}</div>
                       </div>
                     ) : (<>
                       {skillInstalls.map((item) => (
                         <div className="set-item set-item-path" key={`${item.rootId}/${item.name}`}>
                           <div className="set-item-path-main">
-                            <div className="t">{item.name}<span className="d"> {item.version > 0 ? `v${item.version}` : '未标版本'} · {item.rootLabel}</span></div>
+                            <div className="t">{item.name}<span className="d"> {item.version > 0 ? `v${item.version}` : shellT('unversioned')} · {item.rootLabel}</span></div>
                             <code className="set-path set-path-inline" title={item.file}>{item.file}</code>
                             <div className="d" style={{ marginTop: 2 }}>{skillInstallNote(item)}</div>
                           </div>
                           <div className="set-item-actions">
                             {item.state !== 'current' && item.state !== 'no-bundled' && (
                               <button className="set-btn" onClick={() => updateInstalledSkill(item)}>
-                                {item.ownership === 'managed' ? '更新' : '覆盖'}
+                                {item.ownership === 'managed' ? shellT('skillUpdate') : shellT('overwrite')}
                               </button>
                             )}
                           </div>
@@ -2365,9 +2393,9 @@ function App(): React.JSX.Element {
                       ))}
                       {skillInstalls.some((item) => item.updatable) && (
                         <div className="set-item">
-                          <div><div className="d">{skillInstalls.filter((item) => item.updatable).length} 份带安装凭据的副本落后于内置版本</div></div>
+                          <div><div className="d">{shellT('copiesBehind', { count: skillInstalls.filter((item) => item.updatable).length })}</div></div>
                           <div className="set-item-actions">
-                            <button className="set-btn" onClick={updateAllOutdated}>全部更新</button>
+                            <button className="set-btn" onClick={updateAllOutdated}>{shellT('updateAll')}</button>
                           </div>
                         </div>
                       )}
@@ -2376,7 +2404,7 @@ function App(): React.JSX.Element {
                   </>)}
 
                   {mcpTab === 'keys' && (<>
-                  <div className="set-caption">客户端凭证</div>
+                  <div className="set-caption">{shellT('clientCredentials')}</div>
                   <div className="set-group">
                     {mcpInfo?.enabled ? (
                       <>
@@ -2387,49 +2415,49 @@ function App(): React.JSX.Element {
                               <code className="set-path set-path-inline" title={key.preview}>{key.preview}</code>
                               <div className="d" style={{ marginTop: 2 }}>
                                 {key.profile === 'core'
-                                  ? `核心档 · ${(mcpInfo?.coreToolNames ?? []).length} 个高频工具`
-                                  : `全部档 · ${(mcpInfo?.tools ?? []).length} 个工具`}
-                                {key.lastUsedAt ? ` · 最近使用 ${new Date(key.lastUsedAt).toLocaleString()}` : ' · 尚未使用'}
+                                  ? shellT('coreCount', { count: (mcpInfo?.coreToolNames ?? []).length })
+                                  : shellT('fullCount', { count: (mcpInfo?.tools ?? []).length })}
+                                {key.lastUsedAt ? shellT('lastUsed', { date: new Date(key.lastUsedAt).toLocaleString(language.locale) }) : shellT('neverUsed')}
                               </div>
                             </div>
                             <div className="set-item-actions">
                               <Select
                                 value={key.profile}
-                                options={[{ value: 'core', label: '核心' }, { value: 'full', label: '全部' }]}
-                                title="切换这条凭证能看到的工具范围"
+                                options={[{ value: 'core', label: shellT('core') }, { value: 'full', label: shellT('full') }]}
+                                title={shellT('changeAccess')}
                                 onChange={(next) => {
                                   window.desktopApi?.mcp.setKeyProfile(key.id, next as McpToolProfile)
                                     .then((result) => {
                                       if ('error' in result && result.error) { toast(result.error); return }
                                       toast(next === 'core'
-                                        ? '已切到核心档：被收走的工具一调用就会被拒绝'
-                                        : '已切到全部档：重开会话或重连 Agent 才能看到新增工具')
+                                        ? shellT('switchedCore')
+                                        : shellT('switchedFull'))
                                       loadMcp()
                                     })
-                                    .catch((error: Error) => toast(error.message || '切换失败'))
+                                    .catch((error: Error) => toast(error.message || shellT('switchError')))
                                 }}
                               />
                               <button
                                 className="set-btn"
                                 onClick={() => setCopyTarget({ id: key.id, name: key.name, profile: key.profile })}
-                              >复制命令</button>
+                              >{shellT('copyCommand')}</button>
                               <button
                                 className="set-btn"
                                 onClick={() => {
                                   window.desktopApi?.mcp.rotateKey(key.id)
                                     .then((result) => {
                                       if ('error' in result && result.error) { toast(result.error); return }
-                                      toast('已重置，旧令牌立即失效')
+                                      toast(shellT('tokenReset'))
                                       return loadMcp()
                                     })
-                                    .catch((error: Error) => toast(error.message || '重置失败'))
+                                    .catch((error: Error) => toast(error.message || shellT('resetError')))
                                 }}
-                              >重置</button>
+                              >{shellT('reset')}</button>
                               <button
                                 className="set-btn"
                                 disabled={(mcpInfo?.http.keys.length ?? 0) <= 1}
                                 onClick={() => { window.desktopApi?.mcp.deleteKey(key.id).then(loadMcp).catch(() => undefined) }}
-                              >删除</button>
+                              >{shellT('delete')}</button>
                             </div>
                           </div>
                         ))}
@@ -2437,8 +2465,8 @@ function App(): React.JSX.Element {
                     ) : (
                       <div className="set-item">
                         <div>
-                          <div className="t">尚未启用</div>
-                          <div className="d">先在「概览」里开启 MCP 服务，凭证才可用于接入</div>
+                          <div className="t">{shellT('disabled')}</div>
+                          <div className="d">{shellT('enableFirst')}</div>
                         </div>
                       </div>
                     )}
@@ -2446,13 +2474,13 @@ function App(): React.JSX.Element {
                   </>)}
 
                   {mcpTab === 'tools' && (<>
-                  <div className="set-caption">可用工具（{mcpInfo?.tools.length ?? 0}）</div>
+                  <div className="set-caption">{shellT('toolsAvailable', { count: mcpInfo?.tools.length ?? 0 })}</div>
                   <div className="mcp-group-tabs">
                     <button
                       className={`mcp-group-tab${mcpGroup === 'all' ? ' active' : ''}`}
                       onClick={() => setMcpGroup('all')}
                     >
-                      全部<span>{mcpInfo?.tools.length ?? 0}</span>
+                      {shellT('all')}<span>{mcpInfo?.tools.length ?? 0}</span>
                     </button>
                     {(mcpInfo?.groups ?? []).map((group) => {
                       const count = (mcpInfo?.tools ?? []).filter((tool) => tool.group === group.id).length
@@ -2463,7 +2491,7 @@ function App(): React.JSX.Element {
                           className={`mcp-group-tab${mcpGroup === group.id ? ' active' : ''}`}
                           onClick={() => setMcpGroup(group.id)}
                         >
-                          {group.label}<span>{count}</span>
+                          {mcpGroupLabel(group.id, group.label)}<span>{count}</span>
                         </button>
                       )
                     })}
@@ -2475,7 +2503,7 @@ function App(): React.JSX.Element {
                     return (
                       <div className="mcp-tool-group" key={group.id}>
                         <div className="mcp-group-head">
-                          <span>{group.label}</span>
+                          <span>{mcpGroupLabel(group.id, group.label)}</span>
                           <span className="mcp-group-count">{tools.length}</span>
                         </div>
                         <div className="mcp-group-box">
@@ -2492,26 +2520,26 @@ function App(): React.JSX.Element {
                               >
                                 <div>
                                   <div className="t">{tool.name}</div>
-                                  <div className="d">{tool.description}</div>
+                                  <div className="d">{mcpToolSummary(tool.name, tool.description)}</div>
                                 </div>
-                                <span className={`mcp-tag${tool.write ? ' write' : ''}`}>{tool.write ? '写入' : '只读'}</span>
+                                <span className={`mcp-tag${tool.write ? ' write' : ''}`}>{tool.write ? shellT('write') : shellT('readOnly')}</span>
                               </div>
                               {expanded && (
                                 <div className="mcp-tool-detail">
                                   <div className="mcp-tool-detail-row">
-                                    <span className="k">权限</span>
-                                    <span>{tool.write ? '写入：需在上方开启「允许写入」后可用，写操作会实际修改数据' : '只读：仅查询，不修改任何数据'}</span>
+                                    <span className="k">{shellT('permission')}</span>
+                                    <span>{tool.write ? shellT('writePermission') : shellT('readPermission')}</span>
                                   </div>
                                   <div className="mcp-tool-detail-row">
-                                    <span className="k">参数</span>
+                                    <span className="k">{shellT('parameters')}</span>
                                     {(tool.params?.length ?? 0) === 0
-                                      ? <span>无参数</span>
+                                      ? <span>{shellT('noParameters')}</span>
                                       : (
                                         <div className="mcp-tool-params">
                                           {tool.params!.map((param) => (
                                             <div key={param.name} className="mcp-tool-param">
                                               <code>{param.name}{param.required ? ' *' : ''}</code>
-                                              <span>{param.description}</span>
+                                              <span>{mcpParamHelp(tool.name, param.name, param.description)}</span>
                                             </div>
                                           ))}
                                         </div>
@@ -2563,15 +2591,15 @@ function App(): React.JSX.Element {
               {setSection === 'update' && !hideUpdateModule && <UpdateSettings />}
               {setSection === 'about' && (
                 <>
-                  <h4>关于</h4>
-                  <div className="set-caption">应用信息</div>
+                  <h4>{shellT('about')}</h4>
+                  <div className="set-caption">{shellT('appInfo')}</div>
                   <div className="set-group">
                     <div className="set-item">
-                      <div><div className="t">应用</div><div className="d">FishBone · 个人开发项目管理</div></div>
+                      <div><div className="t">{shellT('app')}</div><div className="d">{shellT('appDescription')}</div></div>
                       <strong className="v">v{info?.version ?? '0.1.0'}{info?.testBuildNumber && `（${info.testBuildNumber}）`}</strong>
                     </div>
                     <div className="set-item">
-                      <div><div className="t">运行时</div><div className="d">Electron + React</div></div>
+                      <div><div className="t">{shellT('runtime')}</div><div className="d">Electron + React</div></div>
                       <strong className="v">Electron {info?.electron ?? '—'}</strong>
                     </div>
                     <ObsidianStatusRow />
@@ -2579,35 +2607,35 @@ function App(): React.JSX.Element {
                   </div>
 
                   <TaokoPlaySettings />
-                  <div className="set-caption">开源信息</div>
+                  <div className="set-caption">{shellT('sourceInfo')}</div>
                   <div className="set-group">
                     <div className="set-item">
                       <div>
-                        <div className="t">开源协议</div>
-                        <div className="d">FishBone Non-Commercial License v1.0 · 禁止商用，商用请联系作者授权</div>
+                        <div className="t">{shellT('license')}</div>
+                        <div className="d">{shellT('licenseTerms')}</div>
                       </div>
                       <button
                         className="set-btn"
                         onClick={() => window.desktopApi?.app.openUrl('https://github.com/taokoplay/FishBone/blob/main/LICENSE').catch(() => undefined)}
-                      >查看协议</button>
+                      >{shellT('viewLicense')}</button>
                     </div>
                     <div className="set-item">
                       <div>
-                        <div className="t">仓库地址</div>
+                        <div className="t">{shellT('repository')}</div>
                         <div className="d">github.com/taokoplay/FishBone</div>
                       </div>
                       <button
                         className="set-btn"
                         onClick={() => window.desktopApi?.app.openUrl('https://github.com/taokoplay/FishBone').catch(() => undefined)}
-                      >打开仓库</button>
+                      >{shellT('openRepository')}</button>
                     </div>
                   </div>
-                  <p className="set-hint set-about-footer">FishBone 会发送基本运行统计和软件错误信息，帮助我们排查问题、改进软件。</p>
+                  <p className="set-hint set-about-footer">{shellT('statsNotice')}</p>
                 </>
               )}
             </div>
         ) : needProject ? (
-          <Empty title={categoryFilter === null ? "还没有项目" : "此分类还没有项目"} hint="点击左侧「＋ 新项目」开始" />
+          <Empty title={categoryFilter === null ? shellT('emptyProjects') : shellT('emptyCategory')} hint={shellT('getStarted')} />
         ) : module === 'cockpit' && cockpitView === 'calls' ? (
           <CallRecordsSettings projects={projects} />
         ) : module === 'cockpit' && cockpitView === 'code' ? (
@@ -2643,11 +2671,11 @@ function App(): React.JSX.Element {
                 <div className="dash-logo">
                   {isProjectIconUrl(active?.icon)
                     ? <img src={active?.icon} alt="" />
-                    : ((active?.icon?.trim() || active?.name.slice(0, 1)) || '项')}
+                    : ((active?.icon?.trim() || active?.name.slice(0, 1)) || shellT('projectInitial'))}
                 </div>
                 <div className="dash-title">
                   <h2>{active?.name}</h2>
-                  <p className="dash-path" title={active?.directory || '未设置项目路径'}>{active?.directory || '未设置项目路径'}</p>
+                  <p className="dash-path" title={active?.directory || shellT('noPath')}>{active?.directory || shellT('noPath')}</p>
                 </div>
               </div>
             </header>
@@ -2655,37 +2683,37 @@ function App(): React.JSX.Element {
             {/* 视图切换 Tabs：右侧「编辑项目」与 tabs 垂直居中，只在资料页签显示 */}
             <div className="dash-bar">
               <div className="dash-tabs">
-                <button type="button" className={homeTab === 'data' ? 'active' : ''} onClick={() => setHomeTab('data')}>数据</button>
+                <button type="button" className={homeTab === 'data' ? 'active' : ''} onClick={() => setHomeTab('data')}>{shellT('data')}</button>
                 <button type="button" className={homeTab === 'inspiration' ? 'active' : ''} onClick={() => setHomeTab('inspiration')}>
-                  灵感
+                  {shellT('ideas')}
                 </button>
-                <button type="button" className={homeTab === 'gantt' ? 'active' : ''} onClick={() => setHomeTab('gantt')}>甘特图</button>
-                <button type="button" className={homeTab === 'code' ? 'active' : ''} onClick={() => setHomeTab('code')}>代码</button>
-                <button type="button" className={homeTab === 'meta' ? 'active' : ''} onClick={() => setHomeTab('meta')}>资料</button>
+                <button type="button" className={homeTab === 'gantt' ? 'active' : ''} onClick={() => setHomeTab('gantt')}>{shellT('gantt')}</button>
+                <button type="button" className={homeTab === 'code' ? 'active' : ''} onClick={() => setHomeTab('code')}>{shellT('code')}</button>
+                <button type="button" className={homeTab === 'meta' ? 'active' : ''} onClick={() => setHomeTab('meta')}>{shellT('details')}</button>
               </div>
               {homeTab === 'meta' && active && (
                 <button type="button" className="task-create" onClick={() => { void openEdit(active, 'meta') }}>
-                  <Icon name="sliders" size={14} />编辑项目
+                  <Icon name="sliders" size={14} />{shellT('editProject')}
                 </button>
               )}
               {homeTab === 'code' && active && (
                 <div className="dash-bar-actions">
-                  {lastSyncLabel && <span className="dash-sync-time" title="上次数据同步时刻">{lastSyncLabel}</span>}
+                  {lastSyncLabel && <span className="dash-sync-time" title={shellT('lastSync')}>{lastSyncLabel}</span>}
                   <button
                     type="button"
                     className="task-create"
                     disabled={codeSyncing}
                     title={codeSyncing && codeSyncProgress?.current
-                      ? `正在采集 ${codeSyncProgress.current.split('/').pop()}…`
-                      : '立即同步当前项目的仓库：拉取最新 git 状态并更新快照'}
+                      ? shellT('collecting', { name: codeSyncProgress.current.split('/').pop() ?? '' })
+                      : shellT('syncHint')}
                     onClick={runCodeSync}
                   >
                     <IconCloudDownload size={14} />{codeSyncing
-                      ? (codeSyncProgress && codeSyncProgress.total > 0 ? `同步中 ${codeSyncProgress.done}/${codeSyncProgress.total}` : '同步中…')
-                      : '同步'}
+                      ? (codeSyncProgress && codeSyncProgress.total > 0 ? shellT('syncProgress', { done: codeSyncProgress.done, total: codeSyncProgress.total }) : shellT('syncing'))
+                      : shellT('sync')}
                   </button>
                   <button type="button" className="task-create" onClick={() => { void openEdit(active, 'dev') }}>
-                    <Icon name="mcp" size={14} />{active.gitRepos?.some((r) => (r.kind ?? 'git') === 'git') ? '管理仓库' : '去绑定仓库'}
+                    <Icon name="mcp" size={14} />{active.gitRepos?.some((r) => (r.kind ?? 'git') === 'git') ? shellT('manageRepos') : shellT('linkRepos')}
                   </button>
                 </div>
               )}
@@ -2694,13 +2722,13 @@ function App(): React.JSX.Element {
             {homeTab === 'data' && (
               <>
             {/* KPI 行：大数字 + 副文案 + 7 天迷你柱（公共 StatCards，与调用/代码页同卡） */}
-            <StatCards ariaLabel="项目指标" items={[
+            <StatCards ariaLabel={shellT('metrics')} items={[
               /* 需求 / BUG / 灵感：大数字是「还要动手的」，总数放小字——用户关心的是没做完多少，不是一共多少 */
-              { key: 'req', label: '需求', value: String(homeStats.reqTotal - homeStats.reqDone), sub: `共 ${homeStats.reqTotal} 条`, spark: homeStats.spark7.req, sparkTone: 'req', onClick: () => { setModule('tasks'); setTaskTab('requirements') } },
-              { key: 'bug', label: 'BUG', value: String(homeStats.bugTotal - homeStats.bugFixed), sub: `共 ${homeStats.bugTotal} 条`, spark: homeStats.spark7.bug, sparkTone: 'bug', onClick: () => { setModule('tasks'); setTaskTab('bugs') } },
-              { key: 'ver', label: '版本', value: String(vers.length), sub: latestVersion ? `最新 v${latestVersion.version}` : '尚未创建', onClick: () => setModule('versions') },
-              { key: 'ins', label: '灵感', value: String(homeStats.insTotal - homeStats.insAdopted), sub: `共 ${homeStats.insTotal} 条`, spark: homeStats.spark7.ins, sparkTone: 'ins', onClick: () => setHomeTab('inspiration') },
-              { key: 'kb', label: '知识库', value: String(activeVaultStats?.docs ?? 0), sub: activeVaultStats ? `${activeVaultStats.folders} 个文件夹` : activeVaultRoot ? '已绑定知识库' : '尚未绑定', onClick: () => setModule('knowledge') },
+              { key: 'req', label: shellT('requirements'), value: String(homeStats.reqTotal - homeStats.reqDone), sub: shellT('reqTotal', { count: homeStats.reqTotal }), spark: homeStats.spark7.req, sparkTone: 'req', onClick: () => { setModule('tasks'); setTaskTab('requirements') } },
+              { key: 'bug', label: shellT('bugs'), value: String(homeStats.bugTotal - homeStats.bugFixed), sub: shellT('bugTotal', { count: homeStats.bugTotal }), spark: homeStats.spark7.bug, sparkTone: 'bug', onClick: () => { setModule('tasks'); setTaskTab('bugs') } },
+              { key: 'ver', label: shellT('version'), value: String(vers.length), sub: latestVersion ? shellT('latestVersion', { version: latestVersion.version }) : shellT('noVersions'), onClick: () => setModule('versions') },
+              { key: 'ins', label: shellT('ideas'), value: String(homeStats.insTotal - homeStats.insAdopted), sub: shellT('ideaTotal', { count: homeStats.insTotal }), spark: homeStats.spark7.ins, sparkTone: 'ins', onClick: () => setHomeTab('inspiration') },
+              { key: 'kb', label: shellT('knowledge'), value: String(activeVaultStats?.docs ?? 0), sub: activeVaultStats ? shellT('folderCount', { count: activeVaultStats.folders }) : activeVaultRoot ? shellT('vaultBound') : shellT('vaultMissing'), onClick: () => setModule('knowledge') },
             ]} />
 
             {/* 主工作面：新增 / 完成两张趋势图共用一个时间窗；时间窗切换放在第一张的头部 */}
@@ -2708,12 +2736,12 @@ function App(): React.JSX.Element {
               <div className="dash-panel dash-panel--wide">
                 <div className="dash-panel-head">
                   <span className="dash-panel-title">
-                    新增趋势
-                    {trendRange === '90' && <em className="dash-panel-note">按周汇总</em>}
+                    {shellT('createdTrend')}
+                    {trendRange === '90' && <em className="dash-panel-note">{shellT('weekly')}</em>}
                   </span>
                   <span className="dash-panel-tools">
-                    <span className="dash-range" role="group" aria-label="趋势时间范围">
-                      {([['7', '7 天'], ['14', '14 天'], ['30', '30 天'], ['90', '90 天']] as const).map(([value, label]) => (
+                    <span className="dash-range" role="group" aria-label={shellT('trendRange')}>
+                      {([['7', shellT('week')], ['14', shellT('twoWeeks')], ['30', shellT('thirtyDays')], ['90', shellT('ninetyDays')]] as const).map(([value, label]) => (
                         <button
                           type="button"
                           key={value}
@@ -2727,7 +2755,7 @@ function App(): React.JSX.Element {
                 </div>
                 <HomeTrendChart
                   days={homeStats.trend}
-                  rangeLabel={`最近 ${trendRange} 天`}
+                  rangeLabel={shellT('recentDays', { count: trendRange })}
                   weekly={trendRange === '90'}
                   hiddenKeys={trendHidden}
                   onToggleKey={toggleHidden(setTrendHidden)}
@@ -2737,16 +2765,16 @@ function App(): React.JSX.Element {
               <div className="dash-panel dash-panel--wide">
                 <div className="dash-panel-head">
                   <span className="dash-panel-title">
-                    完成趋势
-                    {trendRange === '90' && <em className="dash-panel-note">按周汇总</em>}
+                    {shellT('completedTrend')}
+                    {trendRange === '90' && <em className="dash-panel-note">{shellT('weekly')}</em>}
                   </span>
                 </div>
                 <HomeTrendChart
                   days={homeStats.doneTrend}
                   series={TREND_SERIES_DONE}
-                  noun="完成"
-                  emptyHint="需求标记已完成、BUG 标记已验证后，这里会画出趋势"
-                  rangeLabel={`最近 ${trendRange} 天`}
+                  noun={shellT('completed')}
+                  emptyHint={shellT('completedHint')}
+                  rangeLabel={shellT('recentDays', { count: trendRange })}
                   weekly={trendRange === '90'}
                   hiddenKeys={doneHidden}
                   onToggleKey={toggleHidden(setDoneHidden)}
@@ -2758,9 +2786,9 @@ function App(): React.JSX.Element {
             <section className="dash-side">
               <div className="dash-panel dash-side-panel">
                 <div className="dash-panel-head">
-                  <span className="dash-panel-title">发版时间线</span>
+                  <span className="dash-panel-title">{shellT('timeline')}</span>
                   <span className="dash-panel-tools">
-                    <span className="dash-range" role="group" aria-label="发布类型">
+                    <span className="dash-range" role="group" aria-label={shellT('releaseType')}>
                       {TIMELINE_KINDS.map(([value, label]) => (
                         <button
                           type="button"
@@ -2768,7 +2796,7 @@ function App(): React.JSX.Element {
                           className={timelineKind === value ? 'active' : ''}
                           aria-pressed={timelineKind === value}
                           onClick={() => setTimelineKind(value)}
-                        >{label}</button>
+                        >{enumLabel(value, label)}</button>
                       ))}
                     </span>
                   </span>
@@ -2784,13 +2812,13 @@ function App(): React.JSX.Element {
               {active && activeVaultRoot && (
                 <div className="dash-panel dash-side-panel">
                   <div className="dash-panel-head">
-                    <span className="dash-panel-title">最近更新</span>
+                    <span className="dash-panel-title">{shellT('recentlyUpdated')}</span>
                     <span className="dash-panel-tools">
                       <button
                         type="button"
                         className="dash-link"
                         onClick={() => setModule('knowledge')}
-                      >全部文档</button>
+                      >{shellT('documents')}</button>
                     </span>
                   </div>
                   <RecentDocs
@@ -2810,26 +2838,26 @@ function App(): React.JSX.Element {
               <div className="g2-toolbar">
                 <div className="g2-toolbar-left">
                   <div className="dash-gantt-range">
-                    <button type="button" className={ganttRange === 'month' ? 'active' : ''} onClick={() => setGanttRange('month')}>月</button>
-                    <button type="button" className={ganttRange === 'quarter' ? 'active' : ''} onClick={() => setGanttRange('quarter')}>季</button>
-                    <button type="button" className={ganttRange === 'year' ? 'active' : ''} onClick={() => setGanttRange('year')}>年</button>
+                    <button type="button" className={ganttRange === 'month' ? 'active' : ''} onClick={() => setGanttRange('month')}>{shellT('month')}</button>
+                    <button type="button" className={ganttRange === 'quarter' ? 'active' : ''} onClick={() => setGanttRange('quarter')}>{shellT('quarter')}</button>
+                    <button type="button" className={ganttRange === 'year' ? 'active' : ''} onClick={() => setGanttRange('year')}>{shellT('year')}</button>
                   </div>
                   {(() => {
                     const year = ganttAnchor.getFullYear()
                     const month = ganttAnchor.getMonth()
                     const monthOptions = Array.from({ length: 12 }, (_, i) => {
                       const d = new Date(year, month - 11 + i, 1)
-                      return { value: `${d.getFullYear()}-${d.getMonth() + 1}`, label: `${d.getFullYear()} 年 ${d.getMonth() + 1} 月` }
+                      return { value: `${d.getFullYear()}-${d.getMonth() + 1}`, label: shellT('dateMonth', { year: d.getFullYear(), month: monthName(d.getMonth() + 1) }) }
                     })
                     const quarterOptions = Array.from({ length: 8 }, (_, i) => {
                       const q = Math.floor(month / 3) - 7 + i
                       const y = year + Math.floor(q / 4)
                       const qq = ((q % 4) + 4) % 4
-                      return { value: `${y}-Q${qq + 1}`, label: `${y} 年 Q${qq + 1}` }
+                      return { value: `${y}-Q${qq + 1}`, label: shellT('dateQuarter', { year: y, quarter: qq + 1 }) }
                     })
                     const yearOptions = Array.from({ length: 5 }, (_, i) => {
                       const y = year - 4 + i
-                      return { value: `${y}`, label: `${y} 年` }
+                      return { value: `${y}`, label: shellT('dateYear', { year: y }) }
                     })
                     const options = ganttRange === 'year' ? yearOptions : ganttRange === 'month' ? monthOptions : quarterOptions
                     const currentValue = ganttRange === 'year'
@@ -2863,35 +2891,35 @@ function App(): React.JSX.Element {
                     )
                   })()}
                   <Dropdown
-                    trigger={<button type="button" className={`g2-filter-btn${ganttReqFilter.length > 0 ? ' active' : ''}`}><i className="req" />需求{ganttReqFilter.length > 0 ? `(${ganttReqFilter.length})` : ''}<span className="g2-filter-caret"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg></span></button>}
+                    trigger={<button type="button" className={`g2-filter-btn${ganttReqFilter.length > 0 ? ' active' : ''}`}><i className="req" />{shellT('requirements')}{ganttReqFilter.length > 0 ? `(${ganttReqFilter.length})` : ''}<span className="g2-filter-caret"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg></span></button>}
                     width={172}
                     maxHeight={280}
                     items={REQUIREMENT_STATUS.map(([value, label]) => ({
                       key: value,
-                      label: `${ganttReqFilter.includes(value) ? '✓ ' : ''}${label}`,
+                      label: `${ganttReqFilter.includes(value) ? '✓ ' : ''}${enumLabel(value, label)}`,
                       checked: ganttReqFilter.includes(value),
                       keepOpen: true,
                       onSelect: () => toggleFilterValue(ganttReqFilter, setGanttReqFilter, value),
                     }))}
                   />
                   <Dropdown
-                    trigger={<button type="button" className={`g2-filter-btn${ganttBugFilter.length > 0 ? ' active' : ''}`}><i className="bug" />BUG{ganttBugFilter.length > 0 ? `(${ganttBugFilter.length})` : ''}<span className="g2-filter-caret"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg></span></button>}
+                    trigger={<button type="button" className={`g2-filter-btn${ganttBugFilter.length > 0 ? ' active' : ''}`}><i className="bug" />{shellT('bugs')}{ganttBugFilter.length > 0 ? `(${ganttBugFilter.length})` : ''}<span className="g2-filter-caret"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg></span></button>}
                     width={172}
                     maxHeight={280}
                     items={BUG_STATUS.map(([value, label]) => ({
                       key: value,
-                      label: `${ganttBugFilter.includes(value) ? '✓ ' : ''}${label}`,
+                      label: `${ganttBugFilter.includes(value) ? '✓ ' : ''}${enumLabel(value, label)}`,
                       checked: ganttBugFilter.includes(value),
                       keepOpen: true,
                       onSelect: () => toggleFilterValue(ganttBugFilter, setGanttBugFilter, value),
                     }))}
                   />
                   <Dropdown
-                    trigger={<button type="button" className={`g2-filter-btn${ganttVerFilter.length > 0 ? ' active' : ''}`}><i className="ver" />版本{ganttVerFilter.length > 0 ? `(${ganttVerFilter.length})` : ''}<span className="g2-filter-caret"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg></span></button>}
+                    trigger={<button type="button" className={`g2-filter-btn${ganttVerFilter.length > 0 ? ' active' : ''}`}><i className="ver" />{shellT('version')}{ganttVerFilter.length > 0 ? `(${ganttVerFilter.length})` : ''}<span className="g2-filter-caret"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg></span></button>}
                     width={150}
                     items={[
-                      { key: 'planned', label: `${ganttVerFilter.includes('planned') ? '✓ ' : ''}计划中`, checked: ganttVerFilter.includes('planned'), keepOpen: true, onSelect: () => toggleFilterValue(ganttVerFilter, setGanttVerFilter, 'planned') },
-                      { key: 'released', label: `${ganttVerFilter.includes('released') ? '✓ ' : ''}已发布`, checked: ganttVerFilter.includes('released'), keepOpen: true, onSelect: () => toggleFilterValue(ganttVerFilter, setGanttVerFilter, 'released') },
+                      { key: 'planned', label: shellT('planned', { mark: ganttVerFilter.includes('planned') ? '✓ ' : '' }), checked: ganttVerFilter.includes('planned'), keepOpen: true, onSelect: () => toggleFilterValue(ganttVerFilter, setGanttVerFilter, 'planned') },
+                      { key: 'released', label: shellT('released', { mark: ganttVerFilter.includes('released') ? '✓ ' : '' }), checked: ganttVerFilter.includes('released'), keepOpen: true, onSelect: () => toggleFilterValue(ganttVerFilter, setGanttVerFilter, 'released') },
                     ]}
                   />
 
@@ -2901,7 +2929,7 @@ function App(): React.JSX.Element {
                     type="button"
                     className="g2-today-btn"
                     onClick={scrollGanttToToday}
-                  >回到今天</button>
+                  >{shellT('backToToday')}</button>
                 </div>
               </div>
 
@@ -2915,7 +2943,7 @@ function App(): React.JSX.Element {
                   <div className="g2-head">
                     {ganttData.dayCells.map((cell, idx) => (
                       <div className={`g2-day${cell.isToday ? ' today' : ''}`} key={idx}>
-                        <span className="g2-day-week">{cell.isToday ? '今天' : (ganttRange === 'year' ? '' : `周${cell.weekday}`)}</span>
+                        <span className="g2-day-week">{cell.isToday ? shellT('today') : (ganttRange === 'year' ? '' : shellT('weekday', { day: cell.weekday }))}</span>
                         <span className="g2-day-date">{cell.dateLabel}</span>
                       </div>
                     ))}
@@ -2969,7 +2997,7 @@ function App(): React.JSX.Element {
                       </div>
                     ))}
                     {visibleGanttVers.length === 0 && visibleGanttReqs.length === 0 && visibleGanttBugs.length === 0 && (
-                      <div className="g2-empty">本月暂无排期</div>
+                      <div className="g2-empty">{shellT('nothingScheduled')}</div>
                     )}
                   </div>
                 </div>
@@ -3031,7 +3059,7 @@ function App(): React.JSX.Element {
                 if (activeProject) saveTaskMeta(activeProject, next)
               }}
               row={ganttTaskDrawer.row}
-              versions={vers.map((v) => ({ id: v.id, version: v.version, statusLabel: VERSION_STATUS_LABELS[v.status] }))}
+              versions={vers.map((v) => ({ id: v.id, version: v.version, statusLabel: enumLabel(v.status, VERSION_STATUS_LABELS[v.status]) }))}
               projectTypes={active?.types ?? []}
               busy={taskBusy}
               inspirations={insRows}
@@ -3068,7 +3096,7 @@ function App(): React.JSX.Element {
               onFocusConsumed={consumeDocFocus}
               beforeSearchLeaveRef={beforeSearchLeaveRef}
             />
-          ) : <Empty title="请先选择项目" hint="知识库按项目绑定 Vault" />
+          ) : <Empty title={shellT('selectProject')} hint={shellT('vaultPerProject')} />
         ) : module === 'tasks' ? (
           <>
             <div className="task-bar">
@@ -3076,17 +3104,17 @@ function App(): React.JSX.Element {
                 <button
                   className={taskTab === 'requirements' ? 'active' : ''}
                   onClick={() => { setTaskTab('requirements'); setTaskEditor(null) }}
-                >需求<span className="tab-count">{reqs.filter((row) => row.status !== 'done' && row.status !== 'dropped').length}</span></button>
+                >{shellT('requirements')}<span className="tab-count">{reqs.filter((row) => row.status !== 'done' && row.status !== 'dropped').length}</span></button>
                 <button
                   className={taskTab === 'bugs' ? 'active' : ''}
                   onClick={() => { setTaskTab('bugs'); setTaskEditor(null) }}
-                >BUG<span className="tab-count">{bugs.filter((row) => row.status !== 'verified' && row.status !== 'cannot_repro' && row.status !== 'wontfix').length}</span></button>
+                >{shellT('bugs')}<span className="tab-count">{bugs.filter((row) => row.status !== 'verified' && row.status !== 'cannot_repro' && row.status !== 'wontfix').length}</span></button>
               </div>
               <button
                 className="task-create"
                 onClick={() => setTaskEditor({ kind: taskTab, row: null })}
               >
-                ＋ 新建{taskTab === 'bugs' ? ' BUG' : '需求'}
+                {shellT(taskTab === 'bugs' ? 'addBug' : 'addRequirement')}
               </button>
             </div>
             <WorkList
@@ -3112,7 +3140,7 @@ function App(): React.JSX.Element {
                   if (activeProject) saveTaskMeta(activeProject, next)
                 }}
                 row={taskEditor.row}
-                versions={vers.map((v) => ({ id: v.id, version: v.version, statusLabel: VERSION_STATUS_LABELS[v.status] }))}
+                versions={vers.map((v) => ({ id: v.id, version: v.version, statusLabel: enumLabel(v.status, VERSION_STATUS_LABELS[v.status]) }))}
                 projectTypes={active?.types ?? []}
                 busy={taskBusy}
                 onClose={() => setTaskEditor(null)}
@@ -3173,12 +3201,12 @@ function App(): React.JSX.Element {
         ) : (
           (() => {
             const items: Array<{ type: string; title?: string; date?: string; status?: string }> = [
-              ...reqs.map((r) => ({ type: '需求', title: r.title, date: r.updateTime ?? r.createTime, status: r.status })),
-              ...bugs.map((b) => ({ type: 'BUG', title: b.title, date: b.updateTime ?? b.createTime, status: b.status })),
-              ...vers.map((v) => ({ type: '版本', title: `v${v.version}`, date: v.updatedAt ?? v.createdAt, status: VERSION_STATUS_LABELS[v.status] })),
+              ...reqs.map((r) => ({ type: shellT('requirements'), title: r.title, date: r.updateTime ?? r.createTime, status: r.status })),
+              ...bugs.map((b) => ({ type: shellT('bug'), title: b.title, date: b.updateTime ?? b.createTime, status: b.status })),
+              ...vers.map((v) => ({ type: shellT('version'), title: `v${v.version}`, date: v.updatedAt ?? v.createdAt, status: VERSION_STATUS_LABELS[v.status] })),
             ].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''))
             return items.length === 0
-              ? <Empty title="暂无动态" hint="需求、BUG 与版本的变动会汇总在这里" />
+              ? <Empty title={shellT('noActivity')} hint={shellT('activityHint')} />
               : <div className="row-list">{items.map((it, i) => (
                 <article key={i} className="work-row slim">
                   <div className="work-top"><span className="work-title"><span className="tag-type">{it.type}</span>{it.title ?? '—'}</span><span className="meta">{day(it.date)}</span></div>
@@ -3196,40 +3224,39 @@ function App(): React.JSX.Element {
       className="folder-issue-modal"
       title={
         folderIssue?.status === 'unset'
-          ? '未设置项目文件夹'
+          ? shellT('missingFolder')
           : folderIssue?.status === 'missing'
-            ? '项目文件夹不存在'
+            ? shellT('notFoundFolder')
             : folderIssue?.status === 'unreadable'
-              ? '项目文件夹无法访问'
-              : '项目文件夹缺少配置文件'
+              ? shellT('inaccessibleFolder')
+              : shellT('missingConfig')
       }
       onClose={() => folderIssue && dismissFolderIssue(folderIssue.project)}
       footer={<>
         {folderIssue?.status === 'missing' && (
-          <button className="btn-soft" onClick={() => folderIssue && recreateProjectFolder(folderIssue.project)}>原地重建</button>
+          <button className="btn-soft" onClick={() => folderIssue && recreateProjectFolder(folderIssue.project)}>{shellT('rebuild')}</button>
         )}
         {folderIssue?.status === 'incomplete' && (
-          <button className="btn-soft" onClick={() => folderIssue && initProjectFolder(folderIssue.project)}>写入配置文件</button>
+          <button className="btn-soft" onClick={() => folderIssue && initProjectFolder(folderIssue.project)}>{shellT('writeConfig')}</button>
         )}
         {folderIssue?.status === 'unset' && (
-          <button className="btn-soft" onClick={() => folderIssue && createDefaultFolder(folderIssue.project)}>创建默认文件夹</button>
+          <button className="btn-soft" onClick={() => folderIssue && createDefaultFolder(folderIssue.project)}>{shellT('createDefaultFolder')}</button>
         )}
-        <button className="btn-primary" onClick={() => folderIssue && relocateProjectFolder(folderIssue.project)}>选择文件夹</button>
+        <button className="btn-primary" onClick={() => folderIssue && relocateProjectFolder(folderIssue.project)}>{shellT('selectFolder')}</button>
       </>}
     >
       <p className="modal-text">
-        项目「{folderIssue?.project.name}」
-        {folderIssue?.status === 'unset' ? '还没有指定项目文件夹，默认将创建在：' : '的文件夹：'}
+        {shellT(folderIssue?.status === 'unset' ? 'folderDefault' : 'folderPath', { name: folderIssue?.project.name ?? '' })}
       </p>
-      <code className="modal-path">{folderIssuePath || '（正在读取系统文档目录…）'}</code>
+      <code className="modal-path">{folderIssuePath || shellT('readingDocuments')}</code>
       <p className="modal-text muted">
         {folderIssue?.status === 'unset'
-          ? '项目文件夹用于存放该项目的文档、图标与配置文件（.fishbone）。可以在系统「文档」下创建默认文件夹，或自行选择位置。'
+          ? shellT('folderDescription')
           : folderIssue?.status === 'missing'
-            ? '该文件夹已不存在。可以在原地重新创建一个空文件夹，或改选其他位置；需求、BUG 与版本都存在本地数据库里，不受影响。'
+            ? shellT('folderDeleted')
             : folderIssue?.status === 'unreadable'
-              ? '该文件夹现在打不开（磁盘未挂载、没有访问权限或网络位置断开），并不是已删除。请检查磁盘与权限后再打开项目，或改选其他位置。'
-              : '文件夹存在，但没有找到 FishBone 的项目配置文件（.fishbone/project.json），可能不是本项目的文件夹或配置被删除。可以写入配置文件把它纳入管理，或改选其他位置。'}
+              ? shellT('folderUnavailable')
+              : shellT('configMissing')}
       </p>
     </Modal>
 
@@ -3263,27 +3290,27 @@ function App(): React.JSX.Element {
     {/* ── 项目弹窗（公共 Modal 组件） ── */}
     <Modal
       open={modalMode !== null}
-      title={modalMode === 'edit' ? '编辑项目' : '新建项目'}
+      title={modalMode === 'edit' ? shellT('editProject') : shellT('newProject')}
       width={640}
       fixedHeight={700}
       className="project-modal"
       onClose={() => { if (!projectSubmittingRef.current) setModalMode(null) }}
       footer={<>
-        <button className="btn-ghost" disabled={projectSubmitting} onClick={() => setModalMode(null)}>取消</button>
+        <button className="btn-ghost" disabled={projectSubmitting} onClick={() => setModalMode(null)}>{shellT('cancel')}</button>
         <button className="btn-primary" disabled={projectSubmitting || !form.name.trim()} onClick={submitForm}>
-          {modalMode === 'edit' ? '保存' : '创建项目'}
+          {modalMode === 'edit' ? shellT('save') : shellT('createProject')}
         </button>
       </>}
     >
       <div className="project-modal-bar">
-        <div className="task-tabs project-modal-tabs" role="tablist" aria-label="项目信息">
-          <button type="button" role="tab" aria-selected={projectModalTab === 'basic'} className={projectModalTab === 'basic' ? 'active' : ''} onClick={() => setProjectModalTab('basic')}>基本信息</button>
-          <button type="button" role="tab" aria-selected={projectModalTab === 'meta'} className={projectModalTab === 'meta' ? 'active' : ''} onClick={() => setProjectModalTab('meta')}>扩展信息</button>
-          <button type="button" role="tab" aria-selected={projectModalTab === 'dev'} className={projectModalTab === 'dev' ? 'active' : ''} onClick={() => setProjectModalTab('dev')}>开发配置</button>
+        <div className="task-tabs project-modal-tabs" role="tablist" aria-label={shellT('projectInfo')}>
+          <button type="button" role="tab" aria-selected={projectModalTab === 'basic'} className={projectModalTab === 'basic' ? 'active' : ''} onClick={() => setProjectModalTab('basic')}>{shellT('basicInfo')}</button>
+          <button type="button" role="tab" aria-selected={projectModalTab === 'meta'} className={projectModalTab === 'meta' ? 'active' : ''} onClick={() => setProjectModalTab('meta')}>{shellT('extraInfo')}</button>
+          <button type="button" role="tab" aria-selected={projectModalTab === 'dev'} className={projectModalTab === 'dev' ? 'active' : ''} onClick={() => setProjectModalTab('dev')}>{shellT('development')}</button>
         </div>
         {projectModalTab === 'meta' && (
           <button type="button" className="task-create" onClick={() => setForm((f) => ({ ...f, metaRows: [...f.metaRows, { key: '', value: '' }] }))}>
-            <Icon name="plus" size={14} />添加一项
+            <Icon name="plus" size={14} />{shellT('addField')}
           </button>
         )}
         {projectModalTab === 'dev' && <div ref={setDevActionSlot} className="project-modal-bar-slot" />}
@@ -3292,11 +3319,11 @@ function App(): React.JSX.Element {
       {projectModalTab === 'basic' ? (<>
       <div className="form-row form-row-2">
         <div className="field">
-          <label>项目名称</label>
+          <label>{shellT('projectName')}</label>
           <input
             ref={nameRef}
             value={form.name}
-            placeholder="例如：FishBone"
+            placeholder={shellT('projectExample')}
             onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) submitForm() }}
           />
@@ -3306,27 +3333,27 @@ function App(): React.JSX.Element {
       </div>
 
       <div className="field">
-        <label>保存目录</label>
+        <label>{shellT('saveTo')}</label>
         <div className="dir-row">
-          <input readOnly value={form.directory} placeholder="默认使用常规中的存储目录" />
+          <input readOnly value={form.directory} placeholder={shellT('defaultLocation')} />
           <button className="btn-soft" onClick={() => {
             window.desktopApi?.dialog.pickDirectory().then((dir) => {
               if (dir) setForm((f) => ({ ...f, directory: dir }))
             }).catch(() => undefined)
-          }}>选择</button>
+          }}>{shellT('choose')}</button>
           {form.directory && (
-            <button className="btn-soft" onClick={() => setForm((f) => ({ ...f, directory: '' }))}>清除</button>
+            <button className="btn-soft" onClick={() => setForm((f) => ({ ...f, directory: '' }))}>{shellT('clear')}</button>
           )}
         </div>
         <span className="hint">
           {dirPreview
-            ? `项目文件夹：${dirPreview}${form.name.trim() ? '（不存在会自动创建）' : ''}`
-            : '默认创建在系统「文档」目录下'}
+            ? shellT('folderPreview', { path: dirPreview }) + (form.name.trim() ? shellT('createdAutomatically') : '')
+            : shellT('defaultDocuments')}
         </span>
       </div>
 
       <div className="field">
-        <label>项目图标</label>
+        <label>{shellT('projectIcon')}</label>
         <div className="icon-drop-row">
           <div
             className={`icon-drop${dragOver ? ' over' : ''}`}
@@ -3340,35 +3367,35 @@ function App(): React.JSX.Element {
           >
             {form.iconImage
               ? <img src={form.iconImage} alt="" />
-              : <span className="icon-char">{form.name.trim().slice(0, 1) || '项'}</span>}
+              : <span className="icon-char">{form.name.trim().slice(0, 1) || shellT('projectInitial')}</span>}
           </div>
           <div className="icon-drop-hint">
-            <strong>点击或拖入图片</strong>
-            <span>支持 PNG / JPG / WebP / SVG，≤512 KB</span>
-            <span>不传图时使用项目名称首字</span>
+            <strong>{shellT('dropOrClick')}</strong>
+            <span>{shellT('imageFormats')}</span>
+            <span>{shellT('iconFallback')}</span>
             {form.iconImage && (
               <button
                 className="btn-soft"
                 onClick={(e) => { e.stopPropagation(); setForm((f) => ({ ...f, iconImage: '' })); setIconTouched(true) }}
-              >移除图片</button>
+              >{shellT('removeImage')}</button>
             )}
           </div>
         </div>
       </div>
 
       <div className="field">
-        <label>项目简介</label>
+        <label>{shellT('description')}</label>
         <textarea
           rows={3}
           value={form.desc}
-          placeholder="一句话描述这个项目"
+          placeholder={shellT('describeProject')}
           onChange={(e) => setForm((f) => ({ ...f, desc: e.target.value }))}
         />
       </div>
 
       <div className="field">
-        <label>支持设备（{modalMode === 'create' ? '必选，可多选' : '可多选'}）</label>
-        <div className="seg-tabs ver-device-tabs project-types" role="group" aria-label="支持设备">
+        <label>{shellT(modalMode === 'create' ? 'deviceRequired' : 'deviceOptional')}</label>
+        <div className="seg-tabs ver-device-tabs project-types" role="group" aria-label={shellT('devices')}>
           {PROJECT_TYPES.map((type) => {
             const on = form.types.includes(type)
             const Icon = DEVICE_TYPE_ICONS[type]
@@ -3378,7 +3405,7 @@ function App(): React.JSX.Element {
                 type="button"
                 className={on ? 'active' : ''}
                 aria-pressed={on}
-                title={type}
+                title={deviceLabel(type)}
                 onClick={() => {
                   setFormError('')
                   setForm((f) => ({
@@ -3388,7 +3415,7 @@ function App(): React.JSX.Element {
                 }}
               >
                 <Icon size={16} stroke={1.8} aria-hidden="true" />
-                <span className="ver-device-label">{type}</span>
+                <span className="ver-device-label">{deviceLabel(type)}</span>
               </button>
             )
           })}

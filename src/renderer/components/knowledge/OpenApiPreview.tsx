@@ -1,3 +1,4 @@
+import { knowledgeMessages as t, knowledgeErrorText } from '../../messages/knowledge'
 import { createPortal } from 'react-dom'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from 'react'
 import type { DevApiDesign, DevApiEndpoint, DevApiField } from '../../../shared/api-design'
@@ -89,7 +90,7 @@ function FieldTable({ fields }: { fields: NonNullable<DevApiEndpoint['body']>['f
                 type="button"
                 className={`api-field-chevron${isOpen ? ' open' : ''}`}
                 aria-expanded={isOpen}
-                aria-label={isOpen ? `收起 ${field.name} 的子字段` : `展开 ${field.name} 的子字段`}
+                aria-label={isOpen ? t('collapseChildFields', { name: field.name }) : t('expandChildFields', { name: field.name })}
                 onClick={() => toggle(key)}
               >
                 {FIELD_CHEVRON}
@@ -98,7 +99,7 @@ function FieldTable({ fields }: { fields: NonNullable<DevApiEndpoint['body']>['f
               <span className="api-field-spacer" aria-hidden="true" />
             )}
             <code>{field.name}</code>
-            {field.required && <span className="api-required" title="必填">*</span>}
+            {field.required && <span className="api-required" title={t('required')}>*</span>}
           </td>
           <td><code className="api-type">{field.type || 'string'}</code></td>
           <td>{field.description || ''}</td>
@@ -109,7 +110,7 @@ function FieldTable({ fields }: { fields: NonNullable<DevApiEndpoint['body']>['f
     })
   return (
     <table className="api-fields">
-      <thead><tr><th>字段</th><th>类型</th><th>说明</th></tr></thead>
+      <thead><tr><th>{t('fields')}</th><th>{t('type')}</th><th>{t('description')}</th></tr></thead>
       <tbody>
         {renderRows(fields, 0, '')}
       </tbody>
@@ -199,24 +200,24 @@ function EndpointDetail({ endpoint }: { endpoint: DevApiEndpoint }) {
           <span className={`api-method ${endpoint.method.toLowerCase()}`}>{endpoint.method}</span>
           <code className="api-path">{endpoint.path}</code>
           {endpoint.summary && <span className="api-detail-summary">{endpoint.summary}</span>}
-          {endpoint.deprecated && <span className="api-deprecated">已弃用</span>}
+          {endpoint.deprecated && <span className="api-deprecated">{t('deprecated')}</span>}
         </div>
         {endpoint.description && <p className="api-detail-desc">{endpoint.description}</p>}
       </header>
 
       {params.length > 0 && (
         <section className="api-section">
-          <h5 className="api-section-params">参数<span className="api-count">{params.length}</span></h5>
+          <h5 className="api-section-params">{t('parameters')}<span className="api-count">{params.length}</span></h5>
           <table className="api-fields">
             <thead>
-              <tr><th>字段</th><th>类型</th><th>说明</th></tr>
+              <tr><th>{t('fields')}</th><th>{t('type')}</th><th>{t('description')}</th></tr>
             </thead>
             <tbody>
               {params.map((param) => (
                 <tr key={`${param.location}-${param.name}`}>
                   <td>
                     <code>{param.name}</code>
-                    {param.required && <span className="api-required" title="必填">*</span>}
+                    {param.required && <span className="api-required" title={t('required')}>*</span>}
                   </td>
                   <td>
                     <code className="api-type">{param.type || 'string'}</code>
@@ -224,7 +225,7 @@ function EndpointDetail({ endpoint }: { endpoint: DevApiEndpoint }) {
                   </td>
                   <td>
                     {param.description || ''}
-                    {param.example && <span className="api-example">例：{param.example}</span>}
+                    {param.example && <span className="api-example">{t('example')}{param.example}</span>}
                   </td>
                 </tr>
               ))}
@@ -235,7 +236,7 @@ function EndpointDetail({ endpoint }: { endpoint: DevApiEndpoint }) {
 
       {endpoint.body && (
         <section className="api-section">
-          <h5 className="api-section-body">请求体{endpoint.body.contentType && <span className="api-content-type">{endpoint.body.contentType}</span>}</h5>
+          <h5 className="api-section-body">{t('requestBody')}{endpoint.body.contentType && <span className="api-content-type">{endpoint.body.contentType}</span>}</h5>
           {endpoint.body.description && <p className="api-desc">{endpoint.body.description}</p>}
           <FieldTable fields={endpoint.body.fields} />
           {endpoint.body.example && <pre className="api-example-block">{endpoint.body.example}</pre>}
@@ -244,7 +245,7 @@ function EndpointDetail({ endpoint }: { endpoint: DevApiEndpoint }) {
 
       {responses.length > 0 && (
         <section className="api-section">
-          <h5 className="api-section-responses">响应<span className="api-count">{responses.length}</span></h5>
+          <h5 className="api-section-responses">{t('responses')}<span className="api-count">{responses.length}</span></h5>
           {responses.map((response) => (
             <div key={response.status} className="api-response">
               <div className="api-response-head">
@@ -339,14 +340,14 @@ export function OpenApiPreview({ content, onShowSource, actionSlot, active: isAc
   /* 离开视图（切源码 / 换文档）时清掉高亮，避免残留到别的文件 */
   useEffect(() => () => clearFindHighlights(), [])
 
-  if (!parsed) return <div className="dbml-empty">正在解析…</div>
+  if (!parsed) return <div className="dbml-empty">{t('parsing')}</div>
   if (parsed.error) {
     return (
       <div className="dbml-error">
-        <h4>无法解析这个 OpenAPI 文件</h4>
-        <p><code>{parsed.error}</code></p>
-        <p className="dbml-hint">需要 openapi（3.x）或 swagger（2.0）字段，且 paths 下至少有一个操作。</p>
-        <button type="button" className="btn-ghost" onClick={() => onShowSource?.()}>去源码视图修改</button>
+        <h4>{t('unableToParseThisOpenAPIFile')}</h4>
+        <p><code>{knowledgeErrorText(parsed.error)}</code></p>
+        <p className="dbml-hint">{t('requiresAnOpenapi3XOrSwagger2')}</p>
+        <button type="button" className="btn-ghost" onClick={() => onShowSource?.()}>{t('editInSourceView')}</button>
       </div>
     )
   }
@@ -356,8 +357,8 @@ export function OpenApiPreview({ content, onShowSource, actionSlot, active: isAc
     <button
       type="button"
       className="dbml-outline-toggle"
-      title={outlineOpen ? '隐藏接口导航' : '显示接口导航'}
-      aria-label="接口导航"
+      title={outlineOpen ? t('hideEndpointNavigation') : t('showEndpointNavigation')}
+      aria-label={t('endpointNavigation')}
       aria-pressed={outlineOpen}
       onClick={() => setOutlineOpen((open) => !open)}
     >
@@ -373,7 +374,7 @@ export function OpenApiPreview({ content, onShowSource, actionSlot, active: isAc
             {design!.title || 'OpenAPI'}
             {design!.version && <span className="dbml-dialect">{design!.version}</span>}
           </span>
-          <span className="dbml-stats">{design!.endpoints.length} 个接口</span>
+          <span className="dbml-stats">{design!.endpoints.length}{t('endpoints')}</span>
           {design!.baseUrl && <code className="api-base-url">{design!.baseUrl}</code>}
           {/* 导航开关：面板给了头部挂载点就抬上去，否则留在工具条 */}
           {actionSlot !== undefined
@@ -387,13 +388,13 @@ export function OpenApiPreview({ content, onShowSource, actionSlot, active: isAc
         <section className="dbml-main" ref={mainRef}>
           {active
             ? <EndpointDetail key={active.id} endpoint={active} />
-            : <div className="dbml-empty">从右侧接口导航选一个接口查看参数与响应</div>}
+            : <div className="dbml-empty">{t('selectAnEndpointOnTheRightToView')}</div>}
         </section>
 
         {/* 收起后整张卡片不渲染（flex 容器里的 hidden 属性会被 display:flex 覆盖） */}
         {outlineOpen && (
           <KnowledgeOutline
-            title="接口导航"
+            title={t('endpointNavigation')}
             count={design!.endpoints.length}
             className="dbml-outline"
             onCollapse={() => setOutlineOpen(false)}
@@ -402,8 +403,8 @@ export function OpenApiPreview({ content, onShowSource, actionSlot, active: isAc
               <button
                 type="button"
                 className="kb-outline-action"
-                title={collapsed.size > 0 ? '展开全部分组' : '折叠全部分组'}
-                aria-label={collapsed.size > 0 ? '展开全部分组' : '折叠全部分组'}
+                title={collapsed.size > 0 ? t('expandAllGroups') : t('collapseAllGroups')}
+                aria-label={collapsed.size > 0 ? t('expandAllGroups') : t('collapseAllGroups')}
                 onClick={() => setCollapsed((current) => current.size > 0 ? new Set() : new Set(apiTagPaths(tree)))}
               >
                 {chevronGlyph}

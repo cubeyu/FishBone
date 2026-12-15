@@ -1,4 +1,4 @@
-/* 内置技能以 MCP resources 暴露：ELECTRON_RUN_AS_NODE=1 electron scripts/verify-mcp-skills-resources.js */
+/* 内置技能资源：--source 验证资源源码；--integration-source 在内存转译完整服务，无需 build。 */
 const assert = require('node:assert/strict')
 const { createHash } = require('node:crypto')
 const fs = require('node:fs/promises')
@@ -6,12 +6,129 @@ const os = require('node:os')
 const path = require('node:path')
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js')
 const { InMemoryTransport } = require('@modelcontextprotocol/sdk/inMemory.js')
-const { ProjectDatabase } = require('../dist/main/db/project-database.js')
-const { VaultService } = require('../dist/main/vault/vault-service.js')
-const { VaultPermissionService } = require('../dist/main/vault/vault-permissions.js')
-const { createFishboneMcpServer, setMcpRuntime } = require('../dist/main/mcp/mcp-server.js')
+
+/** 同一进程复用源码模块，保持服务运行时配置与类身份一致。 */
+const sourceModules = new Map()
+
+/** 仅在内存转译指定源码及其相对依赖并返回导出；不生成 dist。 */
+function loadSource(relative) {
+  const Module = require('node:module')
+  const ts = require('typescript')
+  const filename = path.resolve(__dirname, '..', relative)
+  if (sourceModules.has(filename)) return sourceModules.get(filename).exports
+  const source = require('node:fs').readFileSync(filename, 'utf8')
+  const loaded = new Module(filename, module)
+  loaded.filename = filename
+  loaded.paths = Module._nodeModulePaths(path.dirname(filename))
+  sourceModules.set(filename, loaded)
+  loaded.require = (name) => {
+    if (name.startsWith('.')) {
+      const dependency = path.resolve(path.dirname(filename), name)
+      const sourceFile = [dependency, `${dependency}.ts`, `${dependency}.tsx`, path.join(dependency, 'index.ts')]
+        .find((file) => /\.tsx?$/.test(file) && require('node:fs').existsSync(file))
+      if (sourceFile) return loadSource(sourceFile)
+    }
+    return Module.prototype.require.call(loaded, name)
+  }
+  loaded._compile(ts.transpileModule(source, { compilerOptions: {
+    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true,
+  }, fileName: filename }).outputText, filename)
+  return loaded.exports
+}
+
+/** 从源码验证资源分发与拒绝路径；临时目录模拟打包资源，不接触用户数据。 */
+async function verifySourceResources() {
+  const { Server } = require('@modelcontextprotocol/sdk/server/index.js')
+  const { registerSkillResources } = loadSource('src/main/mcp/mcp-skills.ts')
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fishbone-resource-source-'))
+  const server = new Server({ name: 'skills-source', version: '1' }, { capabilities: { resources: {} } })
+  const client = new Client({ name: 'skills-source-test', version: '1' })
+  try {
+    const packageInfo = require('../package.json')
+    assert.ok(packageInfo.build.extraResources.some(({ from, to, filter }) => from === 'skills' && to === 'skills' && !filter),
+      '打包配置完整分发 skills 目录，包含 references 与 manifest')
+    await fs.cp(path.resolve(__dirname, '../skills'), root, { recursive: true })
+    await fs.mkdir(path.join(root, 'fishbone-skills/references'), { recursive: true })
+    await fs.writeFile(path.join(root, 'fishbone-skills/references/private.md'), '不得暴露')
+    await fs.writeFile(path.join(root, 'secret.md'), '不得读取')
+    registerSkillResources(server, root)
+    const [left, right] = InMemoryTransport.createLinkedPair()
+    await Promise.all([server.connect(right), client.connect(left)])
+    const { resources } = await client.listResources()
+    const entry = 'fishbone://skills/fishbone-skills'
+    const text = await fs.readFile(path.join(root, 'fishbone-skills/SKILL.md'), 'utf8')
+    assert.match(text, /^version: [1-9]\d*$/m)
+    assert.ok(text.length < 4500, '入口只保留简明路由')
+    for (const tool of ['get_skill_manifest', 'propose_close', 'get_proposal_status', 'add_attachment']) {
+      assert.ok(text.includes(tool), `核心入口说明包含 ${tool}`)
+    }
+    assert.match(text, /核心档不支持 remove_attachment/)
+    assert.match(text, /明确登记与提议二选一/)
+    assert.match(text, /已知当前 App 和技能版本时不用反复自检/)
+    assert.match(text, /侧车存在且指纹匹配/)
+    assert.equal((await client.readResource({ uri: entry })).contents[0].text, text, '旧入口 URI 保持兼容')
+    assert.equal(resources.find(({ uri }) => uri === entry)._meta.sha256,
+      createHash('sha256').update(text).digest('hex'), '入口指纹仍只计算 SKILL.md')
+    const references = resources.filter(({ uri }) => uri.startsWith(`${entry}/references/`))
+    assert.equal(references.length, 6, '只列出六个显式白名单专题')
+    for (const reference of references) {
+      const result = await client.readResource({ uri: reference.uri })
+      assert.equal(result.contents[0].text,
+        await fs.readFile(path.join(root, 'fishbone-skills/references', reference.uri.split('/').pop()), 'utf8'))
+      assert.equal(reference.mimeType, 'text/markdown')
+      assert.ok(text.includes(reference.uri), '独立入口给出每个专题完整 MCP URI')
+      assert.equal(reference._meta.sha256, createHash('sha256').update(result.contents[0].text).digest('hex'))
+    }
+    const tasks = (await client.readResource({ uri: `${entry}/references/tasks.md` })).contents[0].text
+    for (const field of ['proposalId', 'pending', 'approved', 'dismissed', 'failed', 'taskId', 'kind', 'title', 'taskStatus']) {
+      assert.ok(tasks.includes(field), `提议协议覆盖 ${field}`)
+    }
+    for (const suffix of ['references/private.md', 'references/../SKILL.md', 'references/%2e%2e/secret.md',
+      'references/connection.md?x=1', 'references/connection.md/extra', '../secret.md']) {
+      assert.deepEqual((await client.readResource({ uri: `${entry}/${suffix}` })).contents, [], suffix)
+    }
+    // 白名单文件若被替换成指向目录外的链接，也不能作为资源读取。
+    await fs.unlink(path.join(root, 'fishbone-skills/references/connection.md'))
+    await fs.symlink(path.join(root, 'secret.md'), path.join(root, 'fishbone-skills/references/connection.md'))
+    assert.deepEqual((await client.readResource({ uri: `${entry}/references/connection.md` })).contents, [])
+    assert.ok(!(await client.listResources()).resources.some(({ uri }) => uri.endsWith('/connection.md')))
+    // 没有本地专题仍可安装入口；服务端缺少专题时返回空，不报文件系统异常。
+    await fs.rm(path.join(root, 'fishbone-skills/references'), { recursive: true })
+    assert.deepEqual((await client.readResource({ uri: `${entry}/references/tasks.md` })).contents, [])
+    assert.equal((await client.readResource({ uri: entry })).contents[0].text, text)
+    // 在隔离副本验证专题改动也会触发清单漂移，同时入口指纹不变。
+    const fixture = path.join(root, 'manifest-fixture')
+    await fs.mkdir(path.join(fixture, 'scripts'), { recursive: true })
+    await fs.copyFile(path.join(__dirname, 'gen-skills-manifest.mjs'), path.join(fixture, 'scripts/gen-skills-manifest.mjs'))
+    await fs.cp(path.resolve(__dirname, '../skills'), path.join(fixture, 'skills'), { recursive: true })
+    const { spawnSync } = require('node:child_process')
+    const runManifest = (...args) => spawnSync(process.execPath, [path.join(fixture, 'scripts/gen-skills-manifest.mjs'), ...args], { encoding: 'utf8' })
+    assert.equal(runManifest('--check').status, 0)
+    await fs.appendFile(path.join(fixture, 'skills/fishbone-skills/references/tasks.md'), '\n验证专题漂移\n')
+    const drift = runManifest('--check')
+    assert.equal(drift.status, 1)
+    assert.match(drift.stderr, /专题指纹与 manifest 不一致/)
+    assert.equal(runManifest().status, 0)
+    assert.equal(runManifest('--check').status, 0)
+    const regenerated = JSON.parse(await fs.readFile(path.join(fixture, 'skills/manifest.json'), 'utf8'))
+    assert.equal(regenerated.skills.find(({ name }) => name === 'fishbone-skills').sha256,
+      createHash('sha256').update(text).digest('hex'), '专题改动不改变入口侧车的指纹语义')
+    console.log('source skills resources verified: 6 references, legacy URI/hash, whitelist and symlink boundaries')
+  } finally {
+    await client.close()
+    await server.close()
+    await fs.rm(root, { recursive: true, force: true })
+  }
+}
 
 async function main() {
+  // 可选源码模式保留原集成断言，同时避免使用或生成 dist。
+  const loadMain = (relative) => process.argv.includes('--integration-source')
+    ? loadSource(`src/main/${relative}.ts`) : require(`../dist/main/${relative}.js`)
+  const { ProjectDatabase } = loadMain('db/project-database')
+  const { VaultService } = loadMain('vault/vault-service')
+  const { VaultPermissionService } = loadMain('vault/vault-permissions')
+  const { createFishboneMcpServer, setMcpRuntime } = loadMain('mcp/mcp-server')
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fishbone-skills-resources-'))
   const skillsDir = path.join(root, 'skills')
   await fs.mkdir(path.join(skillsDir, 'demo-skill'), { recursive: true })
@@ -51,7 +168,7 @@ async function main() {
   // 版本自检：instructions 首行给出 App 版本与本机内置技能版本
   assert.match(instructions, /当前 FishBone verify/)
   assert.ok(instructions.includes(`fishbone-skills@v${bundledVersion}`), 'instructions 带内置技能版本')
-  assert.match(instructions, /fishbone:\/\/skills\/<name> 覆盖本地副本/)
+  assert.match(instructions, /仅当侧车存在且指纹匹配时，才可用 fishbone:\/\/skills\/<name> 覆盖本地副本/)
   const { tools } = await client.listTools()
   assert.match(tools.find(({ name }) => name === 'create_task').description, /写入需求/)
   assert.match(tools.find(({ name }) => name === 'create_document').description, /用户要求保存为知识库文档/)
@@ -92,6 +209,25 @@ async function main() {
   const missing = await client.readResource({ uri: 'fishbone://skills/not-exist' }, { timeout: 10_000 })
   assert.deepEqual(missing.contents, [], '不存在的技能返回空内容')
 
+  // 核心档也能发现版本与查询回执，但不得暴露附件删除能力。
+  const coreServer = createFishboneMcpServer(db, new VaultService(db), new VaultPermissionService(db), { skillsDir, toolProfile: 'core' })
+  const coreClient = new Client({ name: 'core-skills-verification', version: '1' })
+  const [coreLeft, coreRight] = InMemoryTransport.createLinkedPair()
+  try {
+    await Promise.all([coreServer.connect(coreRight), coreClient.connect(coreLeft)])
+    const coreTools = (await coreClient.listTools()).tools.map(({ name }) => name)
+    // 核心档数量与完整清单都要一致，只检查几个新增工具无法发现文案漂移。
+    const documented = bundledText.split('\n').find(line => line.startsWith('核心档共 '))
+    assert.ok(documented?.includes(`**${coreTools.length} 个**`))
+    assert.deepEqual([...documented.matchAll(/`([a-z_]+)`/g)].map(match => match[1]).sort(), coreTools.sort())
+    for (const name of ['get_skill_manifest', 'propose_close', 'get_proposal_status', 'add_attachment']) assert.ok(coreTools.includes(name), name)
+    assert.ok(!coreTools.includes('remove_attachment'))
+    assert.ok(!(await coreClient.callTool({ name: 'get_skill_manifest', arguments: {} })).isError)
+  } finally {
+    await coreClient.close()
+    await coreServer.close()
+  }
+
   await client.close()
   await server.close()
   db.close?.()
@@ -100,7 +236,8 @@ async function main() {
   console.log('skills resources verified: list from bundled dir, read full markdown, unknown uri returns empty')
 }
 
-main().catch((error) => {
+module.exports = { loadSource }
+if (require.main === module) (process.argv.includes('--source') ? verifySourceResources() : main()).catch((error) => {
   console.error(error)
   process.exitCode = 1
 })

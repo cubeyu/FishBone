@@ -246,14 +246,15 @@ export class VaultService {
     return entries.sort((a, b) => a.path.localeCompare(b.path))
   }
 
-  /** 首页只需要条目数：一次遍历复用 Dirent，无需逐文件 stat。 */
-  async countEntries(projectId: string): Promise<{ docs: number; folders: number }> {
+  /** 一次遍历复用 Dirent，无需逐文件 stat。MCP 可按相对路径过滤整个分支，首页默认不过滤。 */
+  async countEntries(projectId: string, include?: (relativePath: string) => boolean): Promise<{ docs: number; folders: number }> {
     const root = await this.root(projectId)
     let docs = 0
     let folders = 0
     const walk = async (dir: string, countFolders: boolean): Promise<void> => {
       const items = await fs.readdir(dir, { withFileTypes: true })
       for (const item of items) {
+        if (include && !include(path.relative(root, path.join(dir, item.name)).split(path.sep).join('/'))) continue
         if (item.isDirectory()) {
           if (SKIP_DIRS.has(item.name)) continue
           // 与列表一致：隐藏目录内的文件计入条目数，但隐藏分支不计入目录数。

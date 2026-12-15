@@ -20,6 +20,10 @@ export interface CaptureDraft {
 }
 
 export interface CloseDraft {
+  /** 提交时解析的真实任务类型、原状态和目标状态；旧提议没有快照，不能自动推断。 */
+  taskKind?: 'requirement' | 'bug'
+  expectedStatus?: string
+  targetStatus?: string
   taskId?: string
   taskQuery?: string
   project?: string
@@ -34,6 +38,14 @@ interface CaptureItemBase {
   /** Agent/client that submitted the proposal, shown in the confirmation card. */
   source?: string
   sessionKey?: string
+  /** 展示名称与用于落库的 project ID 分离；重命名不能改变写入归属。 */
+  projectName?: string
+  /** 提议所属的本机凭证 ID，不保存令牌。 */
+  clientId?: string
+  /** 上次确认失败时保留卡片，禁止再自动确认。 */
+  failure?: string
+  /** 上次退出时业务写入结果未知，必须人工核对，禁止重放。 */
+  interrupted?: boolean
 }
 
 export interface CaptureProposal extends CaptureItemBase, CaptureDraft {

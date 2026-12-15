@@ -22,11 +22,13 @@ type McpToolGroupId = (typeof MCP_TOOL_GROUPS)[number]['id']
 
 /**
  * 「核心」档：新建凭证默认只看得到这些工具。
- * 30 多个长尾工具（知识库写入、版本、附件、灵感管理）收进「全部」档，避免列表压垮判断。
+ * 知识库直写、版本、附件移除和灵感管理在「全部」档；核心档独立完成接入和收录。
  * create_task 的描述里引用 get_task_field_guide，所以指南必须留在核心档。
  */
 export const CORE_TOOL_NAMES: ReadonlyArray<string> = [
   'list_projects',
+  'get_project_context',
+  'get_skill_manifest',
   'list_tasks',
   'get_task',
   'get_task_field_guide',
@@ -36,6 +38,8 @@ export const CORE_TOOL_NAMES: ReadonlyArray<string> = [
   'read_document',
   'create_inspiration',
   'propose_capture',
+  'propose_close',
+  'get_proposal_status',
   // 有图就要能存：附件写入与建记录同属默认链路，否则核心档拿到的图片无处安放
   'add_attachment',
 ]
@@ -133,6 +137,11 @@ export const domainByName = new Map(domainTools.map(tool => [tool.name, tool]))
 /** 非领域工具：知识库 + 项目 + 任务。参数说明统一由 inputSchemaFor 生成 */
 const LITERAL_TOOLS: ReadonlyArray<Omit<McpToolEntry, 'params'>> = [
   { name: 'list_projects', description: '用户问「有哪些项目 / 某个项目是做什么的」，或任何操作前需要确定项目时使用。返回 id、名称、分类、类型与简介；不返回本机路径，知识库操作用项目名/ID + 相对路径。', write: false, group: 'basic' },
+  {
+    name: 'get_project_context',
+    description: '快速了解一个项目：只读返回项目背景、需求与 BUG 状态统计、版本摘要及可读知识库概况。不包含任务或文档正文；明细用 list_tasks、search_knowledge。',
+    write: false, group: 'basic',
+  },
   {
     name: 'create_project',
     description: '用户要新建项目时使用。省略 directory 时使用 FishBone 当前的默认存储目录创建项目文件夹。可带简介、分类与支持设备。不写入示例数据，知识库创建与绑定在客户端操作。',
@@ -255,19 +264,29 @@ const LITERAL_TOOLS: ReadonlyArray<Omit<McpToolEntry, 'params'>> = [
     write: true, group: 'tasks',
   },
   {
+    name: 'batch_update_tasks',
+    description: '同项目批量修改状态、分类、需求优先级或 BUG 严重程度。默认仅预览，先展示差异与依据，用户确认后用同一凭证和原参数附 mode=commit、previewToken 提交。冲突整批取消，切勿盲重试。',
+    write: true, group: 'tasks',
+  },
+  {
     name: 'delete_task',
     description: '用户明确要删除需求或 BUG 时使用；删除需求会解除灵感关联。',
     write: true, group: 'tasks',
   },
   {
     name: 'propose_capture',
-    description: '把一轮讨论形成的功能、BUG、灵感或知识库结论提交到 FishBone 右上角的确认浮窗。按设置自动确认（默认 5 秒），用户可在浮窗里编辑内容或点忽略；提交后不要当成已经落库，也不要重复提交同一条。',
+    description: '提交需求、BUG、灵感或知识库结论到确认浮窗。按设置自动确认（默认 5 秒），可编辑摘要或忽略。用 proposalId 调 get_proposal_status 查结果，不重复提交。',
     write: true, group: 'capture',
   },
   {
     name: 'propose_close',
-    description: '用户确认某个已收录的需求 / BUG 已完成或放弃时，提交关闭提议到 FishBone 确认浮窗。优先带 taskId，没记住 ID 时用 taskQuery；用户确认后才改状态。',
+    description: '提议关闭已完成或放弃的任务，用户手动确认后才改状态。优先带 taskId，关键词必须唯一；用 get_proposal_status 查结果。',
     write: true, group: 'capture',
+  },
+  {
+    name: 'get_proposal_status',
+    description: '按原凭证和 proposalId 查 pending / approved / dismissed / failed。仅 approved 表示已写入，taskId 是实际记录 ID 或文档相对路径。保留最近 200 条已处理回执。',
+    write: false, group: 'capture',
   },
 ]
 
@@ -306,11 +325,14 @@ export function toolCatalog(): ReturnType<typeof buildToolCatalog> {
  * stdio 与 HTTP 共用；HTTP 每个会话使用独立实例，服务本体不持有连接状态。
  */
 function inputSchemaFor(name: string) {
-  const projectProp = { type: 'string', description: '项目名称或 ID（省略时取第一个已绑定知识库的项目）' }
+  const projectProp = { type: 'string', pattern: '\\S', description: '项目 ID 或唯一名称；多项目写入必填，读取省略时取首个已绑定知识库的项目' }
   switch (name) {
     case 'list_projects':
     case 'get_skill_manifest':
       return { type: 'object', properties: {}, additionalProperties: false }
+    case 'get_project_context':
+      return { type: 'object', additionalProperties: false, required: ['project'],
+        properties: { project: { ...TASK_PROJECT, maxLength: 256, pattern: '\\S', description: '项目 ID 或唯一名称，不自动选择默认项目' } } }
     case 'create_project':
       return {
         type: 'object',
@@ -478,6 +500,32 @@ function inputSchemaFor(name: string) {
         },
         required: ['id'], minProperties: 2, additionalProperties: false,
       }
+    case 'batch_update_tasks':
+      return {
+        type: 'object', required: ['project', 'items'], additionalProperties: false,
+        properties: {
+          project: { type: 'string', pattern: '\\S', maxLength: 256, description: '必须传 list_projects 返回的项目 ID，不接受项目名' },
+          mode: { type: 'string', enum: ['preview', 'commit'], description: '省略即预览（只读亦可）；用户确认后显式传 commit 才会写入' },
+          previewToken: { type: 'string', minLength: 1, maxLength: 80, description: '仅提交时传，预览返回的一次性凭据，10 分钟有效' },
+          items: {
+            type: 'array', minItems: 1, maxItems: 20, description: '1–20 条，任务 ID 不重复。每条至少指定一个修改字段，建议附 expectedStatus。',
+            items: {
+              type: 'object', required: ['id'], additionalProperties: false, minProperties: 2,
+              properties: {
+                id: { ...TASK_ID, maxLength: 256, pattern: '\\S' },
+                expectedStatus: { type: 'string', maxLength: 64, pattern: '\\S', description: '已知的原状态，不一致则整批拒绝' },
+                status: { ...TASK_STATUS, maxLength: 64 }, category: { ...TASK_CATEGORY, maxLength: 128 },
+                priority: { ...TASK_PRIORITY, maxLength: 64 }, severity: { ...TASK_SEVERITY, maxLength: 64 },
+              },
+            },
+          },
+        },
+      }
+    case 'get_proposal_status':
+      return {
+        type: 'object', additionalProperties: false, required: ['proposalId'],
+        properties: { proposalId: { type: 'string', pattern: '\\S', maxLength: 80, description: '提交收录或关闭提议返回的 proposalId' } },
+      }
     case 'propose_capture':
       return {
         type: 'object',
@@ -485,7 +533,7 @@ function inputSchemaFor(name: string) {
           kind: { type: 'string', enum: ['requirement', 'bug', 'inspiration', 'document'], description: '收录类型：需求 / BUG / 灵感 / 知识库文档' },
           title: { type: 'string', minLength: 1, description: '标题；需求写动词+能力，BUG 写条件+现象，建议不超过 30 字' },
           summary: { type: 'string', minLength: 1, description: '2-5 句摘要：背景、结论、验收标准；BUG 写现象、复现、期望' },
-          project: { type: 'string', description: 'FishBone 项目名或 ID；留空用默认项目' },
+          project: { type: 'string', description: '目标项目 ID 或唯一名称；只有一个项目时可省略' },
           docGroup: { type: 'string', description: '仅 document：知识库分组名，留空用「需求说明」' },
           priority: { type: 'string', enum: ['P0', 'P1', 'P2', 'P3'], description: '仅 requirement：优先级' },
           severity: { type: 'string', enum: ['blocker', 'critical', 'major', 'minor'], description: '仅 bug：严重程度' },
@@ -493,7 +541,7 @@ function inputSchemaFor(name: string) {
           environment: { type: 'string', description: '仅 bug：运行环境，建议分行记录设备、系统、版本与网络' },
           acceptance: { type: 'string', description: '仅 requirement：可独立验证的验收条件' },
           source: { type: 'string', description: '提交方名称；有 MCP 凭证名时以凭证名为准，这里只作无凭证时的兜底' },
-          sessionKey: { type: 'string', description: '提交方会话标识，用于去重和展示' },
+          sessionKey: { type: 'string', description: '提交方会话标识' },
         },
         required: ['kind', 'title', 'summary'],
         additionalProperties: false,
@@ -506,7 +554,7 @@ function inputSchemaFor(name: string) {
           taskQuery: { type: 'string', description: '没记住 taskId 时用任务标题关键词查找' },
           project: { type: 'string', description: 'FishBone 项目名或 ID，用于缩小查找范围' },
           status: { type: 'string', enum: ['auto', 'done', 'verified', 'dropped'], description: 'auto：需求→已完成、BUG→已验证；也可显式指定' },
-          title: { type: 'string', description: '任务标题，用于确认卡片展示' },
+          title: { type: 'string', description: '兼容旧客户端；确认卡始终显示实际任务标题' },
           summary: { type: 'string', description: '关闭原因或完成说明，可选' },
           source: { type: 'string', description: '提交方名称（如 DSH、Claude Code）' },
           sessionKey: { type: 'string', description: '提交方会话标识' },

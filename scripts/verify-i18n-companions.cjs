@@ -69,7 +69,7 @@ function unitContext(nodes, api = {}) {
 async function settle() { for (let index = 0; index < 8; index++) await Promise.resolve() }
 async function units() {
   const app = new UnitNode('div'), calls = [] // 隔离收录根和审批记录。
-  const row = { id: 'unit', action: 'capture', kind: 'requirement', title: '用户标题', summary: '用户原文', project: '项目活动' } // 合成用户内容不参与翻译。
+  const row = { id: 'unit', action: 'capture', kind: 'requirement', title: '用户标题', summary: '用户原文', projectName: '项目活动' } // 合成用户内容不参与翻译。
   const state = { pending: [row], theme: 'light', autoConfirm: { enabled: true, seconds: 5 } } // 合成初始卡。
   const capture = unitContext({ app }, { fishboneCapture: { get: async () => state, onState() {}, resize() {},
     approve: async (id, patch) => { calls.push({ id, patch }); return { ok: true } } } }) // 审批不写磁盘。
@@ -90,48 +90,6 @@ async function units() {
   for (let index = 0; index < 3; index++) for (const tick of [...capture.intervals.values()]) tick()
   await settle(); assert.equal(calls.length, 1); assert.equal(calls[0].patch.summary, '编辑草稿')
 
-  assert.equal(app.querySelector('.subject').textContent, '用户标题')
-  assert.equal(calls[0].patch.kind, 'requirement'); assert.equal(calls[0].patch.title, '用户标题')
-  assert.equal(calls[0].patch.project, '项目活动'); assert.equal(calls[0].patch.docGroup, '')
-  // 独立场景验证默认项目、空内容与主进程失败原文；不借用新版提议协议。
-  async function scenario(item, response = { ok: true }) {
-    const node = new UnitNode('div'), writes = [] // 每个场景隔离 DOM 与提交记录。
-    const context = unitContext({ app: node }, { fishboneCapture: {
-      get: async () => ({ pending: [item], theme: 'light', autoConfirm: { enabled: true, seconds: 5 } }),
-      onState() {}, resize() {}, approve: async (id, patch) => { writes.push({ id, patch }); return response },
-    } }) // 桥仅返回基线 CaptureState 和 CaptureApproveResult。
-    context.module('src/renderer/capture/main.ts'); await settle()
-    return { node, writes, context }
-  }
-  const empty = await scenario({ ...row, summary: '' }) // 输入校验应随语言刷新。
-  assert.equal(empty.node.querySelector('.project').textContent, '项目活动')
-  empty.node.querySelector('.primary').events.click(); await settle()
-  assert.equal(empty.writes.length, 0); assert.equal(empty.node.querySelector('.error').textContent, 'Content cannot be empty')
-  const errorNode = empty.node.querySelector('.error') // 错误翻译仍保留同一节点。
-  empty.context.change('zh-CN'); assert.equal(empty.node.querySelector('.error'), errorNode)
-  assert.equal(errorNode.textContent, '内容不能为空')
-  const failed = await scenario({ ...row, project: '' }, { ok: false }) // 无服务端文案时使用展示回退。
-  assert.equal(failed.node.querySelector('.project').textContent, 'Default project')
-  failed.node.querySelector('.primary').events.click(); await settle()
-  assert.equal(failed.node.querySelector('.error').textContent, 'Could not save'); assert.equal(failed.context.intervals.size, 0)
-  failed.context.change('zh-CN'); assert.equal(failed.node.querySelector('.error').textContent, '写入失败')
-  assert.equal(failed.node.querySelector('.project').textContent, '默认项目'); assert.equal(failed.context.intervals.size, 0)
-  const backend = await scenario(row, { ok: false, message: '原始服务错误' }) // 原始服务错误不得被译文覆盖。
-  backend.node.querySelector('.primary').events.click(); await settle(); backend.context.change('zh-CN')
-  assert.equal(backend.node.querySelector('.error').textContent, '原始服务错误')
-  const closed = await scenario({ id: 'close', action: 'close', taskId: 'task', status: 'dropped', title: '用户任务', summary: '关闭说明' }) // 基线关闭字段。
-  assert.equal(closed.node.querySelector('.primary').textContent, 'Confirm close'); assert.equal(closed.context.intervals.size, 0)
-  closed.context.change('zh-CN'); assert.equal(closed.node.querySelector('.primary').textContent, '确认关闭')
-  assert.equal(closed.node.querySelector('.subject').textContent, '用户任务')
-  closed.node.querySelector('.primary').events.click(); await settle()
-  assert.equal(closed.writes[0].patch.status, 'dropped'); assert.equal(Object.keys(closed.writes[0].patch).length, 1)
-  const missing = await scenario({ id: 'missing', action: 'close' }) // 保留基线缺任务展示，不引入新版关闭校验。
-  assert.equal(missing.node.querySelector('.subject').textContent, 'No task provided')
-  missing.context.change('zh-CN'); assert.equal(missing.node.querySelector('.subject').textContent, '未提供任务')
-  const disconnectedNode = new UnitNode('div'), disconnected = unitContext({ app: disconnectedNode }) // 缺桥入口。
-  disconnected.module('src/renderer/capture/main.ts'); assert.match(disconnectedNode.querySelector('.error').textContent, /disconnected/)
-  disconnected.change('zh-CN'); assert.match(disconnectedNode.querySelector('.error').textContent, /没有连上主进程/)
-
   const bookmark = new UnitNode('button'), message = new UnitNode('span'), main = new UnitNode('main') // 合成桌宠提示节点。
   bookmark.append(message)
   let accept // 合成活动推送。
@@ -150,13 +108,13 @@ async function units() {
   assert.match(render(), /Show desktop companion/); assert.match(render(), /Stroll nearby/)
   settings.change('zh-CN'); assert.match(render(), /显示桌宠/); assert.match(render(), /附近散步/)
   delete settings.window.desktopApi; settings.change('en'); assert.match(render(), /Enable this in the FishBone desktop app/)
-  console.log('companions unit: catalog, capture node/draft/countdown/errors/base close contract, activity timers and PetSetting bilingual rendering passed (no Puppeteer)')
+  console.log('companions unit: catalog, capture node/draft/countdown, activity timers and PetSetting bilingual rendering passed (no Puppeteer)')
 }
 
 /** 直接运行本脚本即可，无需其他任务的新测试脚本或 Puppeteer。 */
 /** 向隔离浏览器注入入口与语言桥；计时器受测试控制，不访问客户端。 */
 async function install(page, entry, bridge = true) {
-  const files = ['src/renderer/i18n.ts', 'src/shared/i18n/locale.ts', 'src/renderer/messages/companions.ts', entry] // 必需模块。
+  const files = ['src/renderer/i18n.ts', 'src/shared/i18n/locale.ts', 'src/shared/task-enums.ts', 'src/renderer/messages/companions.ts', entry] // 必需模块。
   const modules = Object.fromEntries(files.map(file => [file, source(file)])) // 内存源码集合。
   await page.evaluate(({ modules, entry, bridge }) => {
     let revision = 0, notify // 合成桥的版本与订阅。
@@ -186,47 +144,86 @@ async function install(page, entry, bridge = true) {
   }, { modules, entry, bridge })
 }
 
-/** 真实 DOM 验证焦点、选区和滚动；输入为基线 CaptureProposal，无审批扩展字段。 */
+/** 实际输入节点验证：首帧、选区、滚动、计时、状态校验与失败后阻止自动重试。 */
 async function capturePage(browser) {
-  const page = await browser.newPage() // 使用自动清理的临时浏览器配置。
-  try {
-    await page.setContent('<div id="app"></div>')
-    await page.evaluate(() => {
-      window.calls = []
-      const item = { id: 'capture', action: 'capture', kind: 'requirement', title: '用户标题', summary: '用户原文', project: '原始项目' } // 用户数据。
-      window.fishboneCapture = {
-        get: async () => ({ pending: [item], collapsed: false, theme: 'light', autoConfirm: { enabled: true, seconds: 5 } }),
-        onState() {}, resize() {}, approve: async (id, patch) => { window.calls.push({ id, patch }); return { ok: true } },
-      }
-    })
-    await install(page, 'src/renderer/capture/main.ts')
-    await page.waitForSelector('textarea')
-    assert.equal(await page.title(), 'FishBone Capture Confirmation')
-    await page.evaluate(() => {
-      const input = document.querySelector('textarea') // 保留原节点，用于验证就地切换。
-      window.inputBefore = input
-      input.value = '编辑草稿\n'.repeat(100)
-      input.dispatchEvent(new Event('input')); input.focus(); input.setSelectionRange(2, 6); input.scrollTop = 30
-      window.selectionBefore = [input.selectionStart, input.selectionEnd, input.scrollTop]
-      window.handlesBefore = [...window.intervals.keys()]
-      window.changeLocale('zh-CN')
-    })
-    assert.equal(await page.evaluate(() => document.querySelector('textarea') === window.inputBefore && document.activeElement === window.inputBefore), true)
-    assert.deepEqual(await page.evaluate(() => { const input = document.querySelector('textarea'); return [input.selectionStart, input.selectionEnd, input.scrollTop] }), await page.evaluate(() => window.selectionBefore))
-    assert.deepEqual(await page.evaluate(() => [...window.intervals.keys()]), await page.evaluate(() => window.handlesBefore))
-    assert.equal(await page.$eval('.auto', node => node.textContent), '编辑中 · 暂停自动确认')
-    assert.equal(await page.$eval('.subject', node => node.textContent), '用户标题')
-    assert.equal(await page.$eval('.project', node => node.textContent), '原始项目')
-    await page.evaluate(() => {
-      document.querySelector('textarea').blur()
-      for (let index = 0; index < 2; index++) for (const tick of window.intervals.values()) tick()
-      window.changeLocale('en')
-    })
-    assert.equal(await page.$eval('.auto', node => node.textContent), 'Auto-confirm in 3s')
-    await page.evaluate(() => { for (let index = 0; index < 3; index++) for (const tick of [...window.intervals.values()]) tick() })
-    assert.equal(await page.evaluate(() => window.calls.length), 1)
-    assert.equal(await page.evaluate(() => window.calls[0].patch.summary), '编辑草稿\n'.repeat(100))
-  } finally { await page.close() }
+  const page = await browser.newPage() // 独立测试页面。
+  await page.setViewport({ width: 380, height: 480 })
+  await page.setContent(`<style>${fs.readFileSync(path.join(root, 'src/renderer/capture/style.css'), 'utf8')}</style><div id="app"></div>`)
+  await page.evaluate(() => {
+    window.pending = [{ id: 'a', action: 'capture', kind: 'requirement', title: '需求已记下', summary: '中文原文', project: 'p', projectName: '项目活动' }]
+    window.calls = []; window.fail = false
+    const state = () => ({ pending: window.pending, theme: 'light', collapsed: false, autoConfirm: { enabled: true, seconds: 5 } }) // 合成队列快照。
+    window.push = rows => { window.pending = rows; window.onCapture(state()) }
+    window.fishboneCapture = { get: async () => state(), onState: fn => { window.onCapture = fn }, resize() {},
+      approve: async (id, patch) => {
+        window.calls.push({ id, patch })
+        if (window.reject) throw new Error('合成后台错误')
+        if (window.advance) window.push(window.pending.filter(row => row.id !== id))
+        return { ok: !window.fail }
+      }, dismiss: async id => { if (!window.advance) return false; window.push(window.pending.filter(row => row.id !== id)); return true } }
+  })
+  await install(page, 'src/renderer/capture/main.ts')
+  assert.equal(await page.title(), 'FishBone Capture Confirmation')
+  assert.equal(await page.$eval('html', el => el.lang), 'en')
+  assert.equal(await page.$eval('.primary', el => el.textContent), 'Confirm capture')
+  assert.equal(await page.$eval('.kind', el => el.textContent), 'Requirement')
+  assert.equal(await page.$eval('.project', el => el.textContent), '项目活动')
+  assert.equal(await page.$eval('.subject', el => el.textContent), '需求已记下')
+  await page.evaluate(() => { for (const tick of window.intervals.values()) tick(); window.inputBefore = document.querySelector('textarea'); window.intervalBefore = [...window.intervals.keys()] })
+  assert.equal(await page.$eval('.auto', el => el.textContent), 'Auto-confirm in 4s')
+  await page.focus('textarea')
+  await page.evaluate(() => {
+    const input = window.inputBefore // 合成输入并设置选区及滚动。
+    input.value = '草稿\n'.repeat(100); input.dispatchEvent(new Event('input')); input.setSelectionRange(2, 5); input.scrollTop = 30
+    window.scrollBefore = input.scrollTop; window.changeLocale('zh-CN')
+  })
+  assert.deepEqual(await page.evaluate(() => ({ same: window.inputBefore === document.querySelector('textarea'), focused: document.activeElement === window.inputBefore,
+    selection: [window.inputBefore.selectionStart, window.inputBefore.selectionEnd], scroll: window.inputBefore.scrollTop === window.scrollBefore,
+    timers: JSON.stringify([...window.intervals.keys()]) === JSON.stringify(window.intervalBefore), paused: document.querySelector('.auto').textContent })),
+  { same: true, focused: true, selection: [2, 5], scroll: true, timers: true, paused: '编辑中 · 暂停自动确认' })
+  await page.evaluate(() => { for (const tick of window.intervals.values()) tick(); window.changeLocale('en') })
+  assert.equal(await page.$eval('.auto', el => el.textContent), 'Editing · Auto-confirm paused')
+  await page.evaluate(() => { window.inputBefore.blur(); for (let i = 0; i < 2; i++) for (const tick of window.intervals.values()) tick(); window.changeLocale('zh-CN') })
+  assert.equal(await page.$eval('.auto', el => el.textContent), '3 秒后自动确认')
+  await page.evaluate(() => { for (let i = 0; i < 3; i++) for (const tick of [...window.intervals.values()]) tick() })
+  assert.equal(await page.evaluate(() => window.calls.length), 1)
+  assert.equal(await page.evaluate(() => window.calls[0].patch.summary), '草稿\n'.repeat(100))
+  await page.evaluate(() => { window.push([{ id: 'close', action: 'close', project: 'p', projectName: '中文项目', title: '真实任务', taskId: 't', taskKind: 'bug', expectedStatus: 'pending_verify', targetStatus: 'verified' }]); window.changeLocale('en') })
+  assert.equal(await page.$eval('.transition', el => el.textContent), 'Pending verification → Verified')
+  await page.click('.primary')
+  assert.equal(await page.evaluate(() => window.calls.at(-1).id), 'close'); assert.equal(await page.evaluate(() => window.calls.at(-1).patch), undefined)
+  await page.evaluate(() => window.push([{ id: 'invalid', action: 'close', taskKind: 'bug', expectedStatus: 'evil', targetStatus: 'verified' }]))
+  assert.equal(await page.$eval('.primary', el => el.disabled), true); assert.match(await page.$eval('.error', el => el.textContent), /missing/)
+  await page.evaluate(() => window.push([{ id: 'interrupted', action: 'capture', interrupted: true, kind: 'inspiration', title: '原文', summary: '原文' }]))
+  assert.equal(await page.$eval('textarea', el => el.readOnly), true); assert.match(await page.$eval('.error', el => el.textContent), /interrupted/)
+  assert.equal(await page.evaluate(() => window.intervals.size), 0)
+  await page.evaluate(() => { window.changeLocale('zh-CN'); window.push([{ id: 'fail', action: 'capture', kind: 'inspiration', title: '原文', summary: '原文' }]); window.fail = true })
+  await page.click('.primary'); await page.evaluate(() => window.changeLocale('en'))
+  assert.equal(await page.$eval('.error', el => el.textContent), 'Could not save'); assert.equal(await page.evaluate(() => window.intervals.size), 0)
+  await page.evaluate(() => {
+    window.fail = false; window.advance = true
+    window.queue = ['next-a', 'next-b', 'next-c'].map(id => ({ id, action: 'capture', kind: 'document', title: id, summary: '原文', projectName: '中文项目' }))
+    window.push(window.queue)
+  })
+  assert.equal(await page.$eval('.nav-button', el => el.getAttribute('aria-label')), 'Previous item')
+  await page.click('.primary')
+  assert.equal(await page.$eval('.subject', el => el.textContent), 'next-b', '审批推送先于返回仍显示下一条')
+  assert.equal(await page.$eval('.primary', el => el.disabled), false)
+  assert.equal(await page.evaluate(() => window.intervals.size), 1)
+  await page.click('.ghost')
+  assert.equal(await page.$eval('.subject', el => el.textContent), 'next-c', '忽略后下一条恢复编辑与计时')
+  await page.evaluate(() => { window.advance = false; window.reject = true })
+  await page.click('.primary')
+  assert.equal(await page.$eval('.primary', el => el.disabled), false)
+  assert.equal(await page.$eval('.error', el => el.textContent), '合成后台错误', '原始诊断信息保持原文')
+  await page.evaluate(() => window.changeLocale('zh-CN'))
+  assert.equal(await page.$eval('.error', el => el.textContent), '合成后台错误')
+  assert.equal(await page.evaluate(() => window.intervals.size), 0)
+  await page.close()
+  const fallback = await browser.newPage() // 无桥场景验证静态简中兜底。
+  await fallback.setContent('<div id="app"></div>'); await install(fallback, 'src/renderer/capture/main.ts', false)
+  assert.equal(await fallback.title(), 'FishBone 收录确认'); assert.equal(await fallback.$eval('html', el => el.lang), 'zh-CN')
+  assert.match(await fallback.$eval('.error', el => el.textContent), /没有连上/); await fallback.close()
 }
 /** 浏览器覆盖显式开启，普通单测不加载 Puppeteer，也不依赖其他测试脚本。 */
 async function browserUnits() {

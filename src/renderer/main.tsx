@@ -4,7 +4,7 @@ import './styles.css'
 import './settings.css'
 import { PROJECT_TYPES, VERSION_STATUS_LABELS, isProjectIconUrl, type Project, type ReleaseVersionWithBuilds, type Inspiration, type TaskAttachment, type MaterialFolder, type Material } from '../shared/models'
 import type { McpToolProfile } from '../shared/desktop-api'
-import type { InstalledSkillInfo } from '../shared/skills'
+import { SkillCompatibility, useMcpSettings } from './components/SkillCompatibility'
 import { BUG_SEVERITY_OPTIONS } from '../shared/task-enums'
 import { IconCloudDownload } from '@tabler/icons-react'
 import { compareVersionNumbers } from '../shared/version-order'
@@ -49,6 +49,7 @@ function mcpKeySnippet(
   skills: ReadonlyArray<{ name: string; version: number }>,
   profile: McpToolProfile,
   coreToolNames: ReadonlyArray<string>,
+  allowWrite: boolean,
 ): string {
   const connect = client === 'claude-code'
     ? `claude mcp add --transport http fishbone ${url} --header "Authorization: Bearer ${token}"`
@@ -69,7 +70,8 @@ function mcpKeySnippet(
         : JSON.stringify({
             mcpServers: { fishbone: { type: 'http', url, headers: { Authorization: `Bearer ${token}` } } },
           }, null, 2)
-  const resources = skills.map((skill) => `fishbone://skills/${skill.name}（v${skill.version}）`).join(getLocale() === 'en' ? ', ' : '、') || shellT('noBundledSkills')
+  const separator = getLocale() === 'en' ? ', ' : '、'
+  const resources = skills.map(skill => `fishbone://skills/${skill.name} (v${skill.version})`).join(separator) || shellT('noBundledSkills')
   return [
     shellT('connectIntro'),
     '',
@@ -77,12 +79,13 @@ function mcpKeySnippet(
     connect,
     '',
     profile === 'core'
-      ? shellT('coreAccess', { count: coreToolNames.length, names: coreToolNames.join(getLocale() === 'en' ? ', ' : '、') })
+      ? shellT('coreAccess', { count: coreToolNames.length, names: coreToolNames.join(separator) })
       : shellT('fullAccess'),
+    allowWrite ? shellT('allowWrites') : shellT('readOnlyAccess'),
     '',
     shellT('installStep'),
-    shellT('readSkills', { resources: resources }),
-    'Claude Code → ~/.claude/skills/，Codex → ~/.codex/skills/，DSH / PI-Desktop → ~/.agents/skills/。',
+    shellT('readSkills', { resources }),
+    shellT('skillLocations'),
     shellT('resourcesOptional'),
     '',
     shellT('receiptStep'),
@@ -90,49 +93,6 @@ function mcpKeySnippet(
     shellT('receiptTemplate'),
     shellT('receiptMissing'),
   ].join('\n')
-}
-
-/** 已安装副本的状态说明：一眼看出落后、被手改还是来源未知 */
-function skillInstallNote(item: InstalledSkillInfo): string {
-  if (item.state === 'no-bundled') return shellT('notBundled')
-  if (item.state === 'current') return shellT('matchesBundle', { version: item.bundledVersion ?? '' })
-  if (item.state === 'ahead') return shellT('newerThanBundle', { version: item.bundledVersion ?? '' })
-  const gap = item.version > 0
-    ? shellT('olderThanBundle', { version: item.bundledVersion ?? '' })
-    : shellT('unversionedBundle', { version: item.bundledVersion ?? '' })
-  if (item.ownership === 'modified') return shellT('modifiedCopy', { gap: gap })
-  if (item.ownership === 'foreign') return shellT('manualCopy', { gap: gap })
-  return shellT('canUpdate', { gap: gap })
-}
-
-/** 覆盖确认：用应用自己的弹窗，并把「没有安装记录」和「会丢什么」讲清楚 */
-function SkillOverwriteDialog({ item, onClose, onConfirm }: {
-  item: InstalledSkillInfo | null
-  onClose: () => void
-  onConfirm: () => void
-}): React.JSX.Element {
-  return (
-    <Modal
-      open={item !== null}
-      title={shellT('overwriteSkill')}
-      onClose={onClose}
-      width={560}
-      footer={<>
-        <button className="btn-ghost" onClick={onClose}>{shellT('cancel')}</button>
-        <button className="btn-danger" onClick={onConfirm}>{shellT('overwrite')}</button>
-      </>}
-    >
-      <p className="modal-text">
-        {item === null ? '' : shellT('overwriteTarget', { version: item.bundledVersion ?? '', root: item.rootLabel })}
-      </p>
-      {item !== null && <code className="set-path set-path-inline">{item.file}</code>}
-      <p className="modal-text muted" style={{ marginTop: 10 }}>
-        {item?.ownership === 'modified'
-          ? shellT('overwriteChanges')
-          : shellT('overwriteContent')}
-      </p>
-    </Modal>
-  )
 }
 
 import { Splitter } from './components/Splitter'
@@ -237,7 +197,7 @@ const settingsNavigation = () => [
 
 /* ── 应用 ─────────────────────────────────────── */
 /** 复制命令弹窗：按客户端类型展示接入话术，底部一次性复制给 Agent */
-function CopyCommandDialog({ open, onClose, keyId, keyName, url, skills, profile, coreToolNames }: {
+function CopyCommandDialog({ open, onClose, keyId, keyName, url, skills, profile, coreToolNames, allowWrite }: {
   open: boolean
   onClose: () => void
   keyId: string
@@ -246,6 +206,7 @@ function CopyCommandDialog({ open, onClose, keyId, keyName, url, skills, profile
   skills: ReadonlyArray<{ name: string; version: number }>
   profile: McpToolProfile
   coreToolNames: ReadonlyArray<string>
+  allowWrite: boolean
 }): React.JSX.Element {
   const [client, setClient] = useState('claude-code')
   const [token, setToken] = useState('')
@@ -264,7 +225,7 @@ function CopyCommandDialog({ open, onClose, keyId, keyName, url, skills, profile
       .catch(() => setLoadError(shellT('tokenError')))
   }, [open, keyId])
 
-  const snippet = token ? mcpKeySnippet(client, url, token, skills, profile, coreToolNames) : (loadError || shellT('tokenLoading'))
+  const snippet = token ? mcpKeySnippet(client, url, token, skills, profile, coreToolNames, allowWrite) : (loadError || shellT('tokenLoading'))
 
   const copy = () => {
     if (!token) return
@@ -304,21 +265,24 @@ function CopyCommandDialog({ open, onClose, keyId, keyName, url, skills, profile
 function NewCredentialDialog({ open, onClose, onCreate }: {
   open: boolean
   onClose: () => void
-  onCreate: (name: string, profile: McpToolProfile) => void
+  onCreate: (name: string, profile: McpToolProfile, allowWrite: boolean) => void
 }): React.JSX.Element {
   const [name, setName] = useState('')
   const [profile, setProfile] = useState<McpToolProfile>('core')
+  /** 新凭证可在第一次连接前就限制为只读。 */
+  const [readOnly, setReadOnly] = useState(false)
 
   useEffect(() => {
     if (!open) return
     setName('')
     setProfile('core')
+    setReadOnly(false)
   }, [open])
 
   const submit = () => {
     const trimmed = name.trim()
     if (!trimmed) return
-    onCreate(trimmed, profile)
+    onCreate(trimmed, profile, !readOnly)
   }
 
   return (
@@ -354,7 +318,10 @@ function NewCredentialDialog({ open, onClose, onCreate }: {
           {shellT('coreDescription')}
         </p>
       </div>
-      <p className="modal-text muted">{shellT('credentialHint')}</p>
+      <div className="set-item-actions">
+        <Switch checked={readOnly} aria-labelledby="new-key-readonly" onChange={setReadOnly} />
+        <span id="new-key-readonly">{shellT('readOnlyOnly')}</span>
+      </div>
     </Modal>
   )
 }
@@ -621,80 +588,21 @@ function App(): React.JSX.Element {
     setCockpitView('calls')
     setModule('cockpit')
   }), [])
-  const [mcpInfo, setMcpInfo] = useState<{
-    enabled: boolean
-    allowWrite: boolean
-    http: {
-      enabled: boolean
-      port: number
-      keys: ReadonlyArray<{ id: string; name: string; profile: McpToolProfile; createdAt: string; lastUsedAt: string | null; preview: string }>
-      url: string | null
-      running: boolean
-      error: string | null
-    }
-    configPath: string
-    skills: ReadonlyArray<{ name: string; description: string; version: number }>
-    tools: ReadonlyArray<{ name: string; description: string; write: boolean; group: string; params?: ReadonlyArray<{ name: string; description: string; required?: boolean }> }>
-    groups: ReadonlyArray<{ id: string; label: string }>
-    coreToolNames: ReadonlyArray<string>
-  } | null>(null)
+  // 顶层维护更新进度和重连名单，切换凭证页签时仍保留。
+  const mcpSettings = useMcpSettings(module === 'settings' && setSection === 'mcp', info?.version)
+  const { mcpInfo, loadMcp } = mcpSettings
   const [mcpGroup, setMcpGroup] = useState<string>('all')
   const [mcpTab, setMcpTab] = useState<'overview' | 'keys' | 'tools'>('overview')
-  const [skillInstalls, setSkillInstalls] = useState<ReadonlyArray<InstalledSkillInfo> | null>(null)
-  const [installConfirm, setInstallConfirm] = useState<InstalledSkillInfo | null>(null)
   const [keyDialogOpen, setKeyDialogOpen] = useState(false)
   const [copyTarget, setCopyTarget] = useState<{ id: string; name: string; profile: McpToolProfile } | null>(null)
   const [mcpToolOpen, setMcpToolOpen] = useState<string | null>(null)
 
-  const loadMcp = () => {
-    window.desktopApi?.mcp.status().then(setMcpInfo).catch(() => undefined)
-  }
-
-  /* 本机已安装副本只在设置页用：进页面时扫一次，扫描失败就保持「检查中」不吓人 */
-  const loadSkillInstalls = () => {
-    window.desktopApi?.mcp.installedSkills().then((result) => setSkillInstalls(result.items)).catch(() => undefined)
-  }
-
-  /* 带安装凭据的副本直接更新；来源未知/被改过的先弹自己的确认框，不用系统 confirm */
-  const updateInstalledSkill = (item: InstalledSkillInfo) => {
-    if (item.ownership !== 'managed') {
-      setInstallConfirm(item)
-      return
-    }
-    runInstalledSkillUpdate(item, false)
-  }
-
-  const runInstalledSkillUpdate = (item: InstalledSkillInfo, force: boolean) => {
-    window.desktopApi?.mcp.updateInstalledSkill(item.rootId, item.name, force)
-      .then((result) => {
-        if ('error' in result) { toast(result.error); return }
-        toast(shellT('installed', { name: item.name, version: item.bundledVersion ?? '' }))
-        loadSkillInstalls()
-      })
-      .catch((error: Error) => toast(error.message || shellT('updateFailed')))
-  }
-
-  /* 只更新带安装凭据、且确实落后的副本：其它情况要逐项确认，不批量动用户文件 */
-  const updateAllOutdated = async () => {
-    const api = window.desktopApi
-    if (!api) return
-    const stale = (skillInstalls ?? []).filter((item) => item.updatable)
-    let done = 0
-    for (const item of stale) {
-      const result = await api.mcp.updateInstalledSkill(item.rootId, item.name, false)
-      if (!('error' in result)) done += 1
-    }
-    toast(done === stale.length ? shellT('copiesUpdated', { count: done }) : shellT('partialUpdate', { done: done, total: stale.length }))
-    loadSkillInstalls()
-  }
-
-  const createAccessKey = (name: string, profile: McpToolProfile) => {
-    window.desktopApi?.mcp.addKey(name, profile).then(() => {
+  const createAccessKey = (name: string, profile: McpToolProfile, allowWrite: boolean) => {
+    window.desktopApi?.mcp.addKey(name, profile, allowWrite).then(() => {
       setKeyDialogOpen(false)
       loadMcp()
     }).catch(() => undefined)
   }
-  useEffect(() => { loadMcp() }, [])
 
   useEffect(() => {
     window.desktopApi?.localUser().then(setLocalUser).catch(() => undefined)
@@ -749,13 +657,6 @@ function App(): React.JSX.Element {
       .catch(() => undefined)
       .finally(() => setInsLoadingMore(false))
   }
-
-  useEffect(() => {
-    if (module === 'settings' && setSection === 'mcp') {
-      loadMcp()
-      loadSkillInstalls()
-    }
-  }, [module, setSection])
 
   const [setSearch, setSetSearch] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
@@ -1841,8 +1742,9 @@ function App(): React.JSX.Element {
         </button>
 
       </div>
-      <button className={`fn-btn fn-settings${module === 'settings' ? ' active' : ''}`} aria-label={shellT('settings')} aria-current={module === 'settings' ? 'page' : undefined} title={shellT('settings')} onClick={() => setModule('settings')}>
+      <button className={`fn-btn fn-settings${module === 'settings' ? ' active' : ''}`} aria-label={shellT('settings')} aria-current={module === 'settings' ? 'page' : undefined} title={shellT(mcpSettings.notice ? 'skillAttention' : 'settings')} onClick={() => setModule('settings')}>
         <span className="fn-settings-icon" aria-hidden="true" />
+        {mcpSettings.notice && <span className="skill-notice-dot" aria-hidden="true" />}
       </button>
     </aside>
 
@@ -1905,6 +1807,7 @@ function App(): React.JSX.Element {
                   >
                     <Icon name={icon} size={16} />
                     <span>{label}</span>
+                    {id === 'mcp' && mcpSettings.notice && <span className="skill-notice-dot" title={shellT('skillAttention')} />}
                   </button>
                 ))}
               </React.Fragment>
@@ -2338,6 +2241,7 @@ function App(): React.JSX.Element {
                     </div>
                   </div>
 
+                  <SkillCompatibility model={mcpSettings} />
 
                   <div className="set-caption">{shellT('connection')}</div>
                   <div className="set-group">
@@ -2347,6 +2251,7 @@ function App(): React.JSX.Element {
                         <code className="set-path set-path-inline" title={mcpInfo?.http.url ?? undefined}>
                           {mcpInfo?.http.url ?? mcpInfo?.http.error ?? '—'}
                         </code>
+                        {mcpInfo?.http.running && <div className="d">{shellT('skillReload')}</div>}
                       </div>
                     </div>
                   </div>
@@ -2366,41 +2271,6 @@ function App(): React.JSX.Element {
                     )}
                   </div>
 
-                  <div className="set-caption">{shellT('installedCopies')}</div>
-                  <div className="set-group">
-                    {skillInstalls === null ? (
-                      <div className="set-item"><div className="d">{shellT('checkingSkills')}</div></div>
-                    ) : skillInstalls.length === 0 ? (
-                      <div className="set-item">
-                        <div className="d">{shellT('installHint')}</div>
-                      </div>
-                    ) : (<>
-                      {skillInstalls.map((item) => (
-                        <div className="set-item set-item-path" key={`${item.rootId}/${item.name}`}>
-                          <div className="set-item-path-main">
-                            <div className="t">{item.name}<span className="d"> {item.version > 0 ? `v${item.version}` : shellT('unversioned')} · {item.rootLabel}</span></div>
-                            <code className="set-path set-path-inline" title={item.file}>{item.file}</code>
-                            <div className="d" style={{ marginTop: 2 }}>{skillInstallNote(item)}</div>
-                          </div>
-                          <div className="set-item-actions">
-                            {item.state !== 'current' && item.state !== 'no-bundled' && (
-                              <button className="set-btn" onClick={() => updateInstalledSkill(item)}>
-                                {item.ownership === 'managed' ? shellT('skillUpdate') : shellT('overwrite')}
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      ))}
-                      {skillInstalls.some((item) => item.updatable) && (
-                        <div className="set-item">
-                          <div><div className="d">{shellT('copiesBehind', { count: skillInstalls.filter((item) => item.updatable).length })}</div></div>
-                          <div className="set-item-actions">
-                            <button className="set-btn" onClick={updateAllOutdated}>{shellT('updateAll')}</button>
-                          </div>
-                        </div>
-                      )}
-                    </>)}
-                  </div>
                   </>)}
 
                   {mcpTab === 'keys' && (<>
@@ -2418,6 +2288,15 @@ function App(): React.JSX.Element {
                                   ? shellT('coreCount', { count: (mcpInfo?.coreToolNames ?? []).length })
                                   : shellT('fullCount', { count: (mcpInfo?.tools ?? []).length })}
                                 {key.lastUsedAt ? shellT('lastUsed', { date: new Date(key.lastUsedAt).toLocaleString(language.locale) }) : shellT('neverUsed')}
+                              </div>
+                              <div className="set-item-actions d">
+                                <Switch checked={!key.allowWrite} aria-labelledby={`readonly-${key.id}`} onChange={(readOnly) => {
+                                  window.desktopApi?.mcp.setKeyWrite(key.id, !readOnly).then((result) => {
+                                    if (result.error) { toast(result.error); return }
+                                    loadMcp()
+                                  }).catch((error: Error) => toast(error.message || shellT('permissionError')))
+                                }} />
+                                <span id={`readonly-${key.id}`}>{shellT('readOnlyOnly')}{!key.allowWrite || mcpInfo.allowWrite ? '' : shellT('writesDisabled')}</span>
                               </div>
                             </div>
                             <div className="set-item-actions">
@@ -2570,16 +2449,8 @@ function App(): React.JSX.Element {
                     url={mcpInfo?.http?.url ?? ''}
                     skills={mcpInfo?.skills ?? []}
                     profile={copyTarget?.profile ?? 'core'}
+                    allowWrite={Boolean(mcpInfo?.allowWrite && mcpInfo.http.keys.find(key => key.id === copyTarget?.id)?.allowWrite)}
                     coreToolNames={mcpInfo?.coreToolNames ?? []}
-                  />
-                  <SkillOverwriteDialog
-                    item={installConfirm}
-                    onClose={() => setInstallConfirm(null)}
-                    onConfirm={() => {
-                      const target = installConfirm
-                      setInstallConfirm(null)
-                      if (target) runInstalledSkillUpdate(target, true)
-                    }}
                   />
                 </>
               )}

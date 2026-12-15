@@ -1,9 +1,12 @@
-import type { Project } from '../../shared/models'
-import type { CaptureApproveResult, CaptureItem, CaptureKind } from '../../shared/capture'
+import type { CaptureApproveResult, CaptureItem, CloseDraft } from '../../shared/capture'
+import { normalizeVaultPath } from '../../shared/vault-permissions'
+import { VaultPermissionService } from '../vault/vault-permissions'
+import { resolveDomainProject } from '../mcp/mcp-domain'
+import { mcpWriteDenial, readMcpConfig } from '../mcp/mcp-config'
 import type { ProjectDatabase } from '../db/project-database'
 import type { VaultService } from '../vault/vault-service'
 import { TaskService } from '../tasks/task-service'
-import { findTaskRow } from '../tasks/task-presenter'
+import { findTaskRow, taskKindName } from '../tasks/task-presenter'
 import type { TaskKind } from '../tasks/task-fields'
 
 const PRIORITIES = new Set(['P0', 'P1', 'P2', 'P3'])
@@ -48,22 +51,34 @@ function documentContent(item: CaptureItem & { title: string; summary: string })
   ].join('\n')
 }
 
-function findProject(database: ProjectDatabase, wanted?: string): Project | undefined {
-  const projects = database.listProjects()
-  const name = wanted?.trim()
-  if (!name) return projects[0]
-  return projects.find((project) => project.name === name || project.id === name)
-}
+/** 已解析的关闭目标；只能由主进程从数据库生成，不能信任 Agent 传入的展示标题。 */
+export type CloseTarget = Required<Pick<CloseDraft, 'taskId' | 'project' | 'taskKind' | 'title' | 'expectedStatus' | 'targetStatus'>> & { projectName: string }
 
-function findTaskByQuery(database: ProjectDatabase, query: string, projectName?: string) {
-  const projects = projectName ? database.listProjects().filter((project) => project.name === projectName || project.id === projectName) : database.listProjects()
-  const needle = query.trim().toLowerCase()
-  const candidates = projects.flatMap((project) => [
-    ...database.listRequirements(project.id).map((row) => ({ kind: 'requirements' as TaskKind, project, row })),
-    ...database.listBugs(project.id).map((row) => ({ kind: 'bugs' as TaskKind, project, row })),
-  ]).filter(({ row }) => row.title.toLowerCase().includes(needle))
-  candidates.sort((left, right) => String(right.row.updatedAt ?? '').localeCompare(String(left.row.updatedAt ?? '')))
-  return candidates[0]
+/** 提交时固定唯一目标，关键词多匹配时停止，交由调用方用 list_tasks 选定 ID。 */
+export function resolveCloseTarget(database: ProjectDatabase, args: Record<string, unknown>): CloseTarget {
+  const owner = args.project === undefined ? undefined : resolveDomainProject(database, args.project)
+  const id = String(args.taskId ?? '').trim()
+  const query = String(args.taskQuery ?? '').trim().toLowerCase()
+  if (!id && !query) throw new Error('请提供 taskId 或 taskQuery')
+  let found = id ? findTaskRow(database, id) : null
+  if (!id) {
+    for (const project of owner ? [owner] : database.listProjects()) {
+      for (const kind of ['requirements', 'bugs'] as const) {
+        const rows = kind === 'requirements' ? database.listRequirements(project.id) : database.listBugs(project.id)
+        for (const row of rows) {
+          if (!row.title.toLowerCase().includes(query)) continue
+          if (found) throw new Error('匹配到多个任务，请用 list_tasks 确认后传入 taskId')
+          found = { project, kind, row }
+        }
+      }
+    }
+  }
+  if (!found || (owner && found.project.id !== owner.id)) throw new Error('找不到匹配的任务，请用 list_tasks 核对项目和任务 ID')
+  return {
+    project: found.project.id, projectName: found.project.name, taskId: found.row.id, title: found.row.title,
+    taskKind: taskKindName(found.kind), expectedStatus: found.row.status,
+    targetStatus: closeStatus(found.kind, String(args.status ?? 'auto')),
+  }
 }
 
 function closeStatus(kind: TaskKind, requested: string | undefined): string {
@@ -73,40 +88,33 @@ function closeStatus(kind: TaskKind, requested: string | undefined): string {
   return kind === 'bugs' ? 'verified' : 'done'
 }
 
-function captureKind(kind: CaptureKind): CaptureKind {
-  return kind === 'bug' ? 'bug' : kind === 'inspiration' ? 'inspiration' : kind === 'document' ? 'document' : 'requirement'
-}
-
-/** Create the confirmed FishBone record. Runs in the desktop process, not over MCP. */
+/** 仅对提议绑定的项目和任务进行写入；返回实际保存的记录，不在确认时重新搜索。 */
 export async function createCapturedItem(
   database: ProjectDatabase,
   vault: VaultService,
   item: CaptureItem,
 ): Promise<CaptureApproveResult> {
+  // 卡片可能跨越一次重启或权限调整，不沿用提交时的授权。
+  const denial = mcpWriteDenial(await readMcpConfig(), item.clientId)
+  if (denial) return { ok: false, message: denial }
   if (item.action === 'close') {
-    const found = item.taskId
-      ? findTaskRow(database, item.taskId)
-      : item.taskQuery ? findTaskByQuery(database, item.taskQuery, item.project) : null
-    if (!found) return { ok: false, message: '没有找到要关闭的 FishBone 任务' }
-    const status = closeStatus(found.kind, item.status)
-    const service = new TaskService(database)
-    const saved = service.save({
-      project: found.project,
-      kind: found.kind,
-      fields: { status },
-      current: found.row,
+    // 在同一写事务内检查和更新，防止其他窗口在确认期间改动状态或标题。
+    return database.withTaskWrite(() => {
+      const found = item.taskId ? findTaskRow(database, item.taskId) : null
+      if (!found || found.project.id !== item.project || found.row.title !== item.title ||
+          taskKindName(found.kind) !== item.taskKind || found.row.status !== item.expectedStatus ||
+          closeStatus(found.kind, item.status) !== item.targetStatus) {
+        return { ok: false, message: '任务已变更或提议缺少目标快照，请忽略此卡并重新提交。' }
+      }
+      const saved = new TaskService(database).save({
+        project: found.project, kind: found.kind, fields: { status: item.targetStatus }, current: found.row,
+      })
+      return { ok: true, taskId: saved.row.id, kind: item.taskKind, title: saved.row.title, status: saved.row.status }
     })
-    return {
-      ok: true,
-      taskId: saved.row.id,
-      kind: found.kind === 'bugs' ? 'bug' : 'requirement',
-      title: saved.row.title,
-      status: saved.row.status,
-    }
   }
 
-  const project = findProject(database, item.project)
-  if (!project) return { ok: false, message: item.project ? `找不到项目「${item.project}」` : 'FishBone 里还没有项目' }
+  const project = item.project ? database.getProject(item.project) : null
+  if (!project) return { ok: false, message: '提议没有绑定有效项目，请忽略此卡并重新提交。' }
 
   if (item.kind === 'requirement' || item.kind === 'bug') {
     const service = new TaskService(database)
@@ -127,7 +135,7 @@ export async function createCapturedItem(
     return {
       ok: true,
       taskId: saved.row.id,
-      kind: captureKind(item.kind),
+      kind: item.kind,
       title: saved.row.title,
       status: saved.row.status,
     }
@@ -145,7 +153,10 @@ export async function createCapturedItem(
 
   if (!project.vaultRoot) return { ok: false, message: `项目「${project.name}」还没有绑定知识库` }
   const group = (item.docGroup || '需求说明').replace(/^\/+|\/+$/g, '')
-  const path = `${group}/${safeFileName(item.title)}.md`
+  const path = normalizeVaultPath(`${group}/${safeFileName(item.title)}.md`)
+  // 收录与直写共用知识库限制，确认之前用户也可能刚刚锁定目录。
+  const access = new VaultPermissionService(database).access(project.id, path)
+  if (access.denyWrite || access.denyRead) return { ok: false, message: '目标分组受知识库权限限制，无法收录。' }
   const created = await vault.createDocument(project.id, path, documentContent(item))
   return { ok: true, taskId: created.path, kind: 'document', title: item.title, status: 'created' }
 }

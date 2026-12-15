@@ -51,6 +51,8 @@ export interface McpAccessKey {
   createdAt: string
   /** 这条凭证能看到的工具范围；缺省按 full 兼容旧配置 */
   profile: McpToolProfile
+  /** true 跟随总开关，false 固定只读；旧配置没有此字段时跟随总开关。 */
+  allowWrite: boolean
   /** 最近一次成功鉴权时间；只在内存里更新，按需落盘 */
   lastUsedAt?: string | null
 }
@@ -67,13 +69,14 @@ export function createMcpAccessToken(): string {
 }
 
 /** 新建一条凭证：默认「核心」档，需要长尾工具时显式传 full */
-export function createMcpAccessKey(name: string, profile: McpToolProfile = 'core'): McpAccessKey {
+export function createMcpAccessKey(name: string, profile: McpToolProfile = 'core', allowWrite = true): McpAccessKey {
   return {
     id: `k_${randomBytes(4).toString('hex')}`,
     name: name.trim().slice(0, 60) || '未命名凭证',
     token: createMcpAccessToken(),
     createdAt: new Date().toISOString(),
     profile: profile === 'core' ? 'core' : 'full',
+    allowWrite,
     lastUsedAt: null,
   }
 }
@@ -90,11 +93,20 @@ function stableKeyId(token: string): string {
 export interface McpConfig {
   enabled: boolean
   allowWrite: boolean
-  /** 本地 HTTP 端点；stdio 与 HTTP 可同时开启 */
+  /** 本地 HTTP 端点及客户端凭证。 */
   http: McpHttpConfig
 }
 
 const DEFAULT_CONFIG: McpConfig = { enabled: false, allowWrite: false, http: { enabled: false, port: DEFAULT_MCP_HTTP_PORT, keys: [] } }
+
+/** 直写和延迟确认共用此判定。按最新配置复查凭证，已撤销或只读均不可写。 */
+export function mcpWriteDenial(config: McpConfig, clientId?: string, requestAllowsWrite = true): string | undefined {
+  if (!config.enabled || (clientId && !config.http.enabled)) return 'MCP 服务已关闭，无法写入。'
+  if (!config.allowWrite) return '当前为只读模式：FishBone 未开启「允许写入」。'
+  const key = clientId ? config.http.keys.find(row => row.id === clientId) : undefined
+  if (clientId && !key) return '提交凭证已撤销，无法写入。'
+  if (!requestAllowsWrite || key?.allowWrite === false) return '当前凭证仅限只读，无法写入或提交提议。'
+}
 
 /**
  * 归一化凭证列表：过滤空 token，补齐 id/名称/时间；
@@ -113,6 +125,7 @@ function normalizeAccessKeys(raw: unknown, legacyToken?: unknown): McpAccessKey[
       createdAt: typeof value.createdAt === 'string' ? value.createdAt : new Date().toISOString(),
       // 旧配置没有 profile：按 full 保住原有工具面，档位由用户在设置页显式收窄
       profile: value.profile === 'core' ? 'core' : 'full',
+      allowWrite: value.allowWrite === undefined || value.allowWrite === true,
       lastUsedAt: typeof value.lastUsedAt === 'string' ? value.lastUsedAt : null,
     })
   }
@@ -123,6 +136,7 @@ function normalizeAccessKeys(raw: unknown, legacyToken?: unknown): McpAccessKey[
       token: legacyToken,
       createdAt: new Date().toISOString(),
       profile: 'full',
+      allowWrite: true,
       lastUsedAt: null,
     })
   }

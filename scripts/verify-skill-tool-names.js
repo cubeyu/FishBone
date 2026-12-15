@@ -12,13 +12,11 @@ const { MCP_TOOLS } = require('../dist/main/mcp/mcp-server.js')
 
 /* 默认扫两处：仓库内置技能（随 App 发布）与用户目录（个人工作流），都查才能防漂移 */
 const repoSkills = path.resolve(__dirname, '..', 'skills')
-const roots = process.env.FISHBONE_SKILLS_DIR
-  ? [process.env.FISHBONE_SKILLS_DIR]
-  : [repoSkills, path.join(os.homedir(), '.agents', 'skills')]
+const roots = [...new Set([repoSkills, path.resolve(process.env.FISHBONE_SKILLS_DIR || path.join(os.homedir(), '.agents', 'skills'))])]
 const known = new Set(MCP_TOOLS.map((tool) => tool.name))
 const PREFIXES = ['mcp__fishbone__', 'mcp_fishbone_']
 /* 只把「动词_宾语」形态的裸词当工具名，避免把 status / path / file_name 这类参数名误判 */
-const TOOL_SHAPE = /^(?:list|get|create|update|delete|move|reorder|add|remove|link|unlink|adopt|transfer|generate|audit|write|append|read|search|sync)_[a-z0-9_]+$/
+const TOOL_SHAPE = /^(?:list|get|create|update|batch|delete|move|reorder|add|remove|link|unlink|adopt|transfer|generate|audit|write|append|read|search|sync|propose|outline|knowledge)_[a-z0-9_]+$/
 /**
  * 否定句里的工具名不算漂移：技能经常写「没有 delete_project」来说明边界，
  * 或在排障章节复述失效的旧写法（「`--mcp-stdio` 已移除」「查不到 `mcp_fishbone_*`」）。
@@ -39,6 +37,13 @@ function skillFiles() {
       if (!entry.isDirectory()) continue
       const file = path.join(root, entry.name, 'SKILL.md')
       if (fs.existsSync(file)) files.push(file)
+      // 仓库的专题也是对外分发的工具说明，不能因为安装时只复制入口而漏检。
+      if (root === repoSkills && entry.name === 'fishbone-skills') {
+        const directory = path.join(root, entry.name, 'references')
+        for (const topic of fs.readdirSync(directory, { withFileTypes: true })) {
+          if (topic.isFile() && topic.name.endsWith('.md')) files.push(path.join(directory, topic.name))
+        }
+      }
     }
   }
   return files
@@ -92,7 +97,7 @@ function main() {
   for (const file of files) {
     const text = fs.readFileSync(file, 'utf8')
     /* 只检查与 FishBone 相关的技能，避免把其它 MCP 的技能算进来 */
-    if (!/fishbone/i.test(text) && !PREFIXES.some((prefix) => text.includes(prefix))) continue
+    if (path.basename(path.dirname(file)) !== 'references' && !/fishbone/i.test(text) && !PREFIXES.some((prefix) => text.includes(prefix))) continue
     const rel = roots.map((root) => path.relative(root, file)).find((value) => !value.startsWith('..')) ?? file
     const result = scan(file)
     scanned.push(rel)
@@ -109,7 +114,7 @@ function main() {
   }
 
   const uncovered = [...known].filter((name) => !used.has(name)).sort()
-  console.log(`扫描 ${scanned.length} 个 FishBone 技能，${totalMentions} 处工具引用：未知 ${unknownCount}，过时写法 ${obsoleteCount}。`)
+  console.log(`扫描 ${scanned.length} 份 FishBone 技能与专题，${totalMentions} 处工具引用：未知 ${unknownCount}，过时写法 ${obsoleteCount}。`)
   if (uncovered.length > 0) {
     console.log(`未被任何技能提及（${uncovered.length}/${known.size}）：${uncovered.join('、')}`)
   }

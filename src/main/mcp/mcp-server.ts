@@ -1,11 +1,13 @@
 import { ActivityRecorder, type ActivityOutcome } from '../activity-feed'
 import { classifyTool, dataChangeDomain } from './mcp-activity'
-import { resolveDomainProject } from './mcp-domain'
+import { ProjectSelectionError, resolveDomainProject } from './mcp-domain'
+import { batchUpdateTasks } from './mcp-task-batch'
+import { getProjectContext } from './mcp-project-context'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import path from 'node:path'
 import fs from 'node:fs/promises'
-import { currentRuntime, readMcpConfig } from './mcp-config'
+import { currentRuntime, mcpWriteDenial, readMcpConfig } from './mcp-config'
 import { MCP_TOOLS, domainByName, toolCatalog } from './mcp-tools'
 import { listBundledSkills, registerSkillResources, skillManifestLine, skillSidecarSpec, type FishboneMcpOptions } from './mcp-skills'
 import { CORE_TOOL_NAMES, CORE_TOOL_SET } from './mcp-tools'
@@ -27,15 +29,10 @@ import {
   normalizeTaskKind, parseTaskPatch, validateProjectTypes, matchesTaskFilters,
   resolveStatus, type TaskKind,
 } from '../tasks/task-fields'
-import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv-provider.js'
-import type { JsonSchemaType } from '@modelcontextprotocol/sdk/validation/types.js'
-import { attachmentTools } from './mcp-attachments'
-import { inspirationTools } from './mcp-inspirations'
-import { versionTools } from './mcp-versions'
+import { resolveCloseTarget } from '../capture/capture-actions'
 import { ORGANIZATION_RULES_TEXT, ORGANIZATION_RULES } from './mcp-rules'
-import { TASK_FIELD_GUIDE_TEXT, TASK_FIELD_GUIDE_SUMMARY, BUG_COLLECT_TEMPLATE, REQUIREMENT_COLLECT_TEMPLATE, TASK_FIELD_NOTES } from './mcp-task-guide'
-import { DOCUMENT_GUIDE_SUMMARY, DOCUMENT_GUIDE_TYPES, documentGuide } from './mcp-document-guide'
-import { VERSION_GUIDE_SUMMARY } from './mcp-versions'
+import { TASK_FIELD_GUIDE_TEXT, BUG_COLLECT_TEMPLATE, REQUIREMENT_COLLECT_TEMPLATE, TASK_FIELD_NOTES } from './mcp-task-guide'
+import { DOCUMENT_GUIDE_TYPES, documentGuide } from './mcp-document-guide'
 import { auditDocuments, type AuditDocumentInput } from './mcp-document-audit'
 import type { CaptureInbox } from '../capture/capture-inbox'
 import * as dbmlParse from '@dbml/parse'
@@ -158,21 +155,19 @@ export function createFishboneMcpServer(
   /* 档位只在服务端裁剪：tools/list 与调用校验共用同一份集合，避免「看得到调不通」 */
   const profile = options.toolProfile ?? 'full'
   const skillVersions = skillManifestLine(options.skillsDir)
-  const versionLine = `当前 FishBone ${appVersion}${skillVersions ? `，内置技能 ${skillVersions}` : ''}。本地技能副本 frontmatter 的 version 低于这里列出的版本时，先读对应的 fishbone://skills/<name> 覆盖本地副本，再按技能执行。`
+  const versionLine = `当前 FishBone ${appVersion}${skillVersions ? `，内置技能 ${skillVersions}` : ''}。版本一致时无需反复自检。升级前调用 get_skill_manifest，仅当侧车存在且指纹匹配时，才可用 fishbone://skills/<name> 覆盖本地副本。`
   const server = new Server(
     { name: 'fishbone', version: appVersion },
     { capabilities: { tools: {}, resources: {} }, instructions: [
       versionLine,
-      '用户提到 FishBone、需求、BUG、知识库、灵感或版本时，先加载 fishbone-skills 技能选路，再按技能调工具；只有单一明确动作（如「列出项目」）才直接调工具。不要在目标不清时连续试探多个写工具。',
+      ...(options.allowWrite === false ? ['当前凭证仅限只读，不能提交提议或直接写入。'] : []),
+      '复杂请求先读 fishbone-skills。整理开发进度、列出需求模块或汇总时，应只读查询。明确登记需求或 BUG 用 create_task：先 get_task_field_guide、list_tasks 查重，写后 get_task 核对。',
+      '用 list_projects 确认目标，优先复用项目 ID。单项目概览用 get_project_context。项目同名或多项目写入时不要猜测。同一意图只选直写或提议之一。',
+      '讨论收录用 propose_capture；关闭用 propose_close，优先 taskId，需手动确认。用原凭证和 proposalId 调 get_proposal_status，只有 approved 表示已写入。',
+      '知识库主题用 search_knowledge，按命中行号和 revision 回读。粘贴 project=<ID> path=<路径> 直接 read_document；读锁按不存在处理。',
       profile === 'core'
-        ? `当前凭证是「核心」档，只暴露 ${CORE_TOOL_NAMES.length} 个高频工具（${CORE_TOOL_NAMES.join('、')}）。知识库写入、版本迭代、灵感管理、附件不在此列：需要时提示用户到 设置 → 集成 → MCP 与技能 切换档位，不要用其它工具替代。`
-        : '当前凭证是「全部」档，可以调用所有工具。',
-      'list_projects 返回项目 ID。通过 list_inspirations、list_tasks 和 list_versions 查找记录；关联需求、灵感、版本和测试包时使用返回的 ID。',
-      '查知识库主题先用 search_knowledge。用返回的相对路径、原文行号区间和 revision 调用 read_document：offset 从 1 起，limit 是行数，expectedRevision 用于回读校验。outline_document 可浏览标题和行号，knowledge_index_status 可查询当前项目的可读索引统计。search_documents 用于连续字面串匹配。',
-      '客户端「复制给 Agent」粘贴的是一行引用：「先读这篇 FishBone 知识库文档再继续（read_document）：project=<ID> path=<路径>」直接 read_document，不要先 list_projects / list_documents；「先看这个 FishBone 知识库目录…：project=<ID> dir=<路径>/」用 list_documents 后只看该前缀（凭证没有时用 search_knowledge）；给了本机绝对路径的是二进制文件或禁止 MCP 读取的文档，MCP 读不到，直接读本机文件，要挂附件用 add_attachment 的 filePath。',
-      '知识库文件可能被用户设置为「禁止读取」或「禁止写入」。只检索当前项目可读的内容，读锁文件按不存在处理。不要猜测路径或反复重试。list_documents 返回的 writable=false 表示该文件不可写。',
-      '技能分发：fishbone://skills/<name> 是随 FishBone 打包的 Agent 技能（SKILL.md 原文）。用户要「安装技能」时，读取对应 resource 后写入你自己的技能目录，不要修改 FishBone 数据。',
-      ORGANIZATION_RULES_TEXT, TASK_FIELD_GUIDE_SUMMARY, DOCUMENT_GUIDE_SUMMARY, VERSION_GUIDE_SUMMARY,
+        ? `「核心」档共 ${CORE_TOOL_NAMES.length} 个工具，支持 add_attachment。目录引用可按主题搜索；需要完整目录、知识库直写、版本管理或移除附件，请切换「全部」档重连。`
+        : '「全部」档：批量维护用 batch_update_tasks，先预览，用户确认后才提交。dir=<路径>/ 用 list_documents 筛选前缀。仅用户要求归档才写知识库，先查 get_document_guide、get_organization_rules 及目录。改文档先读取，带 expectedRevision 防止覆盖；发版先查 list_versions 和 list_version_scope。',
     ].join('\n\n') },
   )
 
@@ -192,7 +187,9 @@ export function createFishboneMcpServer(
     if (profile === 'core' && !CORE_TOOL_SET.has(name)) {
       return fail(`工具 ${name} 不在当前凭证的「核心」档里。需要时提示用户到 FishBone → 设置 → 集成 → MCP 与技能 → 凭证切到「全部」档，不要用其它工具替代；核心档可用：${CORE_TOOL_NAMES.join('、')}`)
     }
-    const descriptor = classifyTool(name, tool.group, tool.write)
+    // 批量工具只有显式 commit 才能写；预览按读操作记活动，不广播刷新。
+    const isWrite = tool.write && (name !== 'batch_update_tasks' || args.mode === 'commit')
+    const descriptor = classifyTool(name, tool.group, isWrite)
     const knowledgeOperation = name === 'search_knowledge' ? 'search_documents'
       : name === 'read_document' || name === 'list_documents' || name === 'search_documents' ? name : undefined
     let documentPath: string | undefined
@@ -211,8 +208,15 @@ export function createFishboneMcpServer(
     }
     const permissions = await readMcpConfig()
     if (!permissions.enabled) return rejected('MCP 服务已关闭，请在 FishBone 设置中启用')
-    if (tool.write && !permissions.allowWrite) {
-      return rejected('当前为只读模式：请在 FishBone → 设置 → MCP 中开启「允许写入」')
+    // 鉴权和执行之间凭证可能已被收回或降档，不能只依赖创建 server 时的快照。
+    if (options.clientId) {
+      const liveKey = permissions.http.keys.find(key => key.id === options.clientId)
+      if (!permissions.http.enabled || !liveKey) return rejected('HTTP 服务已关闭或凭证已撤销')
+      if (liveKey.profile === 'core' && !CORE_TOOL_SET.has(name)) return rejected('凭证已切换到核心档，请重连后查看可用工具')
+    }
+    if (isWrite) {
+      const denial = mcpWriteDenial(permissions, options.clientId, options.allowWrite)
+      if (denial) return rejected(denial)
     }
     const execute = async () => {
     try {
@@ -234,33 +238,36 @@ export function createFishboneMcpServer(
         return text(result)
       }
       switch (name) {
-        case 'propose_capture': {
+        case 'get_proposal_status': {
+          if (!capture) return fail('需要 FishBone 桌面端运行才能查询提议')
+          const receipt = capture.status(String(args.proposalId).trim(), options.clientId)
+          if (!receipt) return fail('找不到该提议，请检查提交凭证和 proposalId，或回执已过期')
+          resource = receipt.proposalId
+          projectId = receipt.projectId
+          return text(receipt)
+        }
+        case 'propose_capture':
+        case 'propose_close': {
           if (!capture) return fail('需要 FishBone 桌面端运行，才能弹出收录确认')
-          begin()
-          const submitted = capture.submitCapture(args, { source: options.clientName })
+          const meta = { source: options.clientName, clientId: options.clientId }
+          const submitted = name === 'propose_close'
+            ? capture.submitClose(args, resolveCloseTarget(database, args), meta)
+            : capture.submitCapture(args, resolveDomainProject(database, args.project, { write: true }), meta)
           resource = submitted.item.id
+          projectId = submitted.item.project
           return text({
-            proposalId: submitted.item.id,
-            status: 'pending',
+            ...capture.status(resource, options.clientId),
             duplicate: submitted.duplicate,
             message: submitted.duplicate
-              ? '这条提议已经在 FishBone 等待确认'
-              : '已在 FishBone 右上角弹出确认卡片，按设置自动确认（默认 5 秒）；用户可编辑内容或点忽略',
+              ? '该提议已存在，请用 get_proposal_status 查询结果'
+              : name === 'propose_close' ? '仅在用户手动确认后才会改状态' : '已提交收录卡片，按设置自动或手动确认',
           })
         }
-        case 'propose_close': {
-          if (!capture) return fail('需要 FishBone 桌面端运行，才能弹出关闭确认')
+        case 'get_project_context': {
+          const project = resolveDomainProject(database, args.project)
+          projectId = resource = project.id
           begin()
-          const submitted = capture.submitClose(args, { source: options.clientName })
-          resource = submitted.item.id
-          return text({
-            proposalId: submitted.item.id,
-            status: 'pending',
-            duplicate: submitted.duplicate,
-            message: submitted.duplicate
-              ? '这条关闭提议已经在 FishBone 等待确认'
-              : '已在 FishBone 右上角弹出关闭确认卡片，用户确认后才会改状态',
-          })
+          return text(await getProjectContext(database, project, vault, vaultPermissions))
         }
         case 'list_projects': {
           begin()
@@ -309,8 +316,7 @@ export function createFishboneMcpServer(
           })
         }
         case 'update_project': {
-          const target = resolveProject(database, args, { requireVault: false })
-          if (!target) return fail('找不到该项目，请先调用 list_projects 确认项目名称或 ID')
+          const target = resolveDomainProject(database, args.project, { write: true })
           const patch: ProjectInput = {}
           if (args.name !== undefined) {
             const value = String(args.name).trim()
@@ -421,7 +427,8 @@ export function createFishboneMcpServer(
           })
         }
         case 'get_organization_rules': {
-          const project = resolveProject(database, args)
+          // 新用户还没有绑定库时也能读取通用规范，显式传入的项目仍必须唯一。
+          const project = args.project === undefined ? database.listProjects().find(row => row.vaultRoot) : resolveProject(database, args)
           projectId = project?.id
           begin()
           const folders = project ? await vault.listFolders(project.id).catch(() => []) : []
@@ -439,7 +446,7 @@ export function createFishboneMcpServer(
           })
         }
         case 'move_document': {
-          const project = resolveProject(database, args)
+          const project = resolveProject(database, args, tool.write)
           if (!project) return fail('找不到该项目，或该项目未绑定知识库')
           const from = knowledgePath(args.from)
           const to = knowledgePath(args.to)
@@ -458,7 +465,7 @@ export function createFishboneMcpServer(
           return text({ moved: true, from, to: result.path })
         }
         case 'delete_document': {
-          const project = resolveProject(database, args)
+          const project = resolveProject(database, args, tool.write)
           if (!project) return fail('找不到该项目，或该项目未绑定知识库')
           const target = knowledgePath(args.path)
           if (!target) return fail('请提供 path')
@@ -576,7 +583,7 @@ export function createFishboneMcpServer(
           return text({ query: keyword, count: readableHits.length, hits: readableHits })
         }
         case 'create_folder': {
-          const project = resolveProject(database, args)
+          const project = resolveProject(database, args, tool.write)
           if (!project) return fail('找不到该项目，或该项目未绑定知识库')
           const target = knowledgePath(args.path)
           if (!target) return fail('请提供 path（相对知识库根目录，如 "02 设计/组件"）')
@@ -588,7 +595,7 @@ export function createFishboneMcpServer(
           return text({ created: folder })
         }
         case 'create_document': {
-          const project = resolveProject(database, args)
+          const project = resolveProject(database, args, tool.write)
           if (!project) return fail('找不到该项目，或该项目未绑定知识库')
           const target = knowledgePath(args.path, { addMarkdownExtension: true })
           if (!target) return fail('请提供 path（相对知识库根目录，如 "01 需求/登录.md"）')
@@ -603,7 +610,7 @@ export function createFishboneMcpServer(
           return text({ created: entry.path })
         }
         case 'write_document': {
-          const project = resolveProject(database, args)
+          const project = resolveProject(database, args, tool.write)
           if (!project) return fail('找不到该项目，或该项目未绑定知识库')
           const target = knowledgePath(args.path)
           if (!target) return fail('请提供 path')
@@ -630,7 +637,7 @@ export function createFishboneMcpServer(
           }
         }
         case 'append_to_document': {
-          const project = resolveProject(database, args)
+          const project = resolveProject(database, args, tool.write)
           if (!project) return fail('找不到该项目，或该项目未绑定知识库')
           const target = knowledgePath(args.path)
           if (!target) return fail('请提供 path')
@@ -658,7 +665,7 @@ export function createFishboneMcpServer(
           return text({ path: result.path, updatedAt: result.updatedAt })
         }
         case 'sync_database_design': {
-          const project = resolveProject(database, args)
+          const project = resolveProject(database, args, tool.write)
           if (!project) return fail('找不到该项目，或该项目未绑定知识库')
           const dbmlText = typeof args.dbml === 'string' ? args.dbml : ''
           const hasTables = Array.isArray(args.tables) && args.tables.length > 0
@@ -710,7 +717,7 @@ export function createFishboneMcpServer(
           return text({ path: entry.path, tables, updatedAt: entry.updatedAt, note: existing === null ? '已新建' : '已覆盖' })
         }
         case 'sync_api_design': {
-          const project = resolveProject(database, args)
+          const project = resolveProject(database, args, tool.write)
           if (!project) return fail('找不到该项目，或该项目未绑定知识库')
           const openapiText = typeof args.openapi === 'string' ? args.openapi.trim() : ''
           const hasEndpoints = Array.isArray(args.endpoints) && args.endpoints.length > 0
@@ -746,10 +753,12 @@ export function createFishboneMcpServer(
         case 'get_task_field_guide':
           begin()
           return text({ guide: TASK_FIELD_GUIDE_TEXT, fields: TASK_FIELD_NOTES, templates: { requirement: REQUIREMENT_COLLECT_TEMPLATE, bug: BUG_COLLECT_TEMPLATE } })
-        case 'list_tasks':
-          projectId = resolveProject(database, args, {requireVault:false})?.id
+        case 'list_tasks': {
+          const project = resolveDomainProject(database, args.project)
+          projectId = project.id
           begin()
-          return listTaskResults(database, args)
+          return listTaskResults(database, args, project)
+        }
         case 'get_task':
         case 'delete_task': {
           const id = (args.id as string).trim()
@@ -763,6 +772,13 @@ export function createFishboneMcpServer(
           if (kind === 'requirements') database.deleteRequirement(id)
           else database.deleteBug(id)
           return text({ deleted: true, id, kind: taskKindName(kind), title: row.title, project: taskProject(project) })
+        }
+        case 'batch_update_tasks': {
+          projectId = (args.project as string).trim()
+          begin()
+          const batch = batchUpdateTasks(database, projectId, args, options.clientId)
+          committed = batch.updatedCount > 0
+          return batch.ok ? text(batch) : fail(JSON.stringify(batch))
         }
         case 'update_task': {
           const found = findTaskRow(database, (args.id as string).trim())
@@ -790,8 +806,7 @@ export function createFishboneMcpServer(
           const fields = args.description === undefined && typeof args.raw === 'string' && args.raw.trim()
             ? { ...args, description: args.raw }
             : args
-          const project = resolveProject(database, args, { requireVault: false })
-          if (!project) return fail('找不到该项目，请先用 list_projects 查看项目名称')
+          const project = resolveDomainProject(database, args.project, { write: true })
           projectId = project.id
           begin()
           return writeTask(database, taskService, project, kind, fields, undefined, (id) => { resource = id })
@@ -803,14 +818,15 @@ export function createFishboneMcpServer(
             appVersion: currentRuntime().version,
             skills: skills.map((skill) => ({ name: skill.name, version: skill.version, sha256: skill.sha256 })),
             sidecar: skillSidecarSpec(),
-            refresh: '本地副本 frontmatter 的 version 低于这里的版本时：读 fishbone://skills/<name> 覆盖本地 SKILL.md，同时按 sidecar 约定重写侧车，然后重新读取技能再继续。',
+            refresh: '仅版本落后且侧车与本地指纹匹配时，用 fishbone://skills/<name> 更新 SKILL.md 并重写侧车；无侧车或手改只提示。',
           })
         }
         default:
           return fail(`工具未实现：${name}`)
       }
     } catch (error) {
-      if (name === 'search_knowledge' || name === 'knowledge_index_status' || name === 'search_documents') {
+      if (error instanceof ProjectSelectionError) return fail(error.message)
+      if (name === 'search_knowledge' || name === 'knowledge_index_status' || name === 'search_documents' || name === 'get_project_context') {
         // 文件系统和 SQLite 异常可能含本机绝对路径。
         return fail(`${name} 执行失败，请确认项目知识库可访问后重试`)
       }
@@ -823,7 +839,7 @@ export function createFishboneMcpServer(
     finish!(outcome, outcome === 'failed' ? undefined : resource, projectId, committedVersion,
       knowledgeOperation && { knowledgeOperation, documentPath })
     /* 写成功才通知界面重拉：用户正看着 FishBone 时 Agent 写入，不能等到切窗口才看到 */
-    if (outcome === 'succeeded' && tool.write) {
+    if (outcome === 'succeeded' && isWrite && (name !== 'batch_update_tasks' || committed)) {
       const changed = dataChangeDomain(descriptor.domain)
       if (changed) options.onDataChanged?.(changed)
     }
@@ -835,26 +851,13 @@ export function createFishboneMcpServer(
   return server
 }
 
-/**
- * 按名称 / ID 解析项目；省略 project 时取第一个候选。
- * - requireVault=true（知识库工具）：候选限定已绑定 Vault 的项目，且结果必须有 vaultRoot
- * - requireVault=false（项目 / 任务清单工具）：任意项目即可
- */
-function resolveProject(database: ProjectDatabase, args: Record<string, unknown>, options: { requireVault?: boolean } = {}) {
-  const requireVault = options.requireVault !== false
-  const projects = database.listProjects()
-  const wanted = typeof args.project === 'string' ? args.project.trim() : ''
-  const hit = wanted
-    ? projects.find((project) => project.name === wanted || project.id === wanted)
-    : projects.find((project) => (requireVault ? project.vaultRoot : true))
-  return hit && (!requireVault || hit.vaultRoot) ? hit : undefined
+/** 知识库查找沿用只读默认库；写入由工具定义决定是否必须显式指定项目。 */
+function resolveProject(database: ProjectDatabase, args: Record<string, unknown>, write = false) {
+  const project = resolveDomainProject(database, args.project, { requireVault: true, write })
+  return project.vaultRoot ? project : undefined
 }
 
-function listTaskResults(database: ProjectDatabase, args: Record<string, unknown>) {
-  const project = resolveProject(database, args, { requireVault: false })
-  if (!project || (typeof args.project === 'string' && !args.project.trim())) {
-    return fail('找不到该项目，请先用 list_projects 查看项目名称')
-  }
+function listTaskResults(database: ProjectDatabase, args: Record<string, unknown>, project: Project) {
   const kind = args.kind === undefined ? undefined : normalizeTaskKind(args.kind)
   if (kind === null) return fail('kind 只支持 requirement 或 bug')
   if (args.priority !== undefined) {

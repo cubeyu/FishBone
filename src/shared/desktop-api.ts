@@ -34,7 +34,7 @@ import type { CaptureAutoConfirm } from './capture'
 import type { VersionFilterOptions, VersionPageQuery, VersionPageResult } from './version-page'
 import type { TaskFilterOptions, TaskKind, TaskPageQuery, TaskPageResult } from './task-page'
 
-/** MCP 凭证能看到的工具范围：core 十个高频工具，full 全部 */
+/** MCP 凭证可见的工具范围与写权限独立。 */
 export type McpToolProfile = 'core' | 'full'
 
 /** 新建/编辑需求与 BUG 的输入（字段按类型可选） */
@@ -389,20 +389,23 @@ export interface DesktopApi {
       http: {
         enabled: boolean
         port: number
-        keys: ReadonlyArray<{ id: string; name: string; profile: McpToolProfile; createdAt: string; lastUsedAt: string | null; preview: string }>
+        keys: ReadonlyArray<{ id: string; name: string; profile: McpToolProfile; allowWrite: boolean; createdAt: string; lastUsedAt: string | null; preview: string }>
         url: string | null
         running: boolean
         error: string | null
       }
       configPath: string
-      skills: ReadonlyArray<{ name: string; description: string; version: number }>
+      /** 内容指纹用于识别版本号相同、但内置入口发生变化的构建。 */
+      skills: ReadonlyArray<{ name: string; description: string; version: number; sha256: string }>
       tools: ReadonlyArray<{ name: string; description: string; write: boolean; group: string; params?: ReadonlyArray<{ name: string; description: string; required?: boolean }> }>
       groups: ReadonlyArray<{ id: string; label: string }>
       /** 核心档包含的工具名：界面与接入话术据此说明档位范围 */
       coreToolNames: ReadonlyArray<string>
     }>
     setConfig(patch: { enabled?: boolean; allowWrite?: boolean; http?: { enabled?: boolean; port?: number } }): Promise<{ enabled: boolean; allowWrite: boolean }>
-    addKey(name: string, profile?: McpToolProfile): Promise<{ id: string; name: string; token: string }>
+    addKey(name: string, profile?: McpToolProfile, allowWrite?: boolean): Promise<{ id: string; name: string; token: string }>
+    /** false 固定只读，true 跟随总开关。 */
+    setKeyWrite(id: string, allowWrite: boolean): Promise<{ ok?: true; error?: string }>
     /** 切换凭证的工具档位：core 只看高频工具，full 看全部 */
     setKeyProfile(id: string, profile: McpToolProfile): Promise<{ ok?: true; profile?: McpToolProfile; error?: string }>
     renameKey(id: string, name: string): Promise<{ ok?: true; error?: string }>
@@ -410,12 +413,18 @@ export interface DesktopApi {
     deleteKey(id: string): Promise<{ ok?: true; error?: string }>
     copyKey(id: string): Promise<{ token: string }>
     /** 本机已安装的技能副本：默认扫 ~/.claude、~/.codex、~/.agents、~/.cursor 四个技能目录 */
-    installedSkills(): Promise<{
+    installedSkills(bundledOnly?: boolean): Promise<{
       roots: ReadonlyArray<SkillInstallRootInfo>
       items: ReadonlyArray<InstalledSkillInfo>
+      /** 存在无法安全读取的目录或副本时显示对应的宿主名称。 */
+      skipped: ReadonlyArray<string>
     }>
-    /** 覆盖一份副本；force 用于没有安装凭据或被手改过的副本（界面先确认再传） */
-    updateInstalledSkill(rootId: string, name: string, force?: boolean): Promise<
+    /** 批量和单份都带列表快照指纹；force 只用于用户逐项确认覆盖。 */
+    updateInstalledSkill(rootId: string, name: string, force: boolean, expectedSha256: string): Promise<
+      { ok: true; item?: InstalledSkillInfo } | { error: string }
+    >
+    /** 用户逐份确认后只修复既有安装记录，禁止用修复授权替换正文。 */
+    repairSkillReceipt(rootId: string, name: string, expectedSha256: string, expectedReceiptSha256: string): Promise<
       { ok: true; item?: InstalledSkillInfo } | { error: string }
     >
   }

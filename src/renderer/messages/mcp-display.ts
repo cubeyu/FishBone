@@ -244,6 +244,12 @@ const toolDisplay: Readonly<Record<string, {
     "summary": "List project IDs, names, categories, supported devices, and descriptions. Local paths are not returned.",
     "params": {}
   },
+  "get_project_context": {
+    "summary": "Read project background, task counts, version summaries, and knowledge base overview; use list_tasks or search_knowledge for content.",
+    "params": {
+      "project": "Project ID or unique name; no default project is selected automatically."
+    }
+  },
   "create_project": {
     "summary": "Create a project with optional description, category, and supported devices. Use default storage unless a folder is specified; link the knowledge base in the app.",
     "params": {
@@ -257,7 +263,7 @@ const toolDisplay: Readonly<Record<string, {
   "update_project": {
     "summary": "Update supplied project fields, icon, or metadata. Folder and knowledge base bindings are managed in the app.",
     "params": {
-      "project": "Project name or ID; defaults to the first project with a linked knowledge base.",
+      "project": "Project ID or unique name; required for writes with multiple projects. Reads default to the first project with a linked knowledge base.",
       "name": "New project name; omitted fields remain unchanged.",
       "description": "New project description; omitted fields remain unchanged.",
       "category": "New project category; omit to keep it, or use an empty string to clear it.",
@@ -273,7 +279,7 @@ const toolDisplay: Readonly<Record<string, {
   "get_organization_rules": {
     "summary": "Read document placement rules, folder creation policy, and visible knowledge base groups before organizing documents.",
     "params": {
-      "project": "Project name or ID; defaults to the first project with a linked knowledge base."
+      "project": "Project ID or unique name; required for writes with multiple projects. Reads default to the first project with a linked knowledge base."
     }
   },
   "get_document_guide": {
@@ -285,7 +291,7 @@ const toolDisplay: Readonly<Record<string, {
   "audit_documents": {
     "summary": "Scan documents for missing metadata, tables, empty content, staleness, duplicate headings, and broken wiki links without changing files.",
     "params": {
-      "project": "Project name or ID; defaults to the first project with a linked knowledge base.",
+      "project": "Project ID or unique name; required for writes with multiple projects. Reads default to the first project with a linked knowledge base.",
       "staleDays": "Days since the last verification before a document is considered stale; defaults to 180.",
       "limit": "Maximum number of documents to scan; defaults to 200."
     }
@@ -293,13 +299,13 @@ const toolDisplay: Readonly<Record<string, {
   "list_documents": {
     "summary": "List the accessible knowledge base directory; writable=false means MCP cannot write the item.",
     "params": {
-      "project": "Project name or ID; defaults to the first project with a linked knowledge base."
+      "project": "Project ID or unique name; required for writes with multiple projects. Reads default to the first project with a linked knowledge base."
     }
   },
   "read_document": {
     "summary": "Read a document in full or by source-line range, optionally checking its revision. Read-locked files are treated as absent.",
     "params": {
-      "project": "Project name or ID; defaults to the first project with a linked knowledge base.",
+      "project": "Project ID or unique name; required for writes with multiple projects. Reads default to the first project with a linked knowledge base.",
       "path": "Document path relative to this project's knowledge base root.",
       "offset": "First source line to read, inclusive and starting at 1. If only limit is supplied, start at line 1.",
       "limit": "Maximum lines to read; if only offset is supplied, read at most 200 lines.",
@@ -309,7 +315,7 @@ const toolDisplay: Readonly<Record<string, {
   "search_documents": {
     "summary": "Find case-insensitive literal text in readable Markdown documents; returns at most 30 documents.",
     "params": {
-      "project": "Project name or ID; defaults to the first project with a linked knowledge base.",
+      "project": "Project ID or unique name; required for writes with multiple projects. Reads default to the first project with a linked knowledge base.",
       "query": "Search keyword."
     }
   },
@@ -337,14 +343,14 @@ const toolDisplay: Readonly<Record<string, {
   "create_folder": {
     "summary": "Create a knowledge base folder after checking organization rules; write-locked targets reject creation.",
     "params": {
-      "project": "Project name or ID; defaults to the first project with a linked knowledge base.",
+      "project": "Project ID or unique name; required for writes with multiple projects. Reads default to the first project with a linked knowledge base.",
       "path": "Folder path relative to the knowledge base root; nested folders are supported."
     }
   },
   "create_document": {
     "summary": "Create a knowledge base document after checking organization rules and the directory; use only when the user requests saving a document.",
     "params": {
-      "project": "Project name or ID; defaults to the first project with a linked knowledge base.",
+      "project": "Project ID or unique name; required for writes with multiple projects. Reads default to the first project with a linked knowledge base.",
       "path": "Path relative to the knowledge base root; follow the organization rules for group folders.",
       "content": "Document content."
     }
@@ -352,7 +358,7 @@ const toolDisplay: Readonly<Record<string, {
   "write_document": {
     "summary": "Replace an entire document, optionally checking its revision. Write-locked documents reject writes; use append_to_document to retain existing text.",
     "params": {
-      "project": "Project name or ID; defaults to the first project with a linked knowledge base.",
+      "project": "Project ID or unique name; required for writes with multiple projects. Reads default to the first project with a linked knowledge base.",
       "path": "Path relative to the knowledge base root.",
       "content": "Document content.",
       "expectedRevision": "Optional revision from read_document; reject the write if the on-disk revision has changed to prevent overwriting concurrent edits."
@@ -361,7 +367,7 @@ const toolDisplay: Readonly<Record<string, {
   "append_to_document": {
     "summary": "Append content to a document with automatic blank-line separation; write-locked documents reject writes.",
     "params": {
-      "project": "Project name or ID; defaults to the first project with a linked knowledge base.",
+      "project": "Project ID or unique name; required for writes with multiple projects. Reads default to the first project with a linked knowledge base.",
       "path": "Path relative to the knowledge base root.",
       "content": "Document content."
     }
@@ -369,7 +375,7 @@ const toolDisplay: Readonly<Record<string, {
   "move_document": {
     "summary": "Move a document or folder to an appropriate knowledge base group. Check locks and present a move plan before a batch move.",
     "params": {
-      "project": "Project name or ID; defaults to the first project with a linked knowledge base.",
+      "project": "Project ID or unique name; required for writes with multiple projects. Reads default to the first project with a linked knowledge base.",
       "from": "Source document or folder path.",
       "to": "Destination folder (keeps the original filename), or a complete destination path."
     }
@@ -377,14 +383,14 @@ const toolDisplay: Readonly<Record<string, {
   "delete_document": {
     "summary": "Move a document or folder to the vault's .trash for recovery, only when deletion is requested. Locked content prevents deletion.",
     "params": {
-      "project": "Project name or ID; defaults to the first project with a linked knowledge base.",
+      "project": "Project ID or unique name; required for writes with multiple projects. Reads default to the first project with a linked knowledge base.",
       "path": "Document or folder path relative to the knowledge base root."
     }
   },
   "sync_database_design": {
     "summary": "Save database structure as DBML for table and relationship views. Read migrations, ORM models, or SQL first; preserve existing handwritten DBML notes.",
     "params": {
-      "project": "Project name or ID; defaults to the first project with a linked knowledge base.",
+      "project": "Project ID or unique name; required for writes with multiple projects. Reads default to the first project with a linked knowledge base.",
       "name": "Database name and filename without an extension; defaults to schema. Use one .dbml file per database and different names for multiple databases.",
       "path": "Optional .dbml path relative to the knowledge base root. Otherwise, use get_organization_rules for the folder and name for the filename.",
       "dbml": "Complete DBML text. For an existing .dbml file, read it first, edit Table/Ref declarations, and send the complete text back to preserve handwritten notes.",
@@ -397,7 +403,7 @@ const toolDisplay: Readonly<Record<string, {
   "sync_api_design": {
     "summary": "Save an OpenAPI/Swagger document or endpoint definitions to the knowledge base for API browsing; the same path is replaced on repeat calls.",
     "params": {
-      "project": "Project name or ID; defaults to the first project with a linked knowledge base.",
+      "project": "Project ID or unique name; required for writes with multiple projects. Reads default to the first project with a linked knowledge base.",
       "name": "Optional filename prefix; defaults to openapi and is saved as <name>.openapi.yaml.",
       "path": "Optional target path relative to the knowledge base root (.yaml, .yml, or .json); otherwise, use get_organization_rules.",
       "openapi": "Complete OpenAPI 3.x or Swagger 2.0 document in JSON or YAML; supply either openapi or endpoints. JSON is serialized and YAML is preserved as supplied.",
@@ -497,6 +503,15 @@ const toolDisplay: Readonly<Record<string, {
       "expectedStatus": "Optional current status from get_task; reject the update if it no longer matches to protect concurrent status changes."
     }
   },
+  "batch_update_tasks": {
+    "summary": "Preview batch changes to task status, category, requirement priority, or bug severity. After user confirmation, commit with the same credential, original arguments, and preview token; conflicts cancel the whole batch.",
+    "params": {
+      "project": "Project ID returned by list_projects; project names are not accepted.",
+      "mode": "Defaults to preview (also available with read-only access). Write only with explicit commit after user confirmation.",
+      "previewToken": "Commit only: single-use token returned by preview; valid for 10 minutes.",
+      "items": "1–20 items with unique task IDs. Each item must specify at least one changed field; include expectedStatus when known."
+    }
+  },
   "delete_task": {
     "summary": "Delete a requirement or bug only when requested; deleting a requirement removes its idea links.",
     "params": {
@@ -504,12 +519,12 @@ const toolDisplay: Readonly<Record<string, {
     }
   },
   "propose_capture": {
-    "summary": "Submit a requirement, bug, idea, or document to the confirmation popup. Auto-confirmation follows settings (default 5 seconds); submission is not confirmation. Do not submit duplicates.",
+    "summary": "Submit a requirement, bug, idea, or document to the confirmation popup. Auto-confirmation follows settings (default 5 seconds); check get_proposal_status and do not submit duplicates.",
     "params": {
       "kind": "Capture type: requirement, bug, inspiration, or document.",
       "title": "Title, preferably no more than 30 characters: a verb and capability for requirements, or a condition and symptom for bugs.",
       "summary": "2–5 sentences covering context, conclusion, and acceptance criteria; for bugs, include the symptom, reproduction, and expected behavior.",
-      "project": "Project name or ID. Leave blank to use the default project.",
+      "project": "Target project ID or unique name; may be omitted when there is only one project.",
       "docGroup": "Documents only: knowledge base group name; defaults to the requirements-description group.",
       "priority": "Requirements only: priority.",
       "severity": "Bugs only: severity.",
@@ -521,18 +536,24 @@ const toolDisplay: Readonly<Record<string, {
     }
   },
   "propose_close": {
-    "summary": "Propose closing a completed or dropped task. Status changes only after confirmation. Prefer taskId or use taskQuery.",
+    "summary": "Propose closing a completed or dropped task. Status changes only after manual confirmation; prefer taskId or a unique query, then check get_proposal_status.",
     "params": {
       "taskId": "ID of the saved task; preferred over a keyword query.",
-      "taskQuery": "Task title keywords when taskId is unavailable.",
+      "taskQuery": "Task title keywords when taskId is unavailable; must identify a unique task.",
       "project": "FishBone project name or ID to narrow the search.",
       "status": "auto marks requirements as done and bugs as verified; an explicit status may also be supplied.",
-      "title": "Task title displayed on the confirmation card.",
+      "title": "Legacy client field; the confirmation card always displays the actual task title.",
       "summary": "Optional reason for closing or completion notes.",
       "source": "Submitter name, such as DSH or Claude Code.",
       "sessionKey": "Submitter session identifier."
     }
   },
+  "get_proposal_status": {
+    "summary": "Check pending, approved, dismissed, or failed using the original credential and proposalId. Only approved confirms a saved record; the latest 200 processed receipts are retained.",
+    "params": {
+      "proposalId": "proposalId returned when proposing capture or closure."
+    }
+  }
 }
 
 /** 根据分组 ID 和原文返回展示标签；中文及未知 ID 原样返回 original。 */

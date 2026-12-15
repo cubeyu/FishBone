@@ -93,9 +93,12 @@ FishBone 是给**个人开发者**用的多项目管理工作台。它把项目�
 
 FishBone 在本地开一个 MCP HTTP 端点（Streamable HTTP，只监听 `127.0.0.1`，需要 Bearer 令牌），Claude Code、Codex、Cursor、DSH 等客户端用同一个 URL 接入，不再各自拉起进程。
 
-- 在「设置 → MCP」开启服务、生成令牌；「允许写入」默认关闭，打开后 Agent 才能改动数据。
-- MCP **不返回本机绝对路径**：知识库工具全部用「项目 + 相对路径」定位；删除类操作移入 Vault 的 `.trash`。
-- 收录提议先进入**右上角确认浮窗**：`propose_capture` / `propose_close` 把讨论结论送到主窗口，倒计时结束自动确认（默认 5 秒；可在设置 → 常规 → Agent 收录里调整或关闭），期间可以编辑内容或忽略。
+- 在「设置 → 集成 → MCP 与技能」开启服务、生成凭证。核心档面向日常查询与收录，全部档包含批量维护。全局和凭证都允许写入时才能修改数据。
+- 升级 FishBone 并重启后，MCP 随客户端更新。地址和凭证未变时，不必重新配置。首次启动或客户端版本、内置入口变化时，FishBone 只读核对默认目录下的同名技能；有落后副本或可修复记录时，设置入口会提示。
+- 在「概览 → 检查兼容性」复查本机服务与安装副本。选「全部更新」后，按成功名单重连 MCP 并开启新会话。手改或来源不明的副本不参与批量更新，确认「覆盖」前先保留自定义内容。检查结果不代表外部 Agent 已经连接或加载新工具。
+- `get_project_context` 按项目 ID 或唯一名称概览任务状态、活跃和最近发布的版本（各最多 3 条）及知识库可见文件数。知识库工具用「项目 + 相对路径」定位；文档删除移入 Vault 的 `.trash`。
+- 全部档 `batch_update_tasks` 默认预览同项目最多 20 条任务的状态、分类、优先级或严重程度。Agent 应先展示差异，等用户确认后再以原凭证、原条目、`mode: "commit"` 和一次性 `previewToken` 提交。预览不等于授权，服务端复核权限与快照，冲突整批取消。详见[批量操作](skills/fishbone-skills/references/maintenance.md)。
+- `propose_capture` 送到确认浮窗，可按设置自动确认；`propose_close` 需要手动确认。用原凭证和 `proposalId` 调用 `get_proposal_status` 查询结果，只有 `approved` 表示已写入。
 - 「设置 → 集成 → 知识库权限」可以按文件 / 文件夹加「禁止读取」「禁止写入」两把锁，文件夹锁对子项继承，只约束 MCP。
 
 | 工具分组 | 能力 |
@@ -134,7 +137,18 @@ claude mcp add --transport http fishbone http://127.0.0.1:47821/mcp \
 - 端点只绑定 `127.0.0.1`，不接受局域网连接；请求必须带 Bearer 令牌，非本机 `Origin` / `Host` 直接拒绝。
 - 单次请求体上限 2 MiB，超出返回 413；请求 30s、请求头 10s 超时，最多 32 个并发会话。
 - 改端口或点「重置」换令牌后端点会自动重建，旧客户端需要更新配置。
-- 随 App 打包的技能通过 MCP resources 暴露为 `fishbone://skills/<name>`，Agent 读取后自行写入宿主技能目录。
+- 随 App 打包的技能通过 MCP resources 暴露为 `fishbone://skills/<name>`，专题按需读取。「全部更新」只处理安装记录的技能名、版本和 SHA-256 均与本地入口匹配的落后副本。页面打开后入口有变化会跳过；记录不符须逐项确认。
+- 「修复记录」只适用于正文与内置入口完全一致、已有可解析的同名 `.fishbone-skill.json` 且记录不符的副本。逐份确认后仅更新安装记录，不改 `SKILL.md`，无需因修复重连。确认期间正文或记录变化会拒绝写入。无记录的手装副本不会被自动接管；无法核对的链接、共享文件或目录会单独提示。
+
+开发者可在桌面端源码目录运行 `pnpm doctor:agent`（Python 3.11+，仅标准库）。诊断只读本机文件，不访问服务，不输出凭证、路径或私有角色名。`models.source` 指明使用的角色说明表来自工作区、Codex 用户目录还是指定文件；`fields` 仅标记模型名或推理档位差异。可用 `--agents-doc` 在临时说明副本上复验，不必修改实际角色配置。
+
+检查运行中的能力时，提供脱敏的 `tools/list`、`get_skill_manifest` JSON 结果及对应档位：`pnpm doctor:agent --tools-list tools.json --manifest manifest.json --profile full`（核心档用 `core`）。不要提供客户端配置、令牌或请求头。
+
+- `workspaceVersion` 是开发版，`snapshotVersion` 来自提供的客户端清单。无清单时仅对照开发版；坏快照不会回退到开发版。缺少工具快照时能力为 `unknown`，注册状态不代表在线。
+- `state` 对比技能正文和所选基准；`receipt` 单独对比本地安装记录和正文。`current` 与 `mismatch` 可以同时出现，不代表正文需要升级。不要擅自补写安装记录以获得自动覆盖权限。
+- `aliases` 是同一文件的额外入口，`variants` 是同名独立副本的不同正文数量。多宿主独立安装可能是有意的，不按名称删除。`partial` 表示扫描不完整。
+
+`pnpm verify:agent` 在临时目录验证诊断和脱敏。构建后用 `pnpm verify:mcp-native` 在隔离的 Electron 配置中验证安装记录、批量更新和撤权。
 
 </details>
 
@@ -212,7 +226,7 @@ cd "$SQLDIR" && npm_config_runtime=electron npm_config_target=39.8.10 \
 | `⌘Z` | 撤销编辑（编辑态） |
 | `Esc` | 关闭当前弹层 |
 
-技能同步：`pnpm skills:sync` 把仓库 `skills/` 同步到 `~/.agents/skills`；`pnpm verify:skills` 检查工具名漂移。
+技能同步：`pnpm skills:sync` 只补缺少的 `SKILL.md`，已有副本不覆盖，遇到目录链接、入口链接或共享入口会报出并跳过。开发验收时将 `FISHBONE_SKILLS_DIR` 指向同一个临时目录，依次执行 `pnpm skills:sync` 和 `pnpm verify:skills`，避免把开发版装进日常使用的宿主。
 
 </details>
 

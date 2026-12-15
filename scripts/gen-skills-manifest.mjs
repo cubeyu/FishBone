@@ -53,7 +53,20 @@ function readSkills() {
       problems.push(`${entry.name}：frontmatter 缺少 version（需为 ≥1 的整数）`)
       continue
     }
-    skills.push({ name: entry.name, version, sha256: sha256(text) })
+    // 专题单列指纹：入口 sha256 与安装侧车保持原语义，不要求本地安装专题。
+    const references = []
+    const names = [...new Set([...text.matchAll(/fishbone:\/\/skills\/[a-z0-9-]+\/references\/([a-z0-9-]+\.md)/g)]
+      .map((match) => match[1]))].sort()
+    for (const name of names) {
+      const reference = path.join(skillsRoot, entry.name, 'references', name)
+      try {
+        if (!fs.lstatSync(reference).isFile() || fs.lstatSync(reference).isSymbolicLink()) throw new Error('不是普通文件')
+        references.push({ file: `references/${name}`, sha256: sha256(fs.readFileSync(reference, 'utf8')) })
+      } catch {
+        problems.push(`${entry.name}：专题 references/${name} 缺失或不是普通文件`)
+      }
+    }
+    skills.push({ name: entry.name, version, sha256: sha256(text), ...(references.length ? { references } : {}) })
   }
   return { skills: skills.sort((a, b) => a.name.localeCompare(b.name)), problems }
 }
@@ -74,6 +87,7 @@ function sameSkills(left, right) {
   return left.every((item, index) => {
     const other = right[index]
     return item.name === other.name && item.version === other.version && item.sha256 === other.sha256
+      && JSON.stringify(item.references ?? []) === JSON.stringify(other.references ?? [])
   })
 }
 
@@ -108,6 +122,9 @@ if (problems.length > 0) {
       }
       if (skill.sha256 !== before.sha256 || skill.version !== before.version) {
         stale.push(`${skill.name}：已到 v${skill.version}，manifest 还记着 v${before.version}`)
+      }
+      if (JSON.stringify(skill.references ?? []) !== JSON.stringify(before.references ?? [])) {
+        stale.push(`${skill.name}：专题指纹与 manifest 不一致`)
       }
     }
     for (const name of previous.keys()) stale.push(`${name}：manifest 里有但技能文件已不存在`)

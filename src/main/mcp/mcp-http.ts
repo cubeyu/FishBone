@@ -136,6 +136,8 @@ export async function startMcpHttpServer(
     const server = createFishboneMcpServer(deps.database, deps.vault, deps.vaultPermissions, {
       skillsDir: deps.skillsDir,
       clientName: key.name,
+      clientId: key.id,
+      allowWrite: key.allowWrite,
       toolProfile: key.profile,
       defaultProjectDir: deps.defaultProjectDir,
       onDataChanged: deps.onDataChanged,

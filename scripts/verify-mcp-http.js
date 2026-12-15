@@ -2,7 +2,7 @@
 
 /* 本地 HTTP 端点端到端断言：node scripts/verify-mcp-http.js（需先 build） */
 const assert = require('node:assert/strict')
-const { CORE_TOOL_NAMES } = require('../dist/main/mcp/mcp-tools.js')
+const { CORE_TOOL_NAMES, MCP_TOOLS } = require('../dist/main/mcp/mcp-tools.js')
 const fs = require('node:fs/promises')
 const os = require('node:os')
 const path = require('node:path')
@@ -52,7 +52,7 @@ async function main() {
       keys: [
         // 没有 profile 的是旧配置：必须按 full 处理，升级不能悄悄收走已接入的工具
         { id: 'k_primary', name: '主客户端', token, createdAt: '2026-12-02T00:00:00.000Z', lastUsedAt: null },
-        { id: 'k_second', name: '第二客户端', token: secondToken, createdAt: '2026-12-02T00:00:00.000Z', lastUsedAt: null },
+        { id: 'k_second', name: '第二客户端', token: secondToken, allowWrite: false, createdAt: '2026-12-02T00:00:00.000Z', lastUsedAt: null },
         { id: 'k_core', name: '核心档客户端', token: coreToken, profile: 'core', createdAt: '2026-12-02T00:00:00.000Z', lastUsedAt: null },
       ],
     },
@@ -98,13 +98,12 @@ async function main() {
     const secondClient = new Client({ name: 'fishbone-http-verification-2', version: '1.0.0' })
     await secondClient.connect(second, { timeout })
     const secondTools = await secondClient.listTools({}, { timeout })
-    await secondClient.close()
 
     const { tools } = await client.listTools({}, { timeout })
     const listedNames = tools.map((tool) => tool.name).sort()
     assert.deepEqual(secondTools.tools.map((tool) => tool.name).sort(), listedNames, '第二条凭证应看到同一套工具')
-    assert.equal(listedNames.length, 51, '端点应暴露全部 51 个工具')
-    for (const name of ['search_knowledge', 'knowledge_index_status', 'outline_document', 'get_skill_manifest']) assert.ok(listedNames.includes(name))
+    assert.deepEqual(listedNames, MCP_TOOLS.map(tool => tool.name).sort(), '端点必须暴露完整工具清单')
+    for (const name of ['search_knowledge', 'knowledge_index_status', 'outline_document', 'get_skill_manifest', 'get_proposal_status']) assert.ok(listedNames.includes(name))
     assert.ok(tools.every((tool) => tool.description?.trim()), '每个工具都要有描述')
 
     // 核心档：tools/list 只给高频工具，档位外调用要返回明确出口而不是「未知工具」
@@ -113,12 +112,15 @@ async function main() {
     await coreClient.connect(coreTransport, { timeout })
     const coreTools = (await coreClient.listTools({}, { timeout })).tools.map((tool) => tool.name).sort()
     assert.deepEqual(coreTools, [...CORE_TOOL_NAMES].sort(), '核心档只暴露 CORE_TOOL_NAMES')
+    assert.ok(coreTools.includes('get_project_context'))
+    assert.ok(!coreTools.includes('batch_update_tasks'))
+    assert.equal(tools.find(tool => tool.name === 'batch_update_tasks').annotations.readOnlyHint, false)
+    assert.equal(tools.find(tool => tool.name === 'get_project_context').annotations.readOnlyHint, true)
     const blocked = await coreClient.callTool({ name: 'create_document', arguments: {} }, undefined, { timeout })
     assert.equal(blocked.isError, true, '档位外工具应被拒绝')
     assert.match(blocked.content[0].text, /不在当前凭证的「核心」档/, '拒绝理由要说清怎么切档')
     const coreGuide = await coreClient.callTool({ name: 'get_task_field_guide', arguments: {} }, undefined, { timeout })
     assert.notEqual(coreGuide.isError, true, '核心档内工具照常可用')
-    await coreClient.close()
 
     // Sequential requests should release their slots and never exhaust the 32-request limit.
     for (let i = 0; i < 40; i++) {
@@ -127,6 +129,8 @@ async function main() {
       assert.deepEqual(projects.structuredContent ?? JSON.parse(projects.content[0].text), [])
     }
 
+    const rules = await client.callTool({ name: 'get_organization_rules', arguments: {} }, undefined, { timeout })
+    assert.notEqual(rules.isError, true, '没有项目时仍能读取通用组织规则')
     const guide = await client.callTool({ name: 'get_document_guide', arguments: { type: 'api' } }, undefined, { timeout })
     const text = guide.content.filter((item) => item.type === 'text').map((item) => item.text).join('\n')
     /* 接口规范已改成「OpenAPI 存结构，Markdown 只写约定」：结构不再手抄成 Markdown 表格 */
@@ -161,10 +165,40 @@ async function main() {
     const config = JSON.parse(await fs.readFile(configPath, 'utf8'))
     await fs.writeFile(configPath, JSON.stringify({ ...config, allowWrite: true }))
 
+    // 全局允许并不意味着每个客户端都能写；只读凭证仍应可读、可查回执。
+    for (const [name, args] of [['create_project', input], ['propose_capture', { kind: 'bug', title: '拒绝入队', summary: '只读' }]]) {
+      const denied = await secondClient.callTool({ name, arguments: args }, undefined, { timeout })
+      assert.equal(denied.isError, true)
+      assert.match(denied.content[0].text, /凭证.*只读/)
+    }
+    await assert.rejects(fs.stat(customStorage), { code: 'ENOENT' })
+    assert.notEqual((await secondClient.callTool({ name: 'list_projects', arguments: {} }, undefined, { timeout })).isError, true)
+
     const created = await createProject(input)
     assert.notEqual(created.isError, true, created.content[0].text)
     const project = JSON.parse(created.content[0].text)
     assert.equal(project.directory, path.join(customStorage, input.name), '省略 directory 时采用客户端默认存储目录')
+    // 真实 HTTP 每次请求创建独立 server，预览必须能跨请求复核，不能通过换凭证提交。
+    const callJson = async (peer, name, args) => {
+      const reply = await peer.callTool({ name, arguments: args }, undefined, { timeout })
+      assert.notEqual(reply.isError, true, reply.content[0].text)
+      return JSON.parse(reply.content[0].text)
+    }
+    const task = await callJson(client, 'create_task', { project: project.id, kind: 'bug', title: '跨请求验证', status: 'open' })
+    const batch = { project: project.id, items: [{ id: task.id, status: 'in_progress', expectedStatus: 'open' }] }
+    const plan = await callJson(client, 'batch_update_tasks', batch)
+    assert.ok(plan.previewToken)
+    const commit = { ...batch, mode: 'commit', previewToken: plan.previewToken }
+    assert.ok((await callJson(secondClient, 'batch_update_tasks', batch)).previewToken)
+    assert.match((await secondClient.callTool({ name: 'batch_update_tasks', arguments: commit })).content[0].text, /只读/)
+    assert.match((await coreClient.callTool({ name: 'batch_update_tasks', arguments: batch })).content[0].text, /核心/)
+    assert.equal((await callJson(coreClient, 'get_project_context', { project: project.name })).bugs.byStatus.open, 1)
+    assert.equal((await callJson(client, 'batch_update_tasks', commit)).updatedCount, 1)
+    assert.equal((await callJson(coreClient, 'get_project_context', { project: project.id })).bugs.byStatus.in_progress, 1)
+    assert.equal((await client.callTool({ name: 'batch_update_tasks', arguments: commit })).isError, true)
+    assert.equal((await client.callTool({ name: 'get_project_context', arguments: {} })).isError, true)
+    await secondClient.close()
+    await coreClient.close()
     const manifestPath = path.join(project.directory, '.fishbone', 'project.json')
     const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'))
     assert.equal(manifest.id, project.id)

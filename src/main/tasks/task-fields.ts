@@ -74,13 +74,13 @@ export function resolveStatus(kind: TaskKind, raw: string): string | null {
 function resolvePriority(raw: string): string | null {
   const value = raw.trim()
   if (!value) return null
-  return PRIORITY_INDEX.byValue.get(value.toLowerCase()) ?? PRIORITY_INDEX.byLabel.get(value) ?? PRIORITY_ALIASES[value] ?? null
+  return PRIORITY_INDEX.byValue.get(value.toLowerCase()) ?? PRIORITY_INDEX.byLabel.get(value) ?? (Object.hasOwn(PRIORITY_ALIASES, value) ? PRIORITY_ALIASES[value] : null)
 }
 
 function resolveSeverity(raw: string): string | null {
   const value = raw.trim()
   if (!value) return null
-  return SEVERITY_INDEX.byValue.get(value.toLowerCase()) ?? SEVERITY_INDEX.byLabel.get(value) ?? SEVERITY_ALIASES[value] ?? null
+  return SEVERITY_INDEX.byValue.get(value.toLowerCase()) ?? SEVERITY_INDEX.byLabel.get(value) ?? (Object.hasOwn(SEVERITY_ALIASES, value) ? SEVERITY_ALIASES[value] : null)
 }
 
 function resolveReproRate(raw: string): string | null {

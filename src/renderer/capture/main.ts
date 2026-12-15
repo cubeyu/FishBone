@@ -1,7 +1,8 @@
 import type {
-  CaptureDraft, CaptureItem, CapturePreloadApi, CaptureState, CloseDraft,
+  CaptureItem, CapturePreloadApi, CaptureState,
 } from '../../shared/capture'
-import { getLocale, messages, subscribeLocale } from '../i18n'
+import { BUG_STATUS_OPTIONS, REQUIREMENT_STATUS_OPTIONS, optionLabel } from '../../shared/task-enums'
+import { enumLabel, getLocale, messages, subscribeLocale } from '../i18n'
 import { companionMessages } from '../messages/companions'
 
 declare global {
@@ -33,19 +34,18 @@ let state: CaptureState = {
   autoConfirm: { enabled: true, seconds: DEFAULT_AUTO_CONFIRM_SECONDS },
 }
 let selectedId: string | undefined
-let draft: CaptureDraft | undefined
-let closeDraft: CloseDraft | undefined
+/** 唯一可编辑的字段；身份、类型与状态由主进程保存。 */
+let draft: { summary: string } | undefined
 let renderedId: string | undefined
 let busy = false
-/** 错误在展示时取译文；主进程返回的原始错误保持原样。 */
-let error: (() => string) | undefined
+/** 按提议隔离失败，翻页后仍阻止该条自动重试。 */
+const failures = new Map<string, () => string>()
 let autoLabel: HTMLElement | null = null
 let autoTimer: number | undefined
 let autoRemaining = DEFAULT_AUTO_CONFIRM_SECONDS
 let autoSeconds = DEFAULT_AUTO_CONFIRM_SECONDS
 let autoItemId: string | undefined
 let autoPaused = false
-let autoDisabled = false
 let resizeFrame = 0
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -71,30 +71,14 @@ function syncDraft(item: CaptureItem | undefined): void {
   if (!item) {
     renderedId = undefined
     draft = undefined
-    closeDraft = undefined
     return
   }
-  if (renderedId === item.id && (draft || closeDraft)) return
+  if (renderedId === item.id) return
   renderedId = item.id
   selectedId = item.id
   if (item.action === 'capture') {
-    draft = {
-      kind: item.kind,
-      title: item.title,
-      summary: item.summary,
-      project: item.project ?? '',
-      docGroup: item.docGroup ?? '',
-    }
-    closeDraft = undefined
+    draft = { summary: item.summary }
   } else {
-    closeDraft = {
-      taskId: item.taskId,
-      taskQuery: item.taskQuery,
-      project: item.project,
-      status: item.status ?? 'auto',
-      title: item.title,
-      summary: item.summary,
-    }
     draft = undefined
   }
 }
@@ -111,7 +95,7 @@ function kindBadge(item: CaptureItem): HTMLElement {
   const box = el('span', 'kind')
   const dot = el('span', 'dot')
   dot.dataset.kind = item.action === 'close' ? 'close' : item.kind
-  box.append(dot, localized(el('span'), () => item.action === 'close' ? t('close') : t(item.kind)))
+  box.append(dot, localized(el('span'), () => item.action === 'close' ? t(item.taskKind === 'bug' ? 'closeBug' : item.taskKind === 'requirement' ? 'closeRequirement' : 'closeTask') : t(item.kind)))
   return box
 }
 
@@ -122,8 +106,8 @@ function head(item: CaptureItem | undefined): HTMLElement {
   const meta = el('div', 'meta')
   if (item) meta.append(kindBadge(item))
   if (item) {
-    const project = localized(el('span', 'project'), () => item.project || t('defaultProject')) // 项目原值不翻译。
-    localized(project, () => item.project || t('defaultProject'), 'title')
+    const project = localized(el('span', 'project'), () => item.projectName || t('missingProject'))
+    localized(project, () => item.projectName || t('missingProject'), 'title')
     meta.append(project)
   }
   box.append(meta)
@@ -131,6 +115,7 @@ function head(item: CaptureItem | undefined): HTMLElement {
 }
 
 function select(index: number): void {
+  if (busy) return
   const item = state.pending[index]
   if (!item) return
   selectedId = item.id
@@ -144,11 +129,13 @@ function nav(item: CaptureItem): HTMLElement | null {
   const index = Math.max(0, indexOf(item))
   const prev = el('button', 'nav-button', '‹')
   prev.type = 'button'
+  prev.disabled = busy || index === 0
   localized(prev, () => t('previous'), 'aria-label')
   prev.addEventListener('click', () => select(Math.max(0, index - 1)))
   const count = el('span', 'count', `${index + 1}/${state.pending.length}`)
   const next = el('button', 'nav-button', '›')
   next.type = 'button'
+  next.disabled = busy || index === state.pending.length - 1
   localized(next, () => t('next'), 'aria-label')
   next.addEventListener('click', () => select(Math.min(state.pending.length - 1, index + 1)))
   box.append(prev, count, next)
@@ -162,9 +149,9 @@ function actions(item: CaptureItem, parent: HTMLElement): void {
   later.type = 'button'
   later.disabled = busy
   later.addEventListener('click', () => { void dismiss(item.id) })
-  const save = localized(el('button', 'button primary'), () => busy ? t('saving') : item.action === 'close' ? t('confirmClose') : t('confirmCapture'))
+  const save = localized(el('button', 'button primary'), () => t(busy ? 'saving' : item.action === 'close' ? 'confirmClose' : 'confirmCapture'))
   save.type = 'button'
-  save.disabled = busy
+  save.disabled = busy || item.interrupted === true || (item.action === 'close' && !canClose(item))
   save.addEventListener('click', () => { void approve(item.id) })
   footer.append(later, save)
 
@@ -177,7 +164,7 @@ function actions(item: CaptureItem, parent: HTMLElement): void {
 
 function paintAuto(): void {
   if (!autoLabel) return
-  if (!state.autoConfirm.enabled || autoDisabled) {
+  if (!state.autoConfirm.enabled || failed(selected())) {
     autoLabel.textContent = ''
     return
   }
@@ -200,10 +187,6 @@ function stopAuto(): void {
 
 function startAuto(item: CaptureItem): void {
   const config = state.autoConfirm
-  if (busy || item.action !== 'capture' || autoDisabled || !config.enabled) {
-    stopAuto()
-    return
-  }
   const seconds = Math.max(1, Math.round(config.seconds || DEFAULT_AUTO_CONFIRM_SECONDS))
   if (autoItemId !== item.id || autoSeconds !== seconds) {
     stopAuto()
@@ -211,7 +194,10 @@ function startAuto(item: CaptureItem): void {
     autoSeconds = seconds
     autoRemaining = seconds
     autoPaused = false
-    autoDisabled = false
+  }
+  if (busy || item.interrupted || item.action !== 'capture' || failed(item) || !config.enabled) {
+    stopAuto()
+    return
   }
   autoLabel = root?.querySelector<HTMLElement>('.auto') ?? null
   if (autoTimer !== undefined) {
@@ -243,19 +229,27 @@ function scheduleResize(): void {
     resizeFrame = 0
     const card = document.querySelector<HTMLElement>('.card')
     if (!card || !api) return
-    api.resize(Math.ceil(card.getBoundingClientRect().height + 6))
+    // 测量自然高度后交给宿主按屏幕限高，避免当前视口反过来阻止窗口增高。
+    card.style.maxHeight = 'none'
+    const height = Math.ceil(card.getBoundingClientRect().height + 6) // 包含透明边距的目标窗口高度。
+    card.style.maxHeight = ''
+    api.resize(height)
   })
 }
 
 function captureBody(item: CaptureItem & { action: 'capture' }): HTMLElement {
   const box = el('div', 'body')
-  if (item.title) box.append(el('p', 'subject', item.title)) // 用户标题保留原值，独立于摘要编辑。
+  const details = el('div', 'details') // 标题与摘要独立滚动，操作栏固定可用。
+  details.append(el('p', 'subject', item.title))
   const content = el('textarea', 'input content')
   content.value = draft?.summary ?? ''
+  // 中断提议的写入结果未知，仅保留阅读、滚动和忽略，不能编辑后再次提交。
+  content.readOnly = item.interrupted === true
   content.rows = 2
   localized(content, () => t('content'), 'placeholder')
   localized(content, () => t('content'), 'aria-label')
   content.addEventListener('input', () => {
+    if (item.interrupted) return
     if (draft) draft.summary = content.value
     fitContent(content)
     scheduleResize()
@@ -265,13 +259,14 @@ function captureBody(item: CaptureItem & { action: 'capture' }): HTMLElement {
     paintAuto()
   })
   content.addEventListener('blur', () => {
-    if (autoDisabled) return
+    if (failed(item)) return
     autoPaused = false
     autoRemaining = autoSeconds
     paintAuto()
   })
-  box.append(content)
-  if (error) box.append(localized(el('p', 'error'), () => error?.() ?? ''))
+  details.append(content)
+  box.append(details)
+  if (failed(item)) box.append(localized(el('p', 'error'), () => failed(item)))
   actions(item, box)
   window.requestAnimationFrame(() => fitContent(content))
   return box
@@ -279,17 +274,42 @@ function captureBody(item: CaptureItem & { action: 'capture' }): HTMLElement {
 
 function closeBody(item: CaptureItem & { action: 'close' }): HTMLElement {
   const box = el('div', 'body')
-  box.append(localized(el('p', 'subject'), () => closeDraft?.title || item.title || item.taskId || item.taskQuery || t('missingTask')))
-  if (closeDraft?.summary) box.append(el('p', 'subject muted', closeDraft.summary))
-  if (error) box.append(localized(el('p', 'error'), () => error?.() ?? ''))
+  const details = el('div', 'details') // 长标题和说明不会把确认按钮挤出窗口。
+  details.append(localized(el('p', 'subject'), () => item.title || t('missingTitle')))
+  if (item.taskKind && item.expectedStatus && item.targetStatus) {
+    const options = item.taskKind === 'bug' ? BUG_STATUS_OPTIONS : REQUIREMENT_STATUS_OPTIONS // 复用任务列表中文状态。
+    details.append(localized(el('p', 'subject transition'), () => `${enumLabel(item.expectedStatus!, optionLabel(options, item.expectedStatus!))} → ${enumLabel(item.targetStatus!, optionLabel(options, item.targetStatus!))}`))
+  }
+  if (item.summary) details.append(el('p', 'subject muted', item.summary))
+  box.append(details)
+  if (!canClose(item)) box.append(localized(el('p', 'error'), () => t('invalidClose')))
+  if (failed(item)) box.append(localized(el('p', 'error'), () => failed(item)))
   actions(item, box)
   return box
+}
+
+/** 获取指定提议的错误文案；优先使用已由后台持久化的失败信息。 */
+function failed(item: CaptureItem | undefined): string {
+  if (item?.interrupted) return item.failure || t('interrupted')
+  return item ? item.failure || failures.get(item.id)?.() || '' : ''
+}
+
+/** 校验关闭项能否供用户明确审批；缺少身份或中文状态映射时要求重新提交。 */
+function canClose(item: CaptureItem & { action: 'close' }): boolean {
+  const options = item.taskKind === 'bug' ? BUG_STATUS_OPTIONS : REQUIREMENT_STATUS_OPTIONS // 类型决定合法状态集合。
+  return !!(item.taskId && item.project && item.projectName?.trim() && item.title?.trim()
+    && (item.taskKind === 'requirement' || item.taskKind === 'bug')
+    && options.some(([value]) => value === item.expectedStatus)
+    && options.some(([value]) => value === item.targetStatus))
 }
 
 function render(): void {
   if (!root) return
   textBindings.length = 0
   applyTheme(state)
+  for (const id of failures.keys()) {
+    if (!state.pending.some((item) => item.id === id)) failures.delete(id)
+  }
   stopAuto()
   if (!api) {
     const card = el('div', 'card')
@@ -314,23 +334,25 @@ function render(): void {
 
 async function approve(id: string): Promise<void> {
   if (!api || busy) return
+  const item = selected() // 事件只能审批当前卡，不能沿用已切换的摘要。
+  if (!item || item.id !== id || item.interrupted || (item.action === 'close' && !canClose(item))) return
   if (draft && !draft.summary.trim()) {
-    error = () => t('emptyContent')
+    failures.set(id, () => t('emptyContent'))
     render()
     return
   }
   stopAuto()
   busy = true
-  error = undefined
+  failures.delete(id)
   render()
-  const patch = draft
-    ? { kind: draft.kind, title: draft.title, summary: draft.summary, project: draft.project, docGroup: draft.docGroup }
-    : { status: closeDraft?.status ?? 'auto' }
-  const result = await api.approve(id, patch)
-  busy = false
-  if (!result.ok) {
-    error = () => result.message || t('writeFailed')
-    autoDisabled = true
+  const patch = draft ? { summary: draft.summary } : undefined // 关闭完全使用主进程绑定的任务与状态。
+  try {
+    const result = await api.approve(id, patch) // 队列推送可能早于此 Promise 返回。
+    if (!result.ok) failures.set(id, () => result.message || t('writeFailed'))
+  } catch (cause) {
+    failures.set(id, () => cause instanceof Error ? cause.message : t('writeRetry'))
+  } finally {
+    busy = false
     render()
   }
 }
@@ -339,10 +361,16 @@ async function dismiss(id: string): Promise<void> {
   if (!api || busy) return
   stopAuto()
   busy = true
-  error = undefined
   render()
-  await api.dismiss(id)
-  busy = false
+  try {
+    const removed = await api.dismiss(id) // 忽略失败也要恢复操作，不能保留 busy 卡。
+    if (!removed) failures.set(id, () => t('dismissFailed'))
+  } catch (cause) {
+    failures.set(id, () => cause instanceof Error ? cause.message : t('dismissFailed'))
+  } finally {
+    busy = false
+    render()
+  }
 }
 
 /** 语言变更仅就地更新文案并测高，不重建卡片、重置计时或移动焦点。 */

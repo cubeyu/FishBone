@@ -39,7 +39,7 @@ import { importProjectFolder, inspectProjectFolder, type ImportFolderInput } fro
 import { McpService } from './mcp/mcp-service'
 import { CORE_TOOL_NAMES, MCP_TOOLS, MCP_TOOL_GROUPS, readMcpConfig, writeMcpConfig, mcpConfigPath, createMcpAccessKey, createMcpAccessToken, type McpHttpConfig, type McpAccessKey } from './mcp/mcp-server'
 import { listBundledSkills } from './mcp/mcp-skills'
-import { applySkillUpdate, inspectSkillInstallations, skillInstallRoots } from './skills/skill-installations'
+import { applySkillUpdate, inspectSkillInstallations, repairSkillReceipt, skillInstallRoots } from './skills/skill-installations'
 import { startMcpHttpServer } from './mcp/mcp-http'
 import type { McpToolProfile, VersionBuildInput, VersionContainerInput, WindowMaterial } from '../shared/desktop-api'
 import type { ProjectType } from '../shared/models'
@@ -143,7 +143,12 @@ const appSettings = new AppSettings(userDataDir)
 const vault = new VaultService(database)
 const vaultPermissions = new VaultPermissionService(database)
 const knowledgeSearch = getKnowledgeSearch(database, vault, vaultPermissions, userDataDir)
-const captureInbox = new CaptureInbox(userDataDir, (item) => createCapturedItem(database, vault, item))
+/** 收录与直写复用同一套合并刷新；提议排队、忽略、失败均不重拉项目数据。 */
+const captureInbox = new CaptureInbox(userDataDir, async (item) => {
+  const result = await createCapturedItem(database, vault, item)
+  if (result.ok) queueDataChange(result.kind === 'document' ? 'knowledge' : result.kind === 'inspiration' ? 'inspirations' : 'tasks')
+  return result
+})
 const mcp = new McpService()
 const guiActivity = new ActivityRecorder(userDataDir, 'gui')
 let activityCache: ActivitySnapshot = emptyActivitySnapshot()
@@ -741,6 +746,7 @@ function registerIpc(): void {
           id: key.id,
           name: key.name,
           profile: key.profile,
+          allowWrite: key.allowWrite,
           createdAt: key.createdAt,
           lastUsedAt: key.lastUsedAt ?? null,
           preview: `${key.token.slice(0, 16)}…${key.token.slice(-6)}`,
@@ -751,38 +757,48 @@ function registerIpc(): void {
       },
       configPath: mcpConfigPath(),
       // 随 App 打包的技能：概览展示，接入话术里带上安装步骤
-      skills: (await listBundledSkills(bundledSkillsDir())).map((skill) => ({ name: skill.name, description: skill.description, version: skill.version })),
+      skills: (await listBundledSkills(bundledSkillsDir())).map(({ name, description, version, sha256 }) => ({ name, description, version, sha256 })),
       tools: MCP_TOOLS,
       groups: MCP_TOOL_GROUPS,
       coreToolNames: CORE_TOOL_NAMES,
     }
   })
-  /** 本机已安装的技能副本：只读扫描默认技能目录 */
-  ipcMain.handle('mcp:installed-skills', async () => {
+  /** 升级时只核对同名副本，设置页再展示已下架的历史技能。 */
+  ipcMain.handle('mcp:installed-skills', async (event, bundledOnly?: unknown) => {
+    if (event.sender !== mainWindow?.webContents) throw new Error(nativeT('invalidSender'))
     const roots = skillInstallRoots(os.homedir())
     const bundled = await listBundledSkills(bundledSkillsDir())
-    return { roots, items: inspectSkillInstallations({ roots, bundled }) }
+    const skipped = new Set<string>() // 仅按宿主归并，避免同一目录重复告警。
+    const items = inspectSkillInstallations({ roots, bundled, bundledOnly: bundledOnly === true, onSkipped: root => skipped.add(root.label) })
+    return { roots, items, skipped: [...skipped] }
   })
-  /**
-   * 覆盖一份已安装副本。带侧车且落后才默认允许；
-   * 没有侧车或被手改过的副本必须 force，界面会先让用户确认。
-   */
-  ipcMain.handle('mcp:update-installed-skill', async (_event, payload?: { rootId?: unknown; name?: unknown; force?: unknown }) => {
-    const name = typeof payload?.name === 'string' ? payload.name : ''
-    const rootId = typeof payload?.rootId === 'string' ? payload.rootId : ''
-    const roots = skillInstallRoots(os.homedir())
-    const bundled = await listBundledSkills(bundledSkillsDir())
-    const target = inspectSkillInstallations({ roots, bundled }).find((item) => item.rootId === rootId && item.name === name)
-    if (!target) return { error: nativeT('missingCopy') }
-    const bundledSkill = bundled.find((skill) => skill.name === name)
+  /** 由 IPC 通道限定写入类型；按白名单重新定位单份文件，不信任页面的路径、归属或可更新状态。 */
+  const changeSkill = (action: 'update' | 'repair') => async (event: Electron.IpcMainInvokeEvent, payload?: {
+    rootId?: unknown; name?: unknown; force?: unknown; expectedSha256?: unknown; expectedReceiptSha256?: unknown
+  }) => {
+    if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error(nativeT('invalidSender'))
+    const roots = skillInstallRoots(os.homedir()).filter(root => root.id === payload?.rootId)
+    const bundledSkill = (await listBundledSkills(bundledSkillsDir())).find(skill => skill.name === payload?.name)
     if (!bundledSkill) return { error: nativeT('missingSkill') }
-    if (payload?.force !== true && !target.updatable) return { error: nativeT('confirmOverwrite') }
-    const result = applySkillUpdate({ target, bundled: bundledSkill, appVersion: app.getVersion() })
+    const [target] = inspectSkillInstallations({ roots, bundled: [bundledSkill], bundledOnly: true })
+    if (!target) return { error: nativeT('missingCopy') }
+    // 单份和批量都必须核对界面上看到的入口，防止扫描后换成另一份有效副本。
+    if (payload?.expectedSha256 !== target.sha256) return { error: nativeT('copyChanged') }
+    const input = { target, bundled: bundledSkill, appVersion: app.getVersion() } // 以内置清单与实测副本为准。
+    if (action === 'repair') {
+      if (!target.repairReceiptSha256 || payload.expectedReceiptSha256 !== target.repairReceiptSha256) return { error: nativeT('copyChanged') }
+      const result = repairSkillReceipt({ ...input, confirmedSha256: target.sha256, confirmedReceiptSha256: target.repairReceiptSha256 })
+      return result.ok ? { ok: true, item: result.item } : { error: nativeT('repairFailed') }
+    }
+    if (payload.force !== true && !target.updatable) return { error: nativeT('confirmOverwrite') }
+    const result = applySkillUpdate({ ...input, confirmedSha256: payload.force === true ? target.sha256 : undefined })
     return result.ok ? { ok: true, item: result.item } : { error: result.error ?? nativeT('updateFailed') }
-  })
-  ipcMain.handle('mcp:add-key', async (_event, name: string, profile?: string) => {
+  }
+  ipcMain.handle('mcp:update-installed-skill', changeSkill('update'))
+  ipcMain.handle('mcp:repair-skill-receipt', changeSkill('repair'))
+  ipcMain.handle('mcp:add-key', async (_event, name: string, profile?: string, allowWrite = true) => {
     const current = await readMcpConfig()
-    const key = createMcpAccessKey(typeof name === 'string' ? name : '', profile === 'full' ? 'full' : 'core')
+    const key = createMcpAccessKey(typeof name === 'string' ? name : '', profile === 'full' ? 'full' : 'core', allowWrite === true)
     await writeMcpConfig({ http: { ...current.http, keys: [...current.http.keys, key] } })
     await syncMcpHttp()
     return { id: key.id, name: key.name, token: key.token }
@@ -819,6 +835,17 @@ function registerIpc(): void {
     await syncMcpHttp()
     return { ok: true, profile: next }
   })
+  /** 单条凭证只可收窄权限，不改变其它客户端或全局写开关。 */
+  ipcMain.handle('mcp:set-key-write', async (_event, id: string, allowWrite: boolean) => {
+    if (typeof allowWrite !== 'boolean') return { error: nativeT('invalidAccess') }
+    const current = await readMcpConfig()
+    const key = current.http.keys.find(row => row.id === id)
+    if (!key) return { error: nativeT('missingCredential') }
+    key.allowWrite = allowWrite
+    await writeMcpConfig({ http: current.http })
+    await syncMcpHttp()
+    return { ok: true }
+  })
   ipcMain.handle('mcp:delete-key', async (_event, id: string) => {
     const current = await readMcpConfig()
     const keys = current.http.keys.filter((key) => key.id !== id)
@@ -846,7 +873,7 @@ function registerIpc(): void {
     const nextHttp: McpHttpConfig = { ...current.http, ...httpPatch, keys: current.http.keys }
     const saved = await writeMcpConfig({ enabled: patch.enabled, allowWrite: patch.allowWrite, http: nextHttp })
     await syncMcpHttp()
-    return saved
+    return { enabled: saved.enabled, allowWrite: saved.allowWrite }
   })
   ipcMain.handle('fs:default-dir', () => appSettings.defaultProjectDir())
 
@@ -1247,7 +1274,12 @@ function touchAccessKey(key: McpAccessKey): void {
 
 async function persistAccessKeys(): Promise<void> {
   const current = await readMcpConfig()
-  await writeMcpConfig({ http: { ...current.http, keys: mcpHttpKeys } })
+  // 只合并活跃时间，避免旧内存快照恢复已经撤销的权限或凭证。
+  for (const key of current.http.keys) {
+    const used = mcpHttpKeys.find(row => row.id === key.id && row.token === key.token)?.lastUsedAt
+    if (used && (!key.lastUsedAt || used > key.lastUsedAt)) key.lastUsedAt = used
+  }
+  await writeMcpConfig({ http: current.http })
 }
 
 /**

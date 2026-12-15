@@ -179,7 +179,8 @@ export class CaptureWindow {
       if (!this.trusted(event.sender)) throw new Error('来源无效')
       if (patch) this.inbox.update(id, patch)
       const result = await this.inbox.approve(id)
-      if (result.ok) this.hide()
+      // 审批会同步推送下一张卡，只有队列耗尽才隐藏，避免覆盖 changed() 的展示。
+      if (result.ok && this.inbox.count() === 0) this.hide()
       return result
     })
     ipcMain.handle('capture:dismiss', (event, id: string): boolean => {

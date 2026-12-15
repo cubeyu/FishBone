@@ -1,10 +1,36 @@
 {
-  "generatedAt": "2026-12-13T02:51:01.102Z",
+  "generatedAt": "2026-12-15T03:48:11.968Z",
   "skills": [
     {
       "name": "fishbone-skills",
-      "version": 32,
-      "sha256": "a47d77b7e1b601c49219590b86affeff47245262738d36eb6ecf16c0c2063376"
+      "version": 34,
+      "sha256": "69919ba2d7f382f2e336c0b64bdb50ac264fa0066c4f249afc451e2879ade04a",
+      "references": [
+        {
+          "file": "references/connection.md",
+          "sha256": "cc5e94bea186872c3008acb9d8378de21680d5135666010dd96e0900a0f4057f"
+        },
+        {
+          "file": "references/knowledge.md",
+          "sha256": "94901e351e3ca99ec3fe3e04fa5063f8f77c79d02c09e90bb36ea3ae1de9080a"
+        },
+        {
+          "file": "references/maintenance.md",
+          "sha256": "42994b559a3a40cd990870f17bb72311a3ab30e6c5e1b4f686697310f57f8b05"
+        },
+        {
+          "file": "references/tasks.md",
+          "sha256": "8f60c1d716322c9461a997fdb660f19b7f55003d2fa1cb53bcfd55b19014e356"
+        },
+        {
+          "file": "references/versions.md",
+          "sha256": "46f214303d7d31f6ce71799e786c0da354cabc3139e3a76e75030275d90c8b4e"
+        },
+        {
+          "file": "references/workflows.md",
+          "sha256": "267a20c4b42d14487833a42ef49186bcf4009045a91b58b8940993278c9bed9e"
+        }
+      ]
     }
   ]
 }

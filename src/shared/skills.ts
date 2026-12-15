@@ -26,6 +26,8 @@ export interface InstalledSkillInfo {
   state: SkillState
   installedAt: string | null
   appVersion: string | null
+  /** 正文已与内置一致且既有安装记录可修复时，绑定原始侧车字节供逐条确认。 */
+  repairReceiptSha256: string | null
   /** 一键更新是否安全：只有带侧车且内容不是最新的副本才默认允许 */
   updatable: boolean
 }

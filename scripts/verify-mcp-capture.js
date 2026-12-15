@@ -17,7 +17,12 @@ const payload = (result) => JSON.parse(text(result))
 
 async function main() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fishbone-capture-'))
-  await fs.writeFile(path.join(root, 'mcp.json'), JSON.stringify({ enabled: true, allowWrite: true }), { mode: 0o600 })
+  // 测试凭证只在隔离目录使用，模拟用户在提议排队期间收回写权限。
+  const config = { enabled: true, allowWrite: true, http: { enabled: true, keys: [
+    { id: 'key-a', token: 'fixture' }, { id: 'key-b', token: 'fixture-b', profile: 'core' },
+  ] } }
+  const saveConfig = () => fs.writeFile(path.join(root, 'mcp.json'), JSON.stringify(config), { mode: 0o600 })
+  await saveConfig()
   setMcpRuntime({ version: 'verify', userDataDir: root, exit: (code) => process.exit(code) })
 
   const projectDir = path.join(root, '项目')
@@ -31,7 +36,7 @@ async function main() {
   assert.ok(projectWithVault && projectWithVault.vaultRoot, '项目应绑定知识库')
 
   const inbox = new CaptureInbox(root, (item) => createCapturedItem(db, vault, item))
-  const server = createFishboneMcpServer(db, vault, permissions, { clientName: 'verify-agent' }, inbox)
+  const server = createFishboneMcpServer(db, vault, permissions, { clientName: 'verify-agent', clientId: 'key-a' }, inbox)
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   const client = new Client({ name: 'capture-verification', version: '1.0.0' })
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)])
@@ -117,6 +122,141 @@ async function main() {
   assert.equal(inbox.dismiss(ignored.proposalId), true, '忽略应移除提议')
   assert.equal(inbox.count(), 0, '忽略后队列应为空')
   assert.equal(db.listInspirations().length, 0, '忽略不应写灵感')
+
+  // 6. 同名不猜、ID 优先；即使另一个项目没有 Vault，也不能按同名把写入送到第一个库。
+  const other = db.createProject({ name: project.name }, { seedSampleData: false })
+  for (const [name, args] of [
+    ['create_task', { project: project.name, title: '重名测试', kind: 'requirement' }],
+    ['update_project', { project: project.name, description: '不能写入' }],
+    ['create_document', { project: project.name, path: '误写.md' }],
+    ['propose_capture', { project: project.name, kind: 'requirement', title: '重名', summary: '测试' }],
+  ]) {
+    const result = await call(name, args)
+    assert.ok(result.isError && /同名/.test(text(result)), `${name} 应拒绝同名项目：${text(result)}`)
+  }
+  assert.ok((await call('create_document', { path: '误写.md' })).isError, '多项目写入不能隐式决定项目')
+  assert.match(text(await call('search_knowledge', { project: project.name, query: '项目' })), /同名/, '搜索歧义须提示使用 ID')
+  assert.ok((await call('update_project', { project: '  ', description: '误写' })).isError)
+  assert.equal(db.listRequirements(other.id).length, 0)
+  assert.equal(db.listRequirements(project.id).length, 1)
+
+  // 7. 名称和 ID 指向同一项目时去重；同样的内容投给两个项目必须保留两份。
+  db.updateProject(other.id, { name: '第二项目' })
+  const draft = { title: '跨项目', summary: '相同摘要', kind: 'requirement' }
+  const first = payload(await call('propose_capture', { ...draft, project: project.id }))
+  const second = payload(await call('propose_capture', { ...draft, project: other.id }))
+  assert.notEqual(first.proposalId, second.proposalId)
+  assert.equal(payload(await call('propose_capture', { ...draft, project: project.name })).proposalId, first.proposalId)
+  assert.ok((await call('propose_capture', draft)).isError)
+  const status = async proposalId => payload(await call('get_proposal_status', { proposalId }))
+  assert.equal((await status(first.proposalId)).status, 'pending')
+  assert.equal((await status(ignored.proposalId)).status, 'dismissed')
+  assert.equal((await status(proposed.proposalId)).taskId, approved.taskId)
+  assert.equal((await status(closeProposed.proposalId)).taskStatus, 'done')
+  assert.ok((await call('get_proposal_status', { proposalId: 'missing' })).isError)
+  inbox.dismiss(first.proposalId)
+  await Promise.all([inbox.approve(second.proposalId), inbox.approve(second.proposalId)])
+  assert.equal(db.listRequirements(other.id).length, 1, '同一张卡重复确认只能写一条')
+  assert.equal((await status(second.proposalId)).status, 'approved')
+
+  // 8. 确认前插入另一条相似标题，不能改变卡片的真实对象；只按关键词时多候选必须报错。
+  const original = db.createRequirement(project.id, { title: '登录白屏', status: 'doing' })
+  const closeArgs = { project: project.id, taskQuery: '登录', title: 'Agent 猜测的标题' }
+  const pending = payload(await call('propose_close', closeArgs))
+  const item = inbox.snapshot().find(row => row.id === pending.proposalId)
+  assert.deepEqual([item.taskId, item.title, item.projectName, item.taskKind, item.expectedStatus, item.targetStatus],
+    [original.id, original.title, project.name, 'requirement', 'doing', 'done'])
+  const another = db.createBug(project.id, { title: '登录日志丢失', status: 'open' })
+  assert.ok((await call('propose_close', closeArgs)).isError)
+  assert.ok((await call('propose_close', { taskId: original.id, project: other.id })).isError)
+  assert.equal((await inbox.approve(pending.proposalId)).taskId, original.id)
+  assert.equal(db.listBugs(project.id).find(row => row.id === another.id).status, 'open')
+  const change = payload(await call('propose_close', { taskId: another.id }))
+  db.updateBug(another.id, { ...another, status: 'in_progress' })
+  assert.equal((await inbox.approve(change.proposalId)).ok, false, '已变更的状态不能被旧卡覆盖')
+  assert.equal((await status(change.proposalId)).status, 'failed')
+  assert.equal(db.listBugs(project.id).find(row => row.id === another.id).status, 'in_progress')
+
+  // 9. 原上限为 12；持久化后首项、末项、失败信息和已完成回执都能按原凭证找回。
+  const queue = []
+  for (let i = 0; i < 13; i++) {
+    queue.push(payload(await call('propose_capture', { ...draft, project: project.id, title: `排队 ${i}` })).proposalId)
+  }
+  const restored = new CaptureInbox(root, (entry) => createCapturedItem(db, vault, entry))
+  assert.deepEqual(restored.snapshot().slice(-13).map(row => row.id), queue)
+  assert.equal(restored.status(change.proposalId, 'key-a').status, 'failed')
+  assert.equal(restored.status(second.proposalId, 'key-a').status, 'approved')
+  assert.equal(restored.status(second.proposalId, 'key-b'), undefined, '不同凭证不能互查回执')
+  assert.equal(restored.status(queue[0], 'key-b'), undefined, '不同凭证不能互查待办')
+
+  // 10. 核心档必须独立完成安装、自检、收录、关闭与回执查询。
+  const core = createFishboneMcpServer(db, vault, permissions, { toolProfile: 'core', clientId: 'key-b' }, inbox)
+  const coreClient = new Client({ name: 'core-verification', version: '1.0.0' })
+  const [a, b] = InMemoryTransport.createLinkedPair()
+  await Promise.all([core.connect(b), coreClient.connect(a)])
+  const names = (await coreClient.listTools()).tools.map(tool => tool.name)
+  for (const name of ['get_skill_manifest', 'add_attachment', 'propose_capture', 'propose_close', 'get_proposal_status']) assert.ok(names.includes(name), name)
+  assert.ok(!names.includes('remove_attachment'))
+  assert.ok((await coreClient.callTool({ name: 'get_proposal_status', arguments: { proposalId: second.proposalId } })).isError)
+  assert.ok(!(await coreClient.callTool({ name: 'get_skill_manifest', arguments: {} })).isError)
+  assert.doesNotMatch(coreClient.getInstructions(), /附件不在此列|create_version|sync_database_design/)
+  await coreClient.close()
+  await core.close()
+
+  // 11. 确认时以最新目录权限为准。撤销全局写入后仍可查询既有回执。
+  const locked = payload(await call('propose_capture', { ...draft, kind: 'document', project: project.id, docGroup: '技术方案' }))
+  await permissions.set(project.id, '技术方案', 'dir', { denyWrite: true })
+  assert.equal((await inbox.approve(locked.proposalId)).ok, false)
+  await assert.rejects(fs.stat(path.join(projectWithVault.vaultRoot, '技术方案', '跨项目.md')), { code: 'ENOENT' })
+  config.allowWrite = false
+  await saveConfig()
+  assert.match((await inbox.approve(queue[0])).message, /只读/)
+  assert.equal((await status(locked.proposalId)).status, 'failed')
+  assert.ok((await call('propose_capture', { ...draft, project: project.id })).isError)
+  config.allowWrite = true
+  config.http.keys[0].allowWrite = false
+  await saveConfig()
+  assert.match((await inbox.approve(queue[1])).message, /凭证.*只读/)
+  assert.equal((await status(queue[1])).status, 'failed')
+  config.http.keys = []
+  await saveConfig()
+  assert.match((await call('get_skill_manifest', {})).content[0].text, /撤销/, '旧连接不能用已撤销的凭证继续读取')
+  assert.match((await inbox.approve(queue[2])).message, /撤销/)
+  assert.equal(db.listRequirements(project.id).length, 2, '权限收回后旧卡不能落库')
+
+  // 12. 队列满时重试已有提议仍能拿回原 ID；不能删除旧卡为新卡腾位。
+  const bounded = new CaptureInbox(path.join(root, 'bounded'), async () => ({ ok: true }))
+  const head = bounded.submitCapture(draft, project).item.id
+  for (let i = 1; i < 100; i++) bounded.submitCapture({ ...draft, title: `待办 ${i}` }, project)
+  assert.equal(bounded.submitCapture(draft, project).item.id, head)
+  assert.throws(() => bounded.submitCapture({ ...draft, title: '第 101 条' }, project), /已满/)
+  assert.equal(bounded.snapshot()[0].id, head)
+  assert.equal(bounded.count(), 100)
+
+  // 13. 模拟写入时退出和升级前的无快照卡；恢复后只能忽略，不能重放到业务库。
+  const recoveryDir = path.join(root, 'recovery')
+  await fs.mkdir(recoveryDir)
+  for (const version of [1, 2]) {
+    const saved = { version, items: bounded.snapshot().slice(0, 1), processing: version === 2 ? [head] : [] }
+    await fs.writeFile(path.join(recoveryDir, 'capture-inbox.json'), JSON.stringify(saved))
+    const recovered = new CaptureInbox(recoveryDir, async () => ({ ok: true }))
+    assert.equal(recovered.status(head).status, 'failed')
+    assert.equal((await recovered.approve(head)).ok, false)
+    assert.equal(recovered.dismiss(head), true)
+    assert.equal(recovered.status(head).status, 'failed', '中断后忽略不等于业务未写入')
+  }
+
+  // 14. 存储故障不返回虚假成功，也不能覆盖无法解析的原文件。
+  const damaged = path.join(recoveryDir, 'capture-inbox.json')
+  await fs.writeFile(damaged, '{')
+  const invalid = new CaptureInbox(recoveryDir, async () => ({ ok: true }))
+  assert.throws(() => invalid.submitCapture(draft, project), /读取失败/)
+  assert.equal(await fs.readFile(damaged, 'utf8'), '{')
+  const blockedDir = path.join(root, 'blocked')
+  const unwritable = new CaptureInbox(blockedDir, async () => ({ ok: true }))
+  await fs.writeFile(blockedDir, 'not a directory')
+  assert.throws(() => unwritable.submitCapture(draft, project), /无法保存/)
+  assert.equal(unwritable.count(), 0)
 
   await client.close()
   await server.close()

@@ -103,7 +103,7 @@ for (const [revision, locale] of ['zh-CN', 'en', 'zh-CN'].entries()) {
   assert.equal(display.mcpParamHelp('list_tasks', 'previewToken', missing), missing)
 }
 
-// 关键条件需保留在英文中：同名字段差异、并发保护及复杂结构说明。
+// 关键条件需保留在英文中：同名字段差异、预览提交、并发保护及复杂结构说明。
 language.acceptLanguage({ preference: 'en', locale: 'en', revision: 3 })
 assert.match(display.mcpParamHelp('list_inspirations', 'status', missing), /storage/)
 assert.match(display.mcpParamHelp('list_tasks', 'status', missing), /pending_verify/)
@@ -111,10 +111,13 @@ assert.match(display.mcpParamHelp('list_versions', 'status', missing), /planning
 assert.match(display.mcpParamHelp('propose_close', 'status', missing), /auto/)
 assert.match(display.mcpParamHelp('read_document', 'offset', missing), /line.*1/)
 assert.match(display.mcpParamHelp('list_tasks', 'offset', missing), /skip.*0/)
+assert.match(display.mcpParamHelp('batch_update_tasks', 'mode', missing), /preview.*commit/)
+assert.match(display.mcpParamHelp('batch_update_tasks', 'previewToken', missing), /single-use.*10 minutes/)
 assert.match(display.mcpParamHelp('update_task', 'expectedStatus', missing), /reject.*no longer matches/)
 assert.match(display.mcpParamHelp('link_build_items', 'buildId', missing), /null.*both/)
 assert.match(display.mcpParamHelp('sync_database_design', 'tables', missing), /foreignKeys.*nested object key/)
 assert.match(display.mcpParamHelp('sync_api_design', 'endpoints', missing), /recursive children/)
-assert.match(display.mcpToolSummary('propose_close', missing), /after confirmation/)
+assert.match(display.mcpToolSummary('propose_close', missing), /manual confirmation/)
+assert.match(display.mcpToolSummary('get_proposal_status', missing), /Only approved/)
 assert.equal(JSON.stringify(catalog.MCP_TOOLS), originalCatalog)
 console.log(`PASS: ${catalog.MCP_TOOL_GROUPS.length} groups, ${catalog.MCP_TOOLS.length} tools, ${paramCount} parameters; locale switching, fallback, key conditions, and catalog immutability`)

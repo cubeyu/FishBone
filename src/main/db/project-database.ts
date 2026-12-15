@@ -47,6 +47,16 @@ export interface CreateProjectOptions {
   sampleLocale?: Locale
 }
 export type AttachmentOwnerKind = 'inspiration' | 'requirement' | 'bug'
+/** 批量维护只碰这四个字段，不能覆盖正文、附件、版本或灵感关联。 */
+export interface TaskBatchChange {
+  id: string
+  kind: TaskKind
+  fields: { status?: string; category?: string; priority?: string; severity?: string }
+}
+/** 原始行仅用于服务端冲突快照，不将正文或附件投影到预览结果。 */
+export type TaskBatchRow = Pick<Requirement | Bug, 'id' | 'title' | 'status' | 'category'> & { priority?: string; severity?: string }
+/** 每个原始状态的行数，交由调用方处理历史别名和未知值。 */
+type TaskStatusCount = { status: string; count: number }
 type AttachmentMutation = (current: readonly TaskAttachment[]) => TaskAttachment[]
 
 const attachmentTables: Record<AttachmentOwnerKind, string> = {
@@ -119,9 +129,12 @@ interface Storage {
   listRequirements(projectId: string): Requirement[]
   /** 任务清单（需求 / BUG）分页：排序、筛选、分页由数据层完成 */
   pageTasks(projectId: string, query: TaskPageQuery): TaskPageResult
+  taskStatusCounts(projectId: string, kind: TaskKind): TaskStatusCount[]
   /** 任务筛选项（标签 / 版本 / 分类）：只在数据变化时取一次，不必每翻一页重算 */
   taskFilterOptions(kind: TaskKind, projectId: string): TaskFilterOptions
   withTaskWrite<T>(callback: () => T): T
+  taskBatchRows(projectId: string, ids: string[]): TaskBatchRow[]
+  applyTaskBatch(projectId: string, changes: TaskBatchChange[]): void
   createRequirement(projectId: string, input: RequirementInput): Requirement
   updateRequirement(id: string, input: RequirementInput): Requirement | null
   deleteRequirement(id: string): void
@@ -262,7 +275,7 @@ type SqliteModule = {
     prepare(sql: string): {
       all(...args: unknown[]): unknown[]
       get(...args: unknown[]): unknown
-      run(...args: unknown[]): unknown
+      run(...args: unknown[]): { changes: number }
     }
   }
 }
@@ -1161,6 +1174,13 @@ class SqliteStorage implements Storage {
     }).immediate()
   }
 
+  /** 项目摘要只需状态与数量；每类任务分组一次，不读正文、不对列表排序。 */
+  taskStatusCounts(projectId: string, kind: TaskKind): TaskStatusCount[] {
+    const table = kind === 'requirements' ? 'db_requirements' : 'db_bugs'
+    return this.db.prepare(`SELECT status, COUNT(*) AS count FROM ${table} WHERE projectId = ? GROUP BY status`)
+      .all(projectId) as TaskStatusCount[]
+  }
+
   /** 任务清单分页：排序 / 筛选 / 分页 / 筛选项都在数据层，语义与 shared/task-page.ts 对齐 */
   pageTasks(projectId: string, query: TaskPageQuery): TaskPageResult {
     const table = query.kind === 'requirements' ? 'db_requirements' : 'db_bugs'
@@ -1262,6 +1282,30 @@ class SqliteStorage implements Storage {
 
   withTaskWrite<T>(callback: () => T): T {
     return this.db.transaction(callback).immediate()
+  }
+
+  /** 只按主键取目标行；保留数据库原始列供指纹比对，不解析全项目的附件或标签。 */
+  taskBatchRows(projectId: string, ids: string[]): TaskBatchRow[] {
+    if (!ids.length) return []
+    const slots = ids.map(() => '?').join(',')
+    return ['db_requirements', 'db_bugs'].flatMap(table => this.db.prepare(
+      `SELECT * FROM ${table} WHERE projectId = ? AND id IN (${slots})`,
+    ).all(projectId, ...ids) as TaskBatchRow[])
+  }
+
+  /** 与提交前的快照复核共用写事务。列名来自固定映射，缺一条就抛错回滚。 */
+  applyTaskBatch(projectId: string, changes: TaskBatchChange[]): void {
+    const now = new Date().toISOString()
+    for (const { id, kind, fields } of changes) {
+      const table = kind === 'requirements' ? 'db_requirements' : 'db_bugs'
+      const rankField = kind === 'requirements' ? 'priority' : 'severity'
+      const result = this.db.prepare(`UPDATE ${table} SET status = COALESCE(?, status),
+        category = COALESCE(?, category), ${rankField} = COALESCE(?, ${rankField}), updateTime = ?
+        WHERE projectId = ? AND id = ?`).run(fields.status ?? null, fields.category ?? null,
+          fields[rankField] ?? null, now, projectId, id)
+      if (result.changes !== 1) throw new Error('批量维护的任务已变更')
+      if (fields[rankField] !== undefined) this.refreshPriorityRank(table, id)
+    }
   }
 
   createRequirement(projectId: string, input: RequirementInput): Requirement {
@@ -2222,6 +2266,35 @@ class MemoryStorage implements Storage {
     return callback()
   }
 
+  /** 内存回退与 SQLite 使用相同的状态分组语义。 */
+  taskStatusCounts(projectId: string, kind: TaskKind): TaskStatusCount[] {
+    const counts = new Map<string, number>()
+    for (const row of kind === 'requirements' ? this.reqs : this.bugs) {
+      if (row.projectId === projectId) counts.set(row.status, (counts.get(row.status) ?? 0) + 1)
+    }
+    return Array.from(counts, ([status, count]) => ({ status, count }))
+  }
+
+  /** 内存回退时每个集合只扫一遍，且排除其他项目。 */
+  taskBatchRows(projectId: string, ids: string[]): TaskBatchRow[] {
+    const selected = new Set(ids)
+    const matches = (row: Requirement | Bug) => row.projectId === projectId && selected.has(row.id)
+    return [...this.reqs.filter(matches), ...this.bugs.filter(matches)]
+  }
+
+  /** 内存库没有 SQL 回滚：先校验并构造全部替换行，成功后同步交换，期间不执行外部回调。 */
+  applyTaskBatch(projectId: string, changes: TaskBatchChange[]): void {
+    const updatedAt = new Date().toISOString()
+    const pending = changes.map(({ id, kind, fields }) => {
+      const rows: (Requirement | Bug)[] = kind === 'requirements' ? this.reqs : this.bugs
+      const index = rows.findIndex(row => row.id === id && row.projectId === projectId)
+      if (index < 0) throw new Error('批量维护的任务已变更')
+      const next = { ...rows[index], ...fields, updatedAt } as Requirement | Bug
+      return { rows, index, next }
+    })
+    for (const { rows, index, next } of pending) rows[index] = next
+  }
+
   createRequirement(projectId: string, input: RequirementInput): Requirement {
     const now = new Date().toISOString()
     const row: Requirement = {
@@ -2904,8 +2977,16 @@ export class ProjectDatabase {
   }
   listRequirements(projectId: string): Requirement[] { return this.storage.listRequirements(projectId) }
   pageTasks(projectId: string, query: TaskPageQuery): TaskPageResult { return this.storage.pageTasks(projectId, query) }
+  /** 汇总指定项目的需求或 BUG 状态，不返回任务明细。 */
+  taskStatusCounts(projectId: string, kind: TaskKind): TaskStatusCount[] { return this.storage.taskStatusCounts(projectId, kind) }
   taskFilterOptions(kind: TaskKind, projectId: string): TaskFilterOptions { return this.storage.taskFilterOptions(kind, projectId) }
   withTaskWrite<T>(callback: () => T): T { return this.storage.withTaskWrite(callback) }
+  /** 查询批量任务快照，调用者按 ID 匹配，不能依赖返回顺序。 */
+  taskBatchRows(projectId: string, ids: string[]): TaskBatchRow[] { return this.storage.taskBatchRows(projectId, ids) }
+  /** 独立调用也保证原子性；嵌套写入沿用外层事务。 */
+  applyTaskBatch(projectId: string, changes: TaskBatchChange[]): void {
+    this.storage.withTaskWrite(() => this.storage.applyTaskBatch(projectId, changes))
+  }
   createRequirement(projectId: string, input: RequirementInput): Requirement { return this.storage.createRequirement(projectId, input) }
   updateRequirement(id: string, input: RequirementInput): Requirement | null { return this.storage.updateRequirement(id, input) }
   deleteRequirement(id: string): void { this.storage.deleteRequirement(id) }

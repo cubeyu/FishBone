@@ -1130,7 +1130,9 @@ function App(): React.JSX.Element {
       && d.getDate() === todayDate.getDate()
     const weekdays = shellT('weekdays').split(' ')
     const dayCells = Array.from({ length: days }, (_, i) => {
-      const d = new Date(startMs + i * 86400000)
+      // 按本地日历递增，跨夏令时仍然每天一格。
+      const d = new Date(startMs)
+      d.setDate(d.getDate() + i)
       return {
         dayNum: d.getDate(),
         weekday: weekdays[d.getDay()],

@@ -15,8 +15,8 @@
     canvas, .layers, .layers img { position: absolute; inset: 0; width: 100%; height: 100%; }
     .response { position: absolute; z-index: 1; top: 3px; left: 50%; transform: translateX(-50%); white-space: nowrap; padding: 3px 9px; border-radius: 12px; color: #282428; background: #fffaf2; border: 1px solid #cec4b7; font: 500 11px/1.35 system-ui, sans-serif; opacity: 0; transition: opacity 150ms ease; }
     body[data-feedback] .response { opacity: 1 }
-    .spark { position: absolute; left: 10.7%; top: 51.3%; transform: translate(-50%, -50%); font: 18px/1 system-ui; color: #ffdc8b; text-shadow: 0 1px 2px #765627; opacity: 0 }
-    body[data-feedback="inspiration"] .spark { opacity: 1 }
+    /* 星心以main为坐标原点；独立实心四角星固定11 DIP，不随图集像素缩放。 */
+    .spark { position: absolute; z-index: 1; width: 11px; height: 11px; transform: translate(-50%, -50%); background: #eebf55; clip-path: polygon(50% 0, 63% 37%, 100% 50%, 63% 63%, 50% 100%, 37% 63%, 0 50%, 37% 37%); pointer-events: none; opacity: 0 }
     .version-sign-label { position: absolute; transform: translate(-50%, -50%); overflow: hidden; line-height: 1; font: 700 100px/1 system-ui, sans-serif; white-space: nowrap; color: #3b3333; pointer-events: none; }
     .version-sign-label > span { position: absolute; top: 50%; left: 50%; width: max-content; transform-origin: center; }
     body[data-feedback] .activity-bookmark:not([data-state="attention"]) { visibility: hidden; }
@@ -31,5 +31,5 @@
     @media (prefers-reduced-motion: reduce) { .response { transition: none } }
   </style>
 </head>
-<body><div class="response" role="status"></div><main role="img"><div class="layers"></div><i class="work-prop" aria-hidden="true"></i><span class="spark" aria-hidden="true">✦</span></main><button type="button" class="activity-bookmark" hidden><b aria-hidden="true">▤ </b><span></span></button><script type="module" src="./pet/activity-bookmark.ts"></script><script type="module" src="./pet/scene.ts"></script><script type="module" src="./pet/interaction.ts"></script></body>
+<body><div class="response" role="status"></div><main role="img"><div class="layers"></div><i class="work-prop" aria-hidden="true"></i><span class="spark" aria-hidden="true"></span></main><button type="button" class="activity-bookmark" hidden><b aria-hidden="true">▤ </b><span></span></button><script type="module" src="./pet/activity-bookmark.ts"></script><script type="module" src="./pet/scene.ts"></script><script type="module" src="./pet/interaction.ts"></script></body>
 </html>

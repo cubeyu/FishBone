@@ -34,7 +34,7 @@ async function verify() {
     if(waveFrame===undefined || reviewFrames.at(-1)?.frame===Number(waveFrame)) return
     const visible=name=>!!document.querySelector('[data-layer='+name+']:not([hidden])')
     const lid={open:'standingOpen',half:'standingHalf',closed:'standingClosed'}[blink]
-    reviewFrames.push({frame:Number(waveFrame),at:performance.now(),index:Number(actionFrame),
+    reviewFrames.push({frame:Number(waveFrame),at:performance.now(),index:Number(actionFrame),blink,surprise:visible('standingSurprise'),
       registered:visible('greetingWave') && visible(lid) && visible('standingEyes')===(blink!=='closed')})
   }).observe(document.body,{attributes:true,attributeFilter:['data-wave-frame']});true`)
   const input = (type, x, y, dragging = false, clickCount = 1) => {
@@ -42,12 +42,13 @@ async function verify() {
     pet.webContents.sendInputEvent({ type, x, y, globalX: b.x + x, globalY: b.y + y, button: 'left', clickCount,
       modifiers: dragging ? ['leftButtonDown'] : [] })
   }
-  const tap = async (count = 1) => {
-    input('mouseMove', 90, 77)
+  // 头顶与衣裙分别取样，验证真实命中区域，而非直接派发摸头事件。
+  const tap = async (count = 1, y = 77) => {
+    input('mouseMove', 90, y)
     await wait(25)
-    input('mouseDown', 90, 77, false, count)
+    input('mouseDown', 90, y, false, count)
     await wait(25)
-    input('mouseUp', 90, 77, false, count)
+    input('mouseUp', 90, y, false, count)
   }
   const pose=()=>js('document.body.dataset.pose');const frame=()=>js('Number(document.body.dataset.waveFrame ?? -1)')
   await tap();await until('actual wave frames',async()=>await frame()>=3);
@@ -64,20 +65,37 @@ async function verify() {
   const [dx, dy] = sockets[registration.index]
   assert.ok(Math.abs(registration.dx - registration.a * dx - registration.c * dy) < .01)
   assert.ok(Math.abs(registration.dy - registration.b * dx - registration.d * dy) < .01)
-  await tap();await until('second tap keeps playing',async()=>await frame()>=12)
+  const surprise = () => js(`!!document.querySelector('[data-layer=standingSurprise]:not([hidden])')`) // 当前绘制的独立表情层。
+  await tap()
+  await until('head tap opens eyes after blink', surprise)
+  fs.writeFileSync(path.join(output,'desktop-surprise.png'),(await pet.webContents.capturePage()).toPNG())
+  assert.ok(await surprise(), '截图须命中惊喜表情')
+  await until('second tap keeps playing',async()=>await frame()>=14)
   fs.writeFileSync(path.join(output,'desktop-greeting.png'),(await pet.webContents.capturePage()).toPNG())
   await until('greeting settles',async()=>await pose()==='rest' && await frame()===-1)
   const records=await js('reviewFrames')
   assert.ok(records.length>=12)
+  assert.equal(records[0].blink, 'half')
+  assert.ok(records.some(sample => sample.blink === 'closed'))
+  assert.ok(records.some(sample => sample.surprise))
   for (const sample of records) {
     assert.ok(sample.frame>=0 && sample.frame<40 && sample.index===48+sample.frame && sample.registered, JSON.stringify(sample))
+    // 第5格横跨220ms眨眼终点；完整的第6至12格必须是睁眼惊喜。
+    if (sample.frame !== 5) assert.equal(sample.surprise, sample.frame >= 6 && sample.frame <= 12)
+    if (sample.surprise) assert.equal(sample.blink, 'open')
   }
   assert.ok(records.every((v,i)=>i===0 || v.frame>records[i-1].frame),'repeat tap restarted playback')
   const duration=records.at(-1).at-records[0].at
   assert.ok(duration>1200 && duration<2100,`actual playback ${duration}ms`)
   main.hide()
-  await tap();await until('next greeting',async()=>await frame()>=3);input('mouseDown',90,77);await wait(35);input('mouseMove',70,76,true)
+  await js('reviewFrames.length=0')
+  await tap(1, 137)
+  await until('body tap waves', async () => await frame() >= 14)
+  await until('body tap settles', async () => await pose() === 'rest')
+  assert.equal(await js('reviewFrames.some(sample => sample.surprise)'), false, '点衣裙不触发摸头表情')
+  await tap();await until('next greeting',surprise);input('mouseDown',90,77);await wait(35);input('mouseMove',70,76,true)
   await until('drag interrupts wave',async()=>await pose()==='held' && await frame()===-1)
+  assert.equal(await surprise(), false, '拖动时不残留摸头表情')
   await until('H3 fully lifted', () => js(`document.body.dataset.actionFrame === '100' && !!document.querySelector('[data-layer=standingEyes]:not([hidden])')`))
   app.emit('activate', {}, true)
   assert.ok(!main.isVisible(), 'App activation during a desktop pet drag must not reveal the main window')

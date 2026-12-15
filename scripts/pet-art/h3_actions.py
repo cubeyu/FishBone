@@ -100,6 +100,23 @@ def rotate(vector, angle):
     return np.array([[c, -s], [s, c]]) @ vector
 
 
+def tail_pose(layer, x, y, root, hinge, wag, flick):
+    """按相对尾根坐标、原画根点、第二关节距离和两段角度（度）一次反采样，返回透明鱼尾。"""
+    # 先还原尾根摆动，再在尾骨中段渐变到尾鳍角度；鳍片末端整体转动，不拉长骨节。
+    local_x, local_y = rotate_coords(x, y, wag)
+    fin_x, fin_y = rotate_coords(local_x - hinge, local_y, flick)
+    weight = smooth((local_x - hinge + 13) / 26)  # 只混合关节两侧的原画坐标，不叠两张鱼尾。
+    return warp(layer, root[0] + local_x + weight * (hinge + fin_x - local_x),
+                root[1] + local_y + weight * (fin_y - local_y))
+
+
+def rotate_coords(x, y, degrees):
+    """输入局部坐标场和角度，返回逆向取样时的两轴坐标。"""
+    angle = math.radians(degrees)  # 与正面原有的 OpenCV 旋转角度约定相同。
+    c, s = math.cos(angle), math.sin(angle)
+    return c * x - s * y, s * x + c * y
+
+
 def arm(layer, side, offset, angles):
     """袖口固定，连续驱动上臂、前臂、手掌；参数为三段相对原画的角度。"""
     # 左右保留各自的轴心。网格按骨长分段，肘腕附近对相邻骨骼的旋转加权。
@@ -206,20 +223,27 @@ class Profile:
         x, y = 90 - direction * (X - 201) / scale, 461 + (Y - 707) / scale
         cycle = TAU * phase / 24
         # 每次接触后下沉，经过支撑腿时抬高。发梢和尾骨滞后于身体。
-        drop = (3.5 * math.cos(2 * cycle - .85) - 2.3) * stride + crouch
+        bounce = math.cos(2 * cycle - .85)  # 躯干每周期随两次落脚下沉。
+        drop = (3.5 * bounce - 2.3) * stride + crouch
         sway = math.cos(cycle - .18) * stride
         body_y = y - drop
-        hair = smooth((x - 117) / 14) * smooth((body_y - 145) / 92)
+        # 沿后辫和裙角之间的斜向透明缝分区，避免旧发梢权重一起扯动后裙角。
+        hair = (smooth((x - 121 - .68 * np.maximum(0, body_y - 239)) / 11)
+                * smooth((body_y - 145) / 99) * smooth((271 - body_y) / 9))
+        hem = smooth((body_y - 239) / 61) * (1 - hair)  # 腰带不动，裙边随迈腿前后摆。
+        # 步态每圈两次落脚。用迟到的下沉量减去已经施加的躯干位移，避免重复增幅。
+        curl_y = 3.5 * (math.cos(2 * cycle - 2.28) - bounce)
+        hem_y = 3 * (math.cos(2 * cycle - 1.74) - bounce)
+        curl_x = 5 + 4 * math.sin(2 * cycle - 1.35)  # 行进中卷发向后飘，经过支撑腿后再收回。
+        hem_x = 3.6 * math.sin(cycle - .46)  # 裙摆跟近腿一整圈，不能每半圈跳回同一边。
         body = warp(self.parts['body' if direction < 0 else 'body-other'],
-                    x - hair * (4 + 3 * math.sin(2 * cycle - 1)) * stride,
-                    body_y - hair * 3 * math.sin(2 * cycle - 1.4) * stride)
-        # 尾骨随每一步上下摆，尾根固定在裙后。
-        tail_angle = math.radians((8 + 6 * math.sin(2 * cycle - .5)) * stride)
-        c, s = math.cos(tail_angle), math.sin(tail_angle)
-        # 转向右侧时尾尖从腿后逐步露出；正常行走保持原画宽度。
-        tail_x = (x - 128) / tail_width
-        result = warp(self.parts['tail'], 128 + c * tail_x - s * (body_y - 312),
-                      312 + s * tail_x + c * (body_y - 312))
+                    x - (hair * curl_x + hem * hem_x) * stride,
+                    body_y - (hair * curl_y + hem * hem_y) * stride)
+        # 转身时细尾骨被透视压窄，先整尾转动；露出八成后再把部分摆幅交给尾鳍，避免断刺。
+        trail = smooth((tail_width - .8) / .2)
+        result = tail_pose(self.parts['tail'], (x - 128) / tail_width, body_y - 312, (128, 312), 34,
+                           (8 + (6 - 2.2 * trail) * math.sin(2 * cycle - .5)) * stride,
+                           6 * math.sin(2 * cycle - 1.56) * stride * trail)
 
         def limb(far):
             """手臂与同侧腿反向摆动，肘略向前收；远手在躯干背后。"""
@@ -284,19 +308,24 @@ class Puppet:
         self.palm = premul(np.asarray(Image.open(PARTS / 'palm.png').convert('RGBA')))
         self.profile = Profile()
 
-    def pose(self, hip=(0, 0), head=(0, 0), feet=((0, 0), (0, 0)), swing=(0, 0), wave=None, wag=0, hair=0):
-        """用髋及头位移、足端目标、摆臂与尾发角度生成一张不含眼睛的动作图。"""
+    def pose(self, hip=(0, 0), head=(0, 0), feet=((0, 0), (0, 0)), swing=(0, 0), wave=None, wag=0, hair=0,
+             *, hem=0, fin=0, face=None):
+        """按头髋、足端、摆臂与尾发参数合成正面帧；可选裙边横移、鳍角和预合眼层的母图。"""
         hx, hy = hip
         dx, dy = head
         # 躯干连接头与髋；面部始终是同一张刚性图层，只有两侧长发允许滞后。
         torso = smooth((Y - 334) / 72)
         strands = smooth((Y - 283) / 110) * smooth((np.abs(X - 201) - 77) / 14) * (Y < 440)
-        body = warp(self.body, X - dx - (hx - dx) * torso - strands * hair,
+        skirt = smooth((Y - hy - 433) / 72)  # 仅推动腰以下的裙纹，不带动袖口和垂下的双手。
+        body = warp(self.body if face is None else face, X - dx - (hx - dx) * torso - strands * hair - skirt * hem,
                     Y - dy - (hy - dy) * smooth((Y - 330) / 60))
-        # 尾根在裙下，尾尖以根为轴转动，先于双腿绘制。
-        transform = cv2.getRotationMatrix2D((253, 519), wag, 1)
-        transform[:, 2] += hip
-        result = Image.fromarray(cv2.warpAffine(self.tail, transform, SIZE), 'RGBa').convert('RGBA')
+        if fin:
+            result = tail_pose(self.tail, X - 253 - hx, Y - 519 - hy, (253, 519), 44, wag, fin)
+        else:
+            # 保留提起和道具动作的原始刚性变换，不改变已验收的画面。
+            transform = cv2.getRotationMatrix2D((253, 519), wag, 1)
+            transform[:, 2] += hip
+            result = Image.fromarray(cv2.warpAffine(self.tail, transform, SIZE), 'RGBa').convert('RGBA')
         for layer, side, foot in zip(self.legs, (-1, 1), feet):
             result.alpha_composite(leg(layer, side, hip, foot))
         result.alpha_composite(body)
@@ -309,31 +338,31 @@ class Puppet:
             result.alpha_composite(arm(layer, side, hip, angles))
         return result
 
-    def quarter_head(self, direction, x, pivot, dip):
-        """按方向、左向坐标、转头进度和下沉量，返回肩后的远侧发辫与含眼的头部。"""
-        # 眼球先看向目的地，眼睑和皮肤在同一坐标场内投影。保留左右原有发夹。
+    def quarter_head(self, direction, x, index, dip):
+        """按方向、左向坐标、起转帧号及下沉量，分别返回肩后的远辫和含眼的前景。"""
+        # 保持原画的透明色转换顺序。仅起转两格需要把前视眼睛和脸一起投影。
         plate = Image.fromarray(self.body, 'RGBa').convert('RGBA')
-        plate.alpha_composite(self.eyes['eyes'], (direction * 4, 0))
-        plate.alpha_composite(self.eyes['open'])
+        if index < 2:
+            plate.alpha_composite(self.eyes['eyes'], (direction * 4, 0))
+            plate.alpha_composite(self.eyes['open'])
         head = premul(np.asarray(plate)).copy()
-        # 沿两条发辫和袖子间的留白取出头部，保留颈部的原画压边。
         head[(Y >= 438) | ((Y >= 329) & (np.abs(X - 201) < 67))] = 0
-        # 远侧马尾绕至肩后，发梢比发根晚半拍消失。近侧马尾随耳朵移向后脑。
+        # 四格共用远辫运动；发梢比发根晚半拍绕到肩后。
+        pivot = (.17, .35, .56, .82)[index]
+        trail = smooth((Y - 280) / 150)
         braid = (x < 136) & (Y > 280) & (x < 117 + (Y - 280) * .55)
         back = np.zeros_like(head)
         back[braid], head[braid] = head[braid], 0
-        trail = smooth((Y - 280) / 150)
         layer = warp(back, X + direction * (114 - 17 * trail) * pivot, Y - dip - 5 * pivot)
-        # 耳后露出的发底取自侧面原画，遮在前发和卷发下，避免下颌转开后后脑出现空洞。
-        if pivot > .4:
-            rear = self.profile.parts['body']
-            rear_x = x - 38 * (1 - pivot)
-            underside = warp(rear, 90 + (rear_x - 201) / 1.3, 461 + (Y - 707 - dip) / 1.3)
-            underside.paste((0, 0, 0, 0), mask=Image.fromarray((rear_x < 217) | (rear_x > 285)
-                                                             | (Y < 251) | (Y > 332 + dip)))
-            layer.alpha_composite(underside)
+        if index >= 2:
+            # 斜侧原画已按颈根注册，包含下沉、耳后发底和近辫。头饰与额夹不做整图镜像。
+            side = 'left' if direction < 0 else 'right'
+            angle = 45 if index == 2 else 60
+            with Image.open(PARTS / f'turn-{side}-{angle}.png') as key:
+                return layer, key.convert('RGBA')
+
         # 骨饰、眉眼、下颌分区插值；不能把整张脸连同头饰一起压扁。
-        # 鱼头在正面原画左边。向右时先把高点收向中轴，再从另一面露出。
+        # 右转时鱼头从画面左侧收向中轴，保持鱼头与尾骨的左右顺序。
         crest = [80, 139, 179, 223, 267, 347] if direction < 0 else [71, 130, 171, 212, 259, 347]
         crown = turn_columns(x, [40, 100, 160, 240, 296, 360], crest, pivot)
         face = turn_columns(x, [40, 72, 120, 146, 170, 191, 202, 233, 258, 277, 304, 337, 360],
@@ -373,17 +402,16 @@ class Puppet:
         reach = (.87, .675, .39, .14, -.19)[index] if direction > 0 else 1 + .06 * twist
         result = warp(self.tail, 250 + (X - 201 - 49 * reach) / reach, Y - hip)
         if index < 4:
-            braid, head = self.quarter_head(direction, x, (.17, .35, .56, .82)[index], dip)
+            braid, head = self.quarter_head(direction, x, index, dip)
             result.alpha_composite(braid)
         else:
             # 在肩膀转完前先换到侧脸；拓宽近眼和脸颊，随后才进入纯侧面。
             sample = turn_columns(x, [100, 134, 158, 185, 223, 275, 350],
                                   [97, 125, 173, 197, 231, 280, 350], 1)
             source = self.profile.parts['body' if direction < 0 else 'body-other']
-            # 侧面额饰的高点先靠近头顶，颈根与正面领口同轴。
+            # 头饰已在左右底图各自对位，直接沿用走路的横坐标，避免接上首步时回跳。
             sample = sample + (x - sample) * smooth((Y - 301) / 35)
-            crest = x if direction < 0 else x + 6
-            sample += (crest - sample) * smooth((245 - Y) / 44)
+            sample += (x - sample) * smooth((245 - Y) / 44)
             # 与右转前一格的近侧发髻对齐，再让发梢跟上。
             if direction > 0:
                 sample += 8 * smooth((Y - 193) / 52) * smooth((362 - Y) / 42)
@@ -419,8 +447,12 @@ class Puppet:
         flick = math.sin(TAU * 2 * np.clip((index - 10) / 20, 0, 1))
         head = (round(4 * lift), round(-3 * lift + 2 * beat))
         wave = (lift, reach, beat, flick) if reach > .08 else None
+        # 发梢在手掌换向后才回摆；收手最后几格衰减至零，原挥掌和眼窝轨迹不变。
+        trail = math.sin(TAU * 2 * np.clip((index - 12) / 20, 0, 1))
+        drag = smooth((index - 3) / 9) * smooth((39 - index) / 7) - lift
         return self.pose((2 * lift, -lift), head, swing=(22 * lift, -5 * lift), wave=wave,
-                         wag=lift * (6 + 2 * beat), hair=-3 * lift), head
+                         wag=lift * (5 + 1.5 * flick), hair=8 * drag - 3.6 * trail,
+                         hem=4 * drag - 1.6 * flick, fin=4 * trail + 6 * drag), head
 
     def lift(self, amount):
         """正值提起双腿、展开双臂，负值只屈膝缓冲；可反向取样以支持快速松手。"""
@@ -434,28 +466,40 @@ class Puppet:
                          wag=-9 * amount, hair=4 * amount), head
 
     def idle(self, index):
-        """四秒呼吸循环；脚底固定，头肩轻移，发梢与鱼尾错开回位，并眨眼一次。"""
+        """按四秒循环格号合成含眼站姿；先侧看，随后身体、裙边、卷发和尾鳍依次跟进。"""
+        if not index:
+            # 全部单次动作共用这张端点，不能用拆层重组图替代。
+            frame = self.neutral.copy()
+            frame.alpha_composite(self.eyes['eyes'])
+            frame.alpha_composite(self.eyes['open'])
+            return frame
         phase = TAU * index / 100
-        sway = math.sin(phase)
+        gate = smooth(index / 11) * smooth((100 - index) / 11)  # 进出站姿时位移和速度均回零。
+        sway = math.sin(phase) * gate
         breath = math.sin(phase / 2) ** 2
-        head = (round(5 * sway), round(-6 * breath))
-        follow = math.sin(phase - .5) + math.sin(.5) * math.cos(phase * 2)
-        frame = self.pose((4 * sway, -2 * breath), head, swing=(3 * breath, -3 * breath),
-                          wag=7 * follow, hair=-4 * follow) if index else self.neutral.copy()
+        # 眼球稍早看向右侧，视线回中后再眨眼。先合成眼睑再与脸一起按亚像素位移取样。
+        glance = round(4 * smooth((index - 1) / 5) * smooth((26 - index) / 7))
         lid = 'closed' if 57 <= index <= 58 else 'half' if index in (56, 59) else 'open'
+        face = Image.fromarray(self.body, 'RGBa').convert('RGBA')
         if lid != 'closed':
-            frame.alpha_composite(self.eyes['eyes'], head)
-        frame.alpha_composite(self.eyes[lid], head)
-        return frame
+            face.alpha_composite(self.eyes['eyes'], (glance, 0))
+        face.alpha_composite(self.eyes[lid])
+        # 发尖和裙角相对髋部计算补偿；尾端在尾根换向后再轻扫一次。
+        return self.pose((4 * sway, -2 * breath), (5 * sway, -6 * breath), swing=(3 * breath, -3 * breath),
+                         hair=6.5 * math.sin(phase - .62) * gate - 4 * sway,
+                         hem=4.5 * math.sin(phase - .38) * gate - 4 * sway,
+                         wag=4 * math.sin(phase - .32) * gate, fin=8 * math.sin(phase - 1.03) * gate,
+                         face=premul(np.asarray(face)))
 
 
-def pack(frames, columns, path):
-    """保持统一格距写入无损 WebP，尾部未使用格保持透明。"""
+def pack(frames, columns, path, *, dense=False):
+    """按列数和固定格距写无损 WebP，空格保持透明；大图可选较慢的高压缩编码。"""
     atlas = Image.new('RGBA', (columns * CELL[0], math.ceil(len(frames) / columns) * CELL[1]))
     for i, frame in enumerate(frames):
         atlas.paste(frame.resize(CELL, Image.Resampling.LANCZOS), (i % columns * CELL[0], i // columns * CELL[1]))
     path.parent.mkdir(parents=True, exist_ok=True)
-    atlas.save(path, lossless=True, method=4, exact=True)
+    # 亚像素移动使相邻帧的重复像素减少，只增加离线编码耗时，不量化头部坐标。
+    atlas.save(path, lossless=True, method=6 if dense else 4, quality=100 if dense else 80, exact=True)
 
 
 def bake(output):
@@ -467,9 +511,9 @@ def bake(output):
     poses += [puppet.lift(-i / 6) for i in range(1, 7)]
     poses += [puppet.turn(direction, i) for direction in (-1, 1) for i in range(8)]
     frames, offsets = zip(*poses)
-    pack(frames, 12, output / 'illustrated/h3-actions.webp')
+    pack(frames, 12, output / 'illustrated/h3-actions.webp', dense=True)
     (output / 'illustrated/h3-sockets.json').write_text(json.dumps(offsets, separators=(',', ':')) + '\n')
-    pack([puppet.idle(i) for i in range(100)], 10, output / 'ambient/idle-h3-atlas.webp')
+    pack([puppet.idle(i) for i in range(100)], 10, output / 'ambient/idle-h3-atlas.webp', dense=True)
 
 
 if __name__ == '__main__':

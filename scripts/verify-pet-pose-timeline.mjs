@@ -1,6 +1,6 @@
 // node --experimental-strip-types scripts/verify-pet-pose-timeline.mjs
 import assert from 'node:assert/strict'
-import { gesturePlateAt, motionTime, nextGestureBoundary, greetingFrameAt, greetingFrameCount, walkFrameAt, turnFrameAt, hasEmbeddedEyes, liftFrameAt, liftAt } from '../src/renderer/pet/motion.ts'
+import { gesturePlateAt, motionTime, nextGestureBoundary, greetingFrameAt, greetingFrameCount, headTapFaceAt, walkFrameAt, turnFrameAt, hasEmbeddedEyes, liftFrameAt, liftAt } from '../src/renderer/pet/motion.ts'
 
 function expectPhases(action, duration, expected) {
   const observed = []
@@ -28,10 +28,15 @@ for (let ms = 0; ms < motionTime.wave; ms++) {
   assert.equal(greetingFrameAt(next), index === greetingFrameCount - 1 ? undefined : index + 1)
 }
 assert.equal(greetingFrameAt(motionTime.wave), undefined)
+// 摸头先眨眼再短暂惊喜，520ms 后交给普通眨眼；时间从第一格可见挥手起算。
+assert.deepEqual([-1, 0, 47, 48, 150, 151, 219, 220, 519, 520, Infinity].map(headTapFaceAt),
+  [undefined, 'half', 'half', 'closed', 'closed', 'half', 'half', 'surprise', 'surprise', undefined, undefined])
 assert.equal(nextGestureBoundary('wave', motionTime.wave), undefined)
 assert.deepEqual([...indices], Array.from({ length: 40 }, (_, i) => i))
 assert.equal(motionTime.wave, 1600)
-assert.ok(motionTime.dizzyRelease - motionTime.dizzyEnter >= 1000)
+assert.equal(motionTime.dizzyEnter, 180)
+assert.equal(motionTime.dizzyRelease, 1180)
+assert.equal(motionTime.dizzy, 1400)
 for (const interrupt of ['work-read', 'work-write', 'attention', 'held', 'settle', 'rest', 'inspiration']) {
   assert.equal(gesturePlateAt(interrupt, 500), 'idle')
   assert.equal(nextGestureBoundary(interrupt, 500), undefined)
@@ -80,11 +85,37 @@ const fs = require('node:fs') // 读取当前rig和转身图集元数据。
 const ts = require('typescript') // 转译TS并用虚拟资源地址替代图片导入。
 const rigExports = {} // 保存实际rig导出，避免DOM与图片解码依赖。
 const rigSource = ts.transpileModule(fs.readFileSync(new URL('../src/renderer/pet/rig.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText // 当前待验源码。
-new Function('exports', 'require', rigSource)(rigExports, name => name)
+new Function('exports', 'require', 'window', rigSource)(rigExports, name => name, { dispatchEvent() {} })
+// 眼位带偏移且身体有旋转时，惊喜必须锁在眼眶上，不能跟着鼠标漂移或叠在闭眼上。
+const headTap = { pose: { y: 1, lean: -3, eyeX: 4, eyeY: 2 }, eyeMatrix: { a: 1, b: 0, c: 0, d: 1, tx: 2, ty: -4 }, lid: 'open', surprised: true }
+const surprised = rigExports.rigFrame(headTap) // 读取实际参与绘制和命中的矩阵。
+assert.ok(surprised.standingSurprise)
+assert.deepEqual(surprised.standingSurprise, surprised.standingOpen)
+assert.deepEqual(surprised.standingSurprise, surprised.standingEyes)
+for (const interrupt of [{ surprised: false }, { lid: 'closed' }, { lid: 'half' }, { embeddedEyes: true }]) {
+  assert.equal(rigExports.rigFrame({ ...headTap, ...interrupt }).standingSurprise, undefined)
+}
 for (const index of [0, 23, 24, 47, 107, 114, 115, 122]) {
-  const state = rigExports.rigFrame({ pose: { y: 0, lean: 0, eyeX: 0, eyeY: 0 }, gesture: 'idle', nod: 0, reach: 0, lid: 'closed', embeddedEyes: hasEmbeddedEyes(index) }) // 同时覆盖闭眼时眼皮不得叠加。
+  const state = rigExports.rigFrame({ pose: { y: 0, lean: 0, eyeX: 0, eyeY: 0 }, lid: 'closed', embeddedEyes: hasEmbeddedEyes(index) }) // 同时覆盖闭眼时眼皮不得叠加。
   assert.deepEqual(Object.keys(state), ['standing'])
 }
+// 晕眩缺图时使用H3站姿，禁止恢复旧PNG图层。
+for (const lid of ['half', 'closed']) {
+  const fallback = rigExports.rigFrame({ pose: { y: 0, lean: 0, eyeX: 0, eyeY: 0 }, lid }) // 缺图回退仍使用同组H3眼皮。
+  assert.deepEqual(Object.keys(fallback), lid === 'closed' ? ['standing', 'standingClosed'] : ['standing', 'standingEyes', 'standingHalf'])
+}
+assert.ok(!rigExports.names.some(name => /^(dizzy|nod|reach|eyes|open|half|closed)$/.test(name)))
+assert.ok(!/illustrated\/(?:nod|reach|eyes|lid-)/.test(rigSource), 'retired feedback and eye imports must disappear')
+// 删除旧反馈图片后，当前图集遮罩仍使用同一420×720命中坐标和矩阵。
+const feedbackMask = new Uint8Array(210 * 360) // 只在指定原格像素设置实体命中。
+feedbackMask[50 * 210 + 30] = 255
+rigExports.setHitFrame({ standing: { a: 1, b: 0, c: 0, d: 1, tx: 20, ty: 0 } }, feedbackMask)
+assert.equal(rigExports.hitCharacter(81, 101), true)
+assert.equal(rigExports.hitCharacter(61, 101), false)
+assert.equal(rigExports.hitCharacter(-1, -1), false)
+rigExports.setHitFrame({})
+assert.equal(rigExports.hitCharacter(81, 101), false, 'hidden or interrupted poses discard old feedback mask')
+console.log('PASS feedback atlas hit mask registration/translation/transparent margin/interruption')
 const sockets = JSON.parse(fs.readFileSync(new URL('../src/renderer/pet/art/production/illustrated/h3-sockets.json', import.meta.url), 'utf8')) // 生产图集的逐帧眼位。
 assert.equal(sockets.length, 123)
 assert.ok(sockets.every(row => row.length === 2 && row.every(Number.isFinite)))

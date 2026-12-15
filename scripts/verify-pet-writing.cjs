@@ -62,7 +62,12 @@ async function verify() {
     assert.equal(await js(`document.querySelector('.knowledge-writing').dataset.frame`),'23','page must stay down for this batch')
   }
   feed.finish(a,'succeeded'); await pause(650); assert.ok(await showing())
+  // 通过DOM观察收书，既有重叠写入/失败业务链仍照常验收。
+  await js(`window.bookClosingFrames=[];new MutationObserver(()=>{const c=document.querySelector('.knowledge-writing');const f=Number(c.dataset.frame);if(!c.hidden&&bookClosingFrames.at(-1)!==f)bookClosingFrames.push(f)}).observe(document.querySelector('.knowledge-writing'),{attributes:true});true`)
   feed.finish(b,'failed'); await until('book closes',async()=>!(await showing()))
+  if (!await js(`matchMedia('(prefers-reduced-motion: reduce)').matches`)) {
+    assert.deepEqual(await js('bookClosingFrames'), [5,4,3,2,1,0], 'completion closes book without replaying page turn')
+  } else assert.equal(await js(`document.querySelector('.knowledge-writing').dataset.frame`), '23')
   const r = start('read'); await until('reading',()=>js(`document.body.dataset.workState==='read'`)); assert.ok(!(await showing()));feed.finish(r,'succeeded');feed.close()
   await gui('desktopApi.pet.set(false)'); console.log('PASS book entered for two writes, remained after first completion, closed after failure, read stayed distinct')
 }

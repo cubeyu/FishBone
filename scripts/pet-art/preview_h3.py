@@ -3,9 +3,34 @@ import argparse
 import json
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
-from verify_h3 import ART, CELL, DIP
+from verify_h3 import ART, CELL, DIP, frames
+
+
+def compare_idle(output, before):
+    """输入预览目录和旧待机图集路径；按生产时钟并排展示同一基线上的两轮同步呼吸。"""
+    # 直接取两张成品的含眼格，不按每帧的可见范围缩放。
+    tracks = [frames(path, 10, 10, 100) for path in (before, ART / 'ambient/idle-h3-atlas.webp')]
+    stage = Image.new('RGB', (480, 388), '#e6eff0')  # 角色原格顶边在 y=6，脚底统一落在 y=360。
+    draw = ImageDraw.Draw(stage)
+    draw.rectangle((0, 360, 479, 387), fill='#d3e3e4')
+    draw.line((0, 360, 479, 360), fill='#a0bfc0')
+    draw.line((240, 18, 240, 343), fill='#cbdcdd')
+    font = ImageFont.truetype('/System/Library/Fonts/Hiragino Sans GB.ttc', 16)  # 仅对照图使用中文标签。
+    for x, caption in ((120, '调整前'), (360, '调整后')):
+        draw.text((x, 30), caption, anchor='mm', font=font, fill='#305658')
+    sequence = []  # 统一调色板，避免 GIF 编码让发色随帧变化。
+    for pair in zip(*tracks):
+        image = stage.copy()
+        for col, tile in enumerate(pair):
+            pose = Image.fromarray(tile)
+            image.paste(pose, (19 + 240 * col, 6), pose)
+        sequence.append(image)
+    palette = sequence[0].quantize(256)
+    encoded = [image.quantize(palette=palette, dither=Image.Dither.NONE) for image in sequence]
+    encoded[0].save(output / 'fishbone-h3-follow.gif', save_all=True, append_images=encoded[1:],
+                    duration=40, loop=0, optimize=False, disposal=1)
 
 
 def preview(output):
@@ -75,9 +100,44 @@ def preview(output):
     encoded[0].save(output / 'fishbone-h3-profile.gif', save_all=True, append_images=encoded[1:],
                     duration=durations, loop=0, optimize=False, disposal=1)
 
+    # 左右并排放慢四倍，站姿和首步接触姿额外停留，方便检查转头与收步。
+    pairs = [(48, 48)] + [(107 + i, 115 + i) for i in range(8)] + [(0, 24)]
+    turns = []
+    for pair in pairs:
+        image = stage(440)
+        for col, index in enumerate(pair):
+            frame = tile(index)
+            image.paste(frame, (10 + 220 * col, -26), frame)
+        turns.append(image.quantize(palette=palette, dither=Image.Dither.NONE))
+    # 接触姿和站姿各留一格，不在折返处重复头尾帧。
+    turns[0].save(output / 'fishbone-h3-turn.gif', save_all=True,
+                  append_images=turns[1:] + turns[-2:0:-1], duration=[600] + [140] * 8 + [600] + [140] * 8,
+                  loop=0, optimize=False, disposal=1)
+    # 逐帧图使用与动图一致的基线，标出正面、中间角度和侧面接触姿。
+    for row in range(2):
+        strip = stage(sheet.width)
+        for col, step in enumerate((0, 2, 3, 4, 5, 9)):
+            frame = tile(pairs[step][row])
+            strip.paste(frame, (col * 210, -26), frame)
+        sheet.paste(strip, (0, 360 * row))
+    sheet.save(output / 'fishbone-h3-turn.png')
+    # 左右各一行，放大第 2 至 5 格的同一片区域，便于检查新原画两端的衔接。
+    detail = Image.new('RGB', (4 * 156, 2 * 124), '#c5dadd')
+    for row, start in enumerate((108, 116)):
+        for col in range(4):
+            # 从成品图集取含头饰、眼睛及下颌的固定矩形，不对单张脸重新对齐。
+            face = tile(start + col).crop((22, 53, 178, 177))
+            detail.paste(face, (col * face.width, row * face.height), face)
+    detail.resize((detail.width * 2, detail.height * 2), Image.Resampling.LANCZOS).save(
+        output / 'fishbone-h3-turn-detail.png')
+
 
 if __name__ == '__main__':
     # 明确指定目录，避免把验收图放入生产资源树。
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
-    preview(parser.parse_args().output)
+    parser.add_argument('--before-idle', type=Path, help='旧版 10×10 待机图集；指定后追加常速对照 GIF')
+    args = parser.parse_args()  # 不传旧图时仍只导出原来的走路、转身和挥手预览。
+    preview(args.output)
+    if args.before_idle:
+        compare_idle(args.output, args.before_idle)

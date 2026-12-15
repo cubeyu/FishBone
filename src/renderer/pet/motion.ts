@@ -8,6 +8,12 @@ export function greetingFrameAt(elapsed: number): number | undefined {
   if (elapsed >= 0 && elapsed < motionTime.wave) return Math.floor(elapsed / greetingFrameMs)
 }
 
+/** 输入可见挥手的经过毫秒，返回摸头眼神；空值表示恢复常规视线与眨眼。 */
+export function headTapFaceAt(elapsed: number): 'half' | 'closed' | 'surprise' | undefined {
+  if (elapsed >= 0 && elapsed < 220) return elapsed < 48 || elapsed > 150 ? 'half' : 'closed'
+  if (elapsed >= 220 && elapsed < 520) return 'surprise'
+}
+
 export type GesturePlate = 'idle' | 'dizzyEnter' | 'dizzyHold'
 export function gesturePlateAt(action: string, elapsed: number): GesturePlate {
   if (elapsed < 0) return 'idle'

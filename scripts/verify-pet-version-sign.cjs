@@ -37,7 +37,13 @@ async function verify() {
   const insideSign = () => js(`(() => {const label=document.querySelector('.version-sign-label');const a=label.getBoundingClientRect(), b=label.firstElementChild.getBoundingClientRect();return b.width>0 && b.left>=a.left-.1 && b.right<=a.right+.1 && b.top>=a.top-.1 && b.bottom<=a.bottom+.1})()`)
   assert.ok(await insideSign(), 'all digits fit inside the sign')
   const out = process.env.FISHBONE_SIGN_CAPTURE || path.join(dir,'version-sign.png');fs.writeFileSync(out,(await pet.webContents.capturePage()).toPNG())
-  await until('finished',()=>js(`document.body.dataset.versionFrame===undefined`))
+  await until('reading finished',()=>js(`document.body.dataset.versionFrame===undefined`))
+  assert.ok(await js(`document.querySelector('.version-sign-label').hidden`), 'closing sign has no floating label')
+  if (!reduced) {
+    // 收牌不写回倒退versionFrame；内部格仍应收至0再恢复站姿。
+    await until('sign closes to standing',()=>js(`document.querySelector('[data-layer=versionCelebration]').hidden`))
+    assert.equal(await js(`document.querySelector('[data-layer=versionCelebration]').dataset.frame`), '0')
+  }
   const frames = await js('signFrames');assert.ok(reduced || (frames.length>8 && frames[0]<=5));assert.ok(frames.every((v,i)=>i===0||v>frames[i-1]));assert.deepEqual(await js('signValues'),['v7.14.36'])
   await assert.rejects(create('7.14.36'));await pause(650);assert.deepEqual(await js('signFrames'),frames)
   await create('2026.1203.12345')

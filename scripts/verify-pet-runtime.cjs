@@ -152,7 +152,39 @@ async function exerciseSave(main, win, kind, save, list) {
   assert.ok(result?.id)
   assert.ok((await read(main, list)).some(item => item.id === result.id), `${kind} fixture missing after save`)
   await until(`${kind} feedback`, () => read(win, `document.body.dataset.feedback === '${kind}' && document.body.dataset.pose === '${kind}' && !!document.querySelector('.response')?.textContent`))
-  await capture(win, `${kind}.png`)
+  // 真实落库触发后等到本轮反馈峰值，不能在刚收到消息的站姿截取证据。
+  const peak = kind === 'requirement' ? 9 : 13 // 灵感接掌窗口13..15格。
+  const sample = () => read(win, `(() => {
+    const canvas = document.querySelector('canvas[data-layer=ambient]')
+    const spark = document.querySelector('.spark'), main = document.querySelector('main')
+    const frame = Number(canvas?.dataset.frame)
+    if (document.body.dataset.pose !== '${kind}' || !canvas || canvas.hidden) return false
+    const visible = [...document.querySelectorAll('.layers img, main canvas')].filter(node => !node.hidden).map(node => node.dataset.layer)
+    const box = spark.getBoundingClientRect(), origin = main.getBoundingClientRect()
+    return { frame, visible, opacity: Number(getComputedStyle(spark).opacity),
+      x: (box.x + box.width / 2 - origin.x) * 210 / origin.width,
+      y: (box.y + box.height / 2 - origin.y) * 360 / origin.height,
+      width: box.width, height: box.height }
+  })()`)
+  const before = await until(`${kind} peak frame`, async () => {
+    const current = await sample() // 读取当前帧与单层状态，10ms采样避免漏掉40ms峰值。
+    return current && current.frame === peak ? current : false
+  }, 3000, 10)
+  assert.deepEqual(before.visible, ['ambient'], 'feedback must have one body and embedded eyes only')
+  if (kind === 'inspiration') {
+    const stars = JSON.parse(fs.readFileSync(path.join(root, 'src/renderer/pet/art/production/ambient/inspiration-star.json'), 'utf8')) // 以美术实际元数据核对星心。
+    assert.ok(Math.abs(before.x - stars[peak][0]) < .1 && Math.abs(before.y - stars[peak][1]) < .1)
+    assert.ok(Math.abs(before.x - 37) <= 4 && Math.abs(before.y - 187) <= 4, 'contact star must meet palm')
+    assert.ok(before.opacity > 0 && Math.abs(before.opacity - stars[peak][2]) < .01)
+    assert.ok(Math.abs(before.width - 11) < .1 && Math.abs(before.height - 11) < .1, 'star stays 11 DIP')
+  } else assert.equal(before.opacity, 0)
+  const screenshot = countVisible(await capture(win, `${kind}.png`)) // 保存原生截图与透明边界证据。
+  const after = await sample() // 截图耗时不得跨出接掌窗口或需求峰值附近。
+  assert.ok(after && after.frame >= peak && after.frame <= (kind === 'inspiration' ? 15 : 11), `${kind} screenshot missed peak`)
+  assert.deepEqual(after.visible, ['ambient'])
+  if (kind === 'inspiration') assert.ok(after.opacity > 0)
+  report[kind + 'Peak'] = { before, after, screenshot }
+
   await until(`${kind} recovery`, () => read(win, `!document.body.dataset.feedback && document.body.dataset.pose === 'rest'`))
 }
 

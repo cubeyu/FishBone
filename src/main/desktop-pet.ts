@@ -307,6 +307,8 @@ export class DesktopPet {
   }
 
   private resetAmbient(): void {
+    // 睡着时散步闹钟可能已经过期，醒来应先回应鼠标，而非立刻迈步。
+    if (this.lastAmbient === 'sleep') this.restBetweenWalks()
     this.ambient.reset(performance.now())
     if (this.lastAmbient !== 'rest' && this.window && !this.window.isDestroyed()) {
       this.window.webContents.send('pet:ambient', { pose: 'rest', phase: 0, direction: 1 })
@@ -317,6 +319,7 @@ export class DesktopPet {
   private advanceAmbient(win: BrowserWindow, bounds: Electron.Rectangle): boolean {
     const area = screen.getDisplayMatching(bounds).workArea
     const sample = this.ambient.sample(performance.now(), bounds, area, !this.follow && !this.walk)
+    if (this.lastAmbient === 'sleep' && sample.pose === 'rest') this.restBetweenWalks()
     if (sample.position && (bounds.x !== sample.position.x || bounds.y !== sample.position.y)) {
       win.setPosition(sample.position.x, sample.position.y)
     }
@@ -363,6 +366,8 @@ export class DesktopPet {
       }
       const nearbyInteraction = near && physical !== lastPhysical
       lastPhysical = physical
+      // 轻靠近先留在原地看向指针。已经起步的散步仍正常收步。
+      if (nearbyInteraction && !this.walk && this.stroll) this.restBetweenWalks()
       if (this.ambientBusy || this.interactive || nearbyInteraction || this.follow) {
         if (nearbyInteraction || this.lastAmbient !== 'rest') this.resetAmbient()
       } else if (this.advanceAmbient(win, bounds)) return

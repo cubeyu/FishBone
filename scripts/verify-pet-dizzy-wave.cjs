@@ -25,7 +25,7 @@ async function verify() {
   await main.webContents.executeJavaScript('desktopApi.pet.set(true)')
   const pet = await until('pet', () => page('pet'))
   const js = text => pet.webContents.executeJavaScript(text)
-  const visiblePlate = file => js(`Array.from(document.querySelectorAll('.layers img')).some(i => !i.hidden && i.src.includes('/${file}-'))`)
+  const dizzyFrame = () => js(`document.body.dataset.pose === 'dizzy' && !document.querySelector('[data-layer=ambient]').hidden ? Number(document.querySelector('[data-layer=ambient]').dataset.frame) : -1`) // 实际图集帧号。
   async function snap(name) { fs.writeFileSync(path.join(output, name+'.png'), (await pet.webContents.capturePage()).toPNG()) }
   await until('standing, input ready', () => js(`document.body.dataset.pose==='rest' && document.body.dataset.petInput==='ready'`))
   assert.equal(await js(`matchMedia('(prefers-reduced-motion: reduce)').matches`),false,'Requires normal system motion setting')
@@ -41,10 +41,13 @@ async function verify() {
   await until('wave recovers',() => js(`document.body.dataset.pose==='rest'`))
   pet.webContents.send('pet:nearby-pointer',null)
   for (const x of [42,112,42,112,42,112,42,112]) { pet.webContents.send('pet:nearby-pointer',{x,y:75}); await wait(55) }
-  await until('forehead contact plate',() => visiblePlate('dizzy-hold'))
+  await until('forehead contact peak frame 15', async () => Math.abs(await dizzyFrame() - 15) <= 1)
   const start=Date.now();await snap('dizzy')
-  await wait(210);assert.ok(await visiblePlate('dizzy-hold'),'contact must be visibly held')
+  assert.ok(Math.abs(await dizzyFrame() - 15) <= 3, 'native screenshot must retain the forehead peak')
+  await wait(210);assert.ok((await dizzyFrame()) >= 5 && (await dizzyFrame()) <= 29,'contact must be visibly held')
   assert.equal(await js(`document.body.dataset.blink`),'closed')
+  assert.equal(await js(`Array.from(document.querySelectorAll('.layers img')).filter(image => !image.hidden).length`), 0, 'baked dizzy eyes must not receive extra image layers')
+  assert.equal(await js(`Array.from(document.querySelectorAll('canvas[data-layer]')).filter(canvas => !canvas.hidden).length`), 1, 'dizzy shares the existing ambient canvas')
   assert.deepEqual(pet.getBounds(),b,'dizziness must not move the window')
   await until('dizziness recovers',()=>js(`document.body.dataset.pose==='rest'`))
   await main.webContents.executeJavaScript('desktopApi.pet.set(false)')

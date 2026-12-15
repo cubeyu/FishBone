@@ -12,8 +12,9 @@ from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[3]
 SOURCE = ROOT / 'design/desktop-pet-2d/jimeng-reference/FishBone-writing-key.png'
-DEST = ROOT / 'desktop-client/src/renderer/pet/art/production/knowledge-writing'
 PROOF = ROOT / '01-research/pet-activity-qa'
+# 旧翻页稿只用于原画追溯，避免覆盖 h3_props.py 的正式图集和时序。
+DEST = PROOF / 'legacy-writing'
 SIZE = (196, 294)
 RESAMPLE = Image.Resampling.LANCZOS
 # Disconnected paper spaces, selected on the actual illustration. Opaque pale paint is never keyed globally.

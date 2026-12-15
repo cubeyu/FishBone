@@ -108,7 +108,7 @@ async function verify() {
   await js(`window.walkTrace=[]; addEventListener('pet-painted', () => {
     const { pose, actionFrame } = document.body.dataset
     if (pose !== 'walk' && pose !== 'glance') return
-    const overlay = ['standingEyes','standingOpen','standingHalf','standingClosed'].some(name =>
+    const overlay = ['standingEyes','standingOpen','standingHalf','standingClosed','standingSurprise'].some(name =>
       document.querySelector('[data-layer='+name+']:not([hidden])'))
     walkTrace.push({ pose, frame: Number(actionFrame), overlay })
   }); true`)

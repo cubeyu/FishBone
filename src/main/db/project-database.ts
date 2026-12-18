@@ -10,6 +10,7 @@ import type {
   Material, MaterialInput, MaterialKind,
 } from '../../shared/models'
 import type { VersionBuildInput, VersionContainerInput, InspirationInput, ProjectDraft } from '../../shared/desktop-api'
+import { MATERIAL_STATUS_DEFAULT } from '../../shared/models'
 import { compareVersionNumbers, versionSortKey } from '../../shared/version-order'
 import {
   pageTaskRows,
@@ -149,7 +150,7 @@ interface Storage {
   updateInspiration(id: string, input: InspirationInput): Inspiration | null
   deleteInspiration(id: string): void
   /** 素材收藏：文件本体在项目文件夹/素材库，库里只存元数据；标签精确筛选在数据层做；folderId null=未分组，undefined=全部 */
-  listMaterialFolders(projectId: string): Array<{ id: string; name: string; parentId: string | null; count: number; coverMediaId: string | null }>
+  listMaterialFolders(projectId: string): Array<{ id: string; name: string; parentId: string | null; createdAt: string; count: number; coverMediaId: string | null }>
   createMaterialFolder(projectId: string, name: string, parentId?: string | null): { id: string; name: string }
   renameMaterialFolder(id: string, name: string): boolean
   deleteMaterialFolder(id: string): void
@@ -498,6 +499,8 @@ class SqliteStorage implements Storage {
     this.addColumnIfMissing('db_materials', 'folderId', 'TEXT')
     this.addColumnIfMissing('db_materials', 'rating', 'INTEGER')
     this.addColumnIfMissing('db_materials', 'status', 'TEXT')
+    /* 素材状态默认「待整理」：旧库里没填状态的素材一并回填 */
+    this.db.prepare("UPDATE db_materials SET status = ? WHERE status IS NULL OR TRIM(status) = ''").run(MATERIAL_STATUS_DEFAULT)
     this.addColumnIfMissing('db_material_folders', 'parentId', 'TEXT')
     this.db.exec('CREATE INDEX IF NOT EXISTS db_materials_folder ON db_materials(folderId)')
     // MCP stdio 是独立进程，与 GUI 主进程共写同一数据库文件。
@@ -1445,10 +1448,10 @@ class SqliteStorage implements Storage {
     }
   }
 
-  listMaterialFolders(projectId: string): Array<{ id: string; name: string; parentId: string | null; count: number; coverMediaId: string | null }> {
+  listMaterialFolders(projectId: string): Array<{ id: string; name: string; parentId: string | null; createdAt: string; count: number; coverMediaId: string | null }> {
     const rows = this.db
-      .prepare('SELECT id, name, parentId FROM db_material_folders WHERE projectId = ? ORDER BY createTime')
-      .all(projectId) as Array<{ id: string; name: string; parentId: string | null }>
+      .prepare('SELECT id, name, parentId, createTime FROM db_material_folders WHERE projectId = ? ORDER BY createTime')
+      .all(projectId) as Array<{ id: string; name: string; parentId: string | null; createTime: string }>
     /* 每夹计数与封面（最新一张图）在数据层聚合，避免渲染层查全量 */
     const stats = this.db.prepare(`
       SELECT folderId, COUNT(*) AS count,
@@ -1457,7 +1460,10 @@ class SqliteStorage implements Storage {
     `).all(projectId) as Array<{ folderId: string; count: number; coverMediaId: string | null }>
     const byFolder = new Map(stats.map((s) => [s.folderId, s]))
     return rows.map((row) => ({
-      ...row,
+      id: row.id,
+      name: row.name,
+      parentId: row.parentId,
+      createdAt: row.createTime,
       count: byFolder.get(row.id)?.count ?? 0,
       coverMediaId: byFolder.get(row.id)?.coverMediaId ?? null,
     }))
@@ -1520,7 +1526,7 @@ class SqliteStorage implements Storage {
     ).run(
       id, input.projectId, input.folderId ?? null, input.relPath, input.name,
       input.kind ?? 'other', input.size ?? 0, input.mtimeMs ?? null,
-      input.note ?? null, jsonOrNull(input.tags ?? []), input.rating ?? null, input.status ?? null,
+      input.note ?? null, jsonOrNull(input.tags ?? []), input.rating ?? null, input.status ?? MATERIAL_STATUS_DEFAULT,
       input.source ?? 'manual', now, now,
     )
     const row = this.db.prepare('SELECT * FROM db_materials WHERE id = ?').get(id) as Record<string, unknown>
@@ -2551,7 +2557,7 @@ class MemoryStorage implements Storage {
   private readonly materials: Material[] = []
   private readonly materialFolders = new Map<string, { id: string; projectId: string; name: string; parentId: string | null; createTime: string }>()
 
-  listMaterialFolders(projectId: string): Array<{ id: string; name: string; parentId: string | null; count: number; coverMediaId: string | null }> {
+  listMaterialFolders(projectId: string): Array<{ id: string; name: string; parentId: string | null; createdAt: string; count: number; coverMediaId: string | null }> {
     const stats = new Map<string, { count: number; coverMediaId: string | null }>()
     for (const item of this.materials) {
       if (!item.folderId) continue
@@ -2562,7 +2568,7 @@ class MemoryStorage implements Storage {
     }
     return [...this.materialFolders.values()]
       .filter((f) => f.projectId === projectId)
-      .map((f) => ({ id: f.id, name: f.name, parentId: f.parentId ?? null, count: stats.get(f.id)?.count ?? 0, coverMediaId: stats.get(f.id)?.coverMediaId ?? null }))
+      .map((f) => ({ id: f.id, name: f.name, parentId: f.parentId ?? null, createdAt: f.createTime, count: stats.get(f.id)?.count ?? 0, coverMediaId: stats.get(f.id)?.coverMediaId ?? null }))
   }
 
   createMaterialFolder(projectId: string, name: string, parentId?: string | null): { id: string; name: string } {

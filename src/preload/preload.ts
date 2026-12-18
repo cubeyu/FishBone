@@ -157,6 +157,7 @@ const api: DesktopApi = {
     importPaths: (projectId, paths, tags, folderId) => ipcRenderer.invoke('materials:import-paths', projectId, paths, tags, folderId),
     reveal: (id) => ipcRenderer.invoke('materials:reveal', id),
     mediaUrl: (id) => ipcRenderer.invoke('materials:media-url', id),
+    details: (id) => ipcRenderer.invoke('materials:details', id),
   },
   versions: {
     list: (projectId) => ipcRenderer.invoke('versions:list', projectId),

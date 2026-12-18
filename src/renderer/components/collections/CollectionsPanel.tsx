@@ -1,12 +1,19 @@
 import { assetsMessages as t } from '../../messages/assets'
 import { getLocale } from '../../i18n'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { Material, MaterialFolder, MaterialKind } from '../../../shared/models'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import type { Material, MaterialDetails, MaterialFolder, MaterialKind, MaterialMetadata } from '../../../shared/models'
+import { MATERIAL_STATUS_ARCHIVED, MATERIAL_STATUS_DEFAULT, MATERIAL_STATUS_SELECTED, MATERIAL_STATUS_TODO } from '../../../shared/models'
+import { extName } from '../knowledge/format'
 import { useArmedAction } from '../common/useArmedAction'
+import { Dropdown } from '../common/Dropdown'
+import { DrawerShell } from '../common/DrawerShell'
+import { useDrawerResize } from '../common/useDrawerResize'
+import { useDrawerTabReporter } from '../common/DrawerTabContext'
+import { toast } from '../common/Toast'
+import { MediaLightbox } from '../inspirations/pendingMedia'
 import { emitMaterialsChanged, MATERIALS_CHANGED_EVENT, MATERIAL_TREE_EVENT } from './CollectionsSidebar'
-import { loadPrefs, SIZE_COLUMNS, type MaterialViewPrefs } from './MaterialPrefsPanel'
+import { COVER_RATIO_CSS, loadPrefs, SIZE_COLUMNS, type MaterialViewPrefs } from './MaterialPrefsPanel'
 import { MaterialPrefsPanel } from './MaterialPrefsPanel'
-import { formatSize } from '../knowledge/format'
 
 /** 网格卡片与抽屉里按类型显示的小图标（不依赖 Icon 注册表，避免漏注册） */
 const KIND_GLYPH: Record<Exclude<MaterialKind, 'image'>, { label: string; path: string }> = {
@@ -35,13 +42,58 @@ function relativeTime(ts?: number): string {
   return d.toLocaleDateString(getLocale())
 }
 
-const fullTime = (ts?: number): string => {
-  if (!ts) return '—'
-  const d = new Date(ts)
-  return d.toLocaleString(getLocale())
+const pad2 = (value: number) => String(value).padStart(2, '0')
+
+/** 固定格式时间：2026-08-07 22:31:19（本地时区） */
+function fullTime(value?: number | string): string {
+  if (!value) return '—'
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return '—'
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`
+}
+
+/** 素材抽屉的体积显示（两位小数，对齐参考稿 949.55 KB） */
+function detailSize(bytes?: number): string {
+  if (!bytes || bytes <= 0) return '0 B'
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(2)} KB`
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(2)} MB`
+  return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`
+}
+
+function detailDuration(seconds?: number): string | undefined {
+  if (!seconds || seconds <= 0) return undefined
+  const total = Math.round(seconds)
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const s = total % 60
+  return h > 0 ? `${pad2(h)}:${pad2(m)}:${pad2(s)}` : `${pad2(m)}:${pad2(s)}`
+}
+
+function detailBitrate(bitsPerSecond?: number): string | undefined {
+  if (!bitsPerSecond || bitsPerSecond <= 0) return undefined
+  if (bitsPerSecond >= 1_000_000) return `${(bitsPerSecond / 1_000_000).toFixed(2)} Mbps`
+  return `${(bitsPerSecond / 1000).toFixed(1)} Kbps`
+}
+
+function detailFrameRate(value?: number): string | undefined {
+  if (!value || value <= 0) return undefined
+  return `${value.toFixed(2).replace(/\.?0+$/, '')} fps`
+}
+
+function detailSampleRate(value?: number): string | undefined {
+  if (!value || value <= 0) return undefined
+  if (value >= 1000) return `${(value / 1000).toFixed(value % 1000 === 0 ? 0 : 1)} kHz`
+  return `${value} Hz`
+}
+
+function detailCount(value?: number): string | undefined {
+  if (value === undefined || value <= 0) return undefined
+  return Math.round(value).toLocaleString('en-US')
 }
 
 const KIND_LABEL_EVENT = 'fb:material-tag-pick'
+const EMPTY_ART = './branding/empty-state.png'
 
 /**
  * 收藏板块主内容区（参考云盘布局）：
@@ -81,6 +133,36 @@ export function CollectionsPanel({ projectId, view, tag, onTag, activeFolder, on
   /* 视图偏好（筛选面板）：网格/列表、填充方式、卡片大小、扩展名标签 */
   const [prefs, setPrefs] = useState<MaterialViewPrefs>(loadPrefs)
   const [prefsAnchor, setPrefsAnchor] = useState<HTMLElement | null>(null)
+  const [newMenuOpen, setNewMenuOpen] = useState(false)
+  const [lightbox, setLightbox] = useState<{ src: string; kind: 'image'; name: string } | null>(null)
+  const selectTimerRef = useRef<number | null>(null)
+
+  const cancelPendingSelect = useCallback(() => {
+    if (selectTimerRef.current === null) return
+    window.clearTimeout(selectTimerRef.current)
+    selectTimerRef.current = null
+  }, [])
+
+  useEffect(() => {
+    /* 另一处按下就取消待定的单击：比如单击图片后立刻点侧栏，不让迟到的详情抽屉再弹出 */
+    window.addEventListener('pointerdown', cancelPendingSelect, true)
+    return () => {
+      window.removeEventListener('pointerdown', cancelPendingSelect, true)
+      cancelPendingSelect()
+    }
+  }, [cancelPendingSelect])
+
+  useEffect(() => {
+    if (!lightbox) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      setLightbox(null)
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [lightbox])
 
   const reload = useCallback(() => {
     if (!projectId) { setMaterials([]); setFolders([]); return }
@@ -122,11 +204,10 @@ export function CollectionsPanel({ projectId, view, tag, onTag, activeFolder, on
 
   const selected = useMemo(() => materials.find((item) => item.id === selectedId) ?? null, [materials, selectedId])
 
-  /* 需要媒体 URL 的素材异步补 URL */
+  /* 需要媒体 URL 的素材异步补 URL（抽屉的音频预览与「资产链接」复制也要用） */
   useEffect(() => {
     for (const item of materials) {
       if (mediaUrls[item.id] !== undefined) continue
-      if (item.kind !== 'image' && item.kind !== 'video') continue
       window.desktopApi?.materials.mediaUrl(item.id)
         .then(({ url }) => setMediaUrls((prev) => ({ ...prev, [item.id]: url })))
         .catch(() => undefined)
@@ -259,7 +340,7 @@ export function CollectionsPanel({ projectId, view, tag, onTag, activeFolder, on
       onDrop={onDrop}
     >
       <header className="calls-head cockpit-head-row">
-        <div className="calls-actions">
+        <div className="calls-actions collections-toolbar">
           <input
             className="collections-search"
             type="search"
@@ -270,43 +351,106 @@ export function CollectionsPanel({ projectId, view, tag, onTag, activeFolder, on
           <button
             type="button"
             className="set-btn"
-            onClick={() => window.dispatchEvent(new Event('fb:material-folder-create'))}
-            disabled={noProject || noDirectory}
-            title={t('newAssetFolder')}
-          >{t('newFolder')}</button>
-          <button
-            type="button"
-            className="set-btn"
-            onClick={pickImport}
-            disabled={noProject || noDirectory}
-            title={noDirectory ? t('thisProjectHasNoStorageFolder') : activeFolderName ? t('importIntoFolder', { name: activeFolderName }) : t('chooseFilesToImportIntoTheAssetLibrary')}
-          >{t('importAssets')}</button>
-          <button
-            type="button"
-            className="set-btn"
             onClick={(event) => setPrefsAnchor(event.currentTarget)}
             title={t('viewAndFilterPreferences')}
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" style={{ marginRight: 4 }}>
               <path d="M4 6h16M7 12h10M10 18h4" />
             </svg>{t('filter')}</button>
+          <Dropdown
+            triggerClassName="collections-new-wrap"
+            trigger={(
+              <button
+                type="button"
+                className="set-btn collections-new-btn"
+                disabled={noProject || noDirectory}
+                title={noDirectory ? t('thisProjectHasNoStorageFolder') : t('newAssetFolder')}
+                aria-haspopup="menu"
+                aria-expanded={newMenuOpen}
+              >
+                {t('newAction')}
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </button>
+            )}
+            open={newMenuOpen}
+            onOpenChange={setNewMenuOpen}
+            align="right"
+            width={196}
+            items={[
+              {
+                key: 'new-folder',
+                label: t('newFolder'),
+                disabled: noProject || noDirectory,
+                icon: (
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                    <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />
+                    <path d="M12 10.5v5M9.5 13h5" strokeLinecap="round" />
+                  </svg>
+                ),
+                onSelect: () => window.dispatchEvent(new Event('fb:material-folder-create')),
+              },
+              {
+                key: 'import-assets',
+                label: t('importAssets'),
+                disabled: noProject || noDirectory,
+                title: activeFolderName ? t('importIntoFolder', { name: activeFolderName }) : t('chooseFilesToImportIntoTheAssetLibrary'),
+                icon: (
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                    <path d="M12 16V5m0 0L7.5 9.5M12 5l4.5 4.5" strokeLinecap="round" strokeLinejoin="round" />
+                    <path d="M4.5 15v3a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3" strokeLinecap="round" />
+                  </svg>
+                ),
+                onSelect: () => void pickImport(),
+              },
+            ]}
+          />
         </div>
       </header>
 
       {noProject && (
         <div className="collections-empty">
+          <img className="collections-empty-art" src={EMPTY_ART} alt="" aria-hidden="true" draggable={false} />
           <h3>{t('selectAProjectFirst')}</h3>
           <p>{t('assetsBelongToAProjectSelectAProject')}</p>
         </div>
       )}
       {!noProject && noDirectory && (
         <div className="collections-empty">
+          <img className="collections-empty-art" src={EMPTY_ART} alt="" aria-hidden="true" draggable={false} />
           <h3>{t('thisProjectHasNoStorageFolder')}</h3>
           <p>{t('theAssetLibraryIsStoredInsideTheProject')}</p>
         </div>
       )}
 
       {!noProject && !noDirectory && (
+        prefs.layout === 'list' ? (
+          visible.length > 0 || visibleFolders.length > 0 ? (
+            <MaterialList
+              items={visible}
+              folders={visibleFolders}
+              materials={materials}
+              mediaUrls={mediaUrls}
+              selectedId={selectedId}
+              onSelect={(id) => { cancelPendingSelect(); setSelectedId(id) }}
+              onOpenFolder={onFolder}
+              extLabel={prefs.extLabel}
+            />
+          ) : materials.length === 0 ? (
+            <div className="collections-empty">
+              <img className="collections-empty-art" src={EMPTY_ART} alt="" aria-hidden="true" draggable={false} />
+              <h3>{t('yourAssetLibraryIsEmpty')}</h3>
+              <p>{t('dropDesignsScreenshotsReferenceImagesOrVideosHere')}</p>
+            </div>
+          ) : visibleFolders.length === 0 && (
+            <div className="collections-empty">
+              <img className="collections-empty-art" src={EMPTY_ART} alt="" aria-hidden="true" draggable={false} />
+              <h3>{t('noMatchingAssets')}</h3>
+              <p>{tag ? t('emptyTag', { tag: tag }) : t('tryAnotherKeyword')}</p>
+            </div>
+          )
+        ) : (
         <>
           {/* ── 文件夹卡片流：只在「所有素材」且无标签筛选时显示 ── */}
           {visibleFolders.length > 0 && (
@@ -343,22 +487,45 @@ export function CollectionsPanel({ projectId, view, tag, onTag, activeFolder, on
               {!activeFolder && !tag && visibleFolders.length > 0 && (
                 <h4 className="mat-section-title">{t('assets')}{visible.length}</h4>
               )}
-              <div className={`mat-grid${prefs.layout === 'list' ? ' as-list' : ''}`} role="list" aria-label={t('assetGrid')} style={prefs.layout === 'grid' ? { columns: SIZE_COLUMNS[prefs.size] } : undefined}>
+              <div className="mat-grid" role="list" aria-label={t('assetGrid')} style={{ columns: SIZE_COLUMNS[prefs.size], '--mat-cover-ratio': COVER_RATIO_CSS[prefs.coverRatio] } as CSSProperties}>
                 {visible.map((item) => {
                   const url = mediaUrls[item.id]
                   const glyph = item.kind !== 'image' ? KIND_GLYPH[item.kind] : null
+                  const ext = extName(item.name).slice(1)
                   return (
                     <button
                       key={item.id}
                       type="button"
                       role="listitem"
                       className={`mat-card${selectedId === item.id ? ' selected' : ''}`}
-                      onClick={() => setSelectedId(item.id)}
-                      title={item.name}
+                      onClick={() => {
+                        cancelPendingSelect()
+                        setSelectedId(item.id)
+                      }}
                     >
                       <span className={`mat-thumb${item.kind === 'image' && prefs.fill === 'fit' ? ' natural' : ' cover-mode'}`}>
                         {item.kind === 'image' && url
-                          ? <img src={url} alt="" loading="lazy" draggable={false} />
+                          ? <img
+                            src={url}
+                            alt=""
+                            loading="lazy"
+                            draggable={false}
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              if (event.detail > 1) return
+                              cancelPendingSelect()
+                              selectTimerRef.current = window.setTimeout(() => {
+                                selectTimerRef.current = null
+                                setSelectedId(item.id)
+                              }, 260)
+                            }}
+                            onDoubleClick={(event) => {
+                              event.preventDefault()
+                              event.stopPropagation()
+                              cancelPendingSelect()
+                              setLightbox({ src: url, kind: 'image', name: item.name })
+                            }}
+                          />
                           : item.kind === 'video' && url
                             ? <video src={url} muted preload="metadata" />
                             : glyph
@@ -369,15 +536,15 @@ export function CollectionsPanel({ projectId, view, tag, onTag, activeFolder, on
                               )
                               : <span className="mat-thumb-loading">…</span>}
                         {glyph && <em className="mat-kind-label">{glyph.label}</em>}
+                        {prefs.extLabel && ext && <em className="mat-ext-label">{ext.toUpperCase()}</em>}
                       </span>
                       <span className="mat-meta">
                         <span className="mat-name">{item.name}</span>
                         <span className="mat-sub">
-                          {prefs.extLabel && item.kind !== 'image' && (
-                            <em className="mat-ext-label">{item.name.split('.').pop()?.toUpperCase()}</em>
+                          {item.tags.length > 0 && (
+                            <>{item.tags.slice(0, 2).map((t) => `#${t}`).join(' ')} · </>
                           )}
-                          {item.tags.length > 0 ? item.tags.slice(0, 2).map((t) => `#${t}`).join(' ') : t('untagged')}
-                          · {relativeTime(item.mtimeMs)}
+                          {relativeTime(item.mtimeMs)}
                         </span>
                       </span>
                     </button>
@@ -387,16 +554,19 @@ export function CollectionsPanel({ projectId, view, tag, onTag, activeFolder, on
             </section>
           ) : (materials.length === 0 ? (
             <div className="collections-empty">
+              <img className="collections-empty-art" src={EMPTY_ART} alt="" aria-hidden="true" draggable={false} />
               <h3>{t('yourAssetLibraryIsEmpty')}</h3>
               <p>{t('dropDesignsScreenshotsReferenceImagesOrVideosHere')}</p>
             </div>
           ) : visibleFolders.length === 0 && (
             <div className="collections-empty">
+              <img className="collections-empty-art" src={EMPTY_ART} alt="" aria-hidden="true" draggable={false} />
               <h3>{t('noMatchingAssets')}</h3>
               <p>{tag ? t('emptyTag', { tag: tag }) : t('tryAnotherKeyword')}</p>
             </div>
           ))}
         </>
+        )
       )}
 
       {prefsAnchor && (
@@ -420,8 +590,183 @@ export function CollectionsPanel({ projectId, view, tag, onTag, activeFolder, on
           }}
           onReveal={() => { window.desktopApi?.materials.reveal(selected.id) }}
           onRemove={() => removeMaterial(selected.id)}
+          onZoomImage={() => { if (mediaUrls[selected.id]) setLightbox({ src: mediaUrls[selected.id]!, kind: 'image', name: selected.name }) }}
         />
       )}
+
+      {lightbox && <MediaLightbox media={lightbox} onClose={() => setLightbox(null)} />}
+    </div>
+  )
+}
+
+type MaterialListSortKey = 'name' | 'size' | 'note' | 'created' | 'updated'
+
+/** 列表布局：表头 + 可折叠的「文件夹 / 文件」分组 + 表格行 */
+function MaterialList({ items, folders, materials, mediaUrls, selectedId, onSelect, onOpenFolder, extLabel }: {
+  items: Material[]
+  folders: MaterialFolder[]
+  materials: Material[]
+  mediaUrls: Record<string, string | null>
+  selectedId: string | null
+  onSelect: (id: string) => void
+  onOpenFolder: (id: string) => void
+  extLabel: boolean
+}) {
+  const [sort, setSort] = useState<{ key: MaterialListSortKey; dir: 'asc' | 'desc' }>({ key: 'name', dir: 'asc' })
+  const [closed, setClosed] = useState<{ folders: boolean; files: boolean }>({ folders: false, files: false })
+
+  /* 文件夹行显示总大小：把子文件夹的素材也算进去 */
+  const folderSizes = useMemo(() => {
+    const parentOf = new Map(folders.map((folder) => [folder.id, folder.parentId ?? null]))
+    const totals = new Map<string, number>()
+    for (const material of materials) {
+      let id = material.folderId ?? null
+      const seen = new Set<string>()
+      while (id && !seen.has(id)) {
+        seen.add(id)
+        totals.set(id, (totals.get(id) ?? 0) + material.size)
+        id = parentOf.get(id) ?? null
+      }
+    }
+    return totals
+  }, [folders, materials])
+
+  const sorted = useMemo(() => {
+    const dir = sort.dir === 'asc' ? 1 : -1
+    const valueOf = (item: Material): string | number => {
+      switch (sort.key) {
+        case 'size': return item.size
+        case 'note': return (item.note ?? '').toLocaleLowerCase()
+        case 'created': return item.createdAt
+        case 'updated': return item.updatedAt
+        default: return item.name.toLocaleLowerCase()
+      }
+    }
+    return [...items].sort((a, b) => {
+      const va = valueOf(a)
+      const vb = valueOf(b)
+      if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * dir
+      return String(va).localeCompare(String(vb), getLocale()) * dir
+    })
+  }, [items, sort])
+
+  const toggleSort = (key: MaterialListSortKey) => {
+    setSort((prev) => prev.key === key
+      ? { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' }
+      : { key, dir: 'asc' })
+  }
+
+  const columns: Array<{ key: MaterialListSortKey; label: string }> = [
+    { key: 'name', label: t('columnName') },
+    { key: 'size', label: t('fileSize') },
+    { key: 'note', label: t('description') },
+    { key: 'created', label: t('created') },
+    { key: 'updated', label: t('modified') },
+  ]
+
+  return (
+    <div className="mat-list" role="table" aria-label={t('assetGrid')}>
+      <div className="mat-list-head" role="row">
+        {columns.map((column) => (
+          <button
+            key={column.key}
+            type="button"
+            role="columnheader"
+            className={`mat-list-col mat-list-col-${column.key}`}
+            aria-label={column.label}
+            aria-sort={sort.key === column.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
+            onClick={() => toggleSort(column.key)}
+          >
+            <span className="mat-list-col-label">{column.label}</span>
+            <span className="mat-list-sort" aria-hidden="true">{sort.key === column.key ? (sort.dir === 'asc' ? '↑' : '↓') : ''}</span>
+          </button>
+        ))}
+      </div>
+
+      {folders.length > 0 && (
+        <>
+          <button
+            type="button"
+            className="mat-list-group"
+            aria-expanded={!closed.folders}
+            onClick={() => setClosed((prev) => ({ ...prev, folders: !prev.folders }))}
+          >
+            <svg className={`mat-list-caret${closed.folders ? '' : ' open'}`} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+            {t('folders')}{folders.length}
+          </button>
+          {!closed.folders && folders.map((folder) => (
+            <button
+              key={folder.id}
+              type="button"
+              className="mat-list-row mat-list-folder-row"
+              title={t('openFolder', { name: folder.name })}
+              onClick={() => onOpenFolder(folder.id)}
+            >
+              <span className="mat-list-name">
+                <span className="mat-list-thumb mat-list-folder-glyph" aria-hidden="true">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                    <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />
+                  </svg>
+                </span>
+                <span className="mat-list-name-text">{folder.name}</span>
+              </span>
+              <span className="mat-list-size">{detailSize(folderSizes.get(folder.id))}</span>
+              <span className="mat-list-note">—</span>
+              <span className="mat-list-created">{fullTime(folder.createdAt)}</span>
+              <span className="mat-list-updated">—</span>
+            </button>
+          ))}
+        </>
+      )}
+
+      <button
+        type="button"
+        className="mat-list-group"
+        aria-expanded={!closed.files}
+        onClick={() => setClosed((prev) => ({ ...prev, files: !prev.files }))}
+      >
+        <svg className={`mat-list-caret${closed.files ? '' : ' open'}`} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+        {t('filesGroup')} · {sorted.length}
+      </button>
+      {!closed.files && sorted.map((item) => {
+        const url = mediaUrls[item.id]
+        const glyph = item.kind !== 'image' ? KIND_GLYPH[item.kind] : null
+        const ext = extName(item.name).slice(1)
+        return (
+          <button
+            key={item.id}
+            type="button"
+            className={`mat-list-row${selectedId === item.id ? ' selected' : ''}`}
+            onClick={() => onSelect(item.id)}
+          >
+            <span className="mat-list-name">
+              <span className="mat-list-thumb">
+                {item.kind === 'image' && url
+                  ? <img src={url} alt="" loading="lazy" draggable={false} />
+                  : item.kind === 'video' && url
+                    ? <video src={url} muted preload="metadata" />
+                    : glyph
+                      ? (
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                          <path d={glyph.path} />
+                        </svg>
+                      )
+                      : <span className="mat-thumb-loading">…</span>}
+                {extLabel && ext && <em className="mat-ext-label">{ext.toUpperCase()}</em>}
+              </span>
+              <span className="mat-list-name-text">{item.name}</span>
+            </span>
+            <span className="mat-list-size">{detailSize(item.size)}</span>
+            <span className="mat-list-note" title={item.note ?? ''}>{item.note || '—'}</span>
+            <span className="mat-list-created">{fullTime(item.createdAt)}</span>
+            <span className="mat-list-updated">{fullTime(item.updatedAt)}</span>
+          </button>
+        )
+      })}
     </div>
   )
 }
@@ -449,8 +794,36 @@ function RatingStars({ value, onChange }: { value: number; onChange: (next: numb
   )
 }
 
-/** 素材详情抽屉：居中预览 + 文件名 + 基础信息块 + 标签 + 描述（参考素材详情页布局） */
-function MaterialDrawer({ material, url, folders, onClose, onSaved, onReveal, onRemove }: {
+type MetaTab = 'basic' | 'video' | 'audio'
+
+/** 素材抽屉分区：标题行 + 可折叠内容（标题行右侧箭头，收起后只剩标题） */
+function DrawerSection({ title, collapsed, onToggle, children }: {
+  title: string
+  collapsed: boolean
+  onToggle: () => void
+  children: ReactNode
+}) {
+  return (
+    <section className={`mat-section${collapsed ? ' collapsed' : ''}`}>
+      <button
+        type="button"
+        className="mat-section-head"
+        aria-expanded={!collapsed}
+        aria-label={collapsed ? t('expandSection', { name: title }) : t('collapseSection', { name: title })}
+        onClick={onToggle}
+      >
+        <span>{title}</span>
+        <svg className="mat-section-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </button>
+      {!collapsed && <div className="mat-section-body">{children}</div>}
+    </section>
+  )
+}
+
+/** 素材详情抽屉：预览 + 配色 + 基础信息 / 标签 / 描述 / 元数据（按文件格式显示不同字段） */
+function MaterialDrawer({ material, url, folders, onClose, onSaved, onReveal, onRemove, onZoomImage }: {
   material: Material
   url: string | null
   folders: MaterialFolder[]
@@ -458,21 +831,89 @@ function MaterialDrawer({ material, url, folders, onClose, onSaved, onReveal, on
   onSaved: (next: Material) => void
   onReveal: () => void
   onRemove: () => void
+  onZoomImage: () => void
 }) {
+  const { width: drawerWidth, resizing, startResize } = useDrawerResize({
+    storageKey: 'fb.materialDrawerWidth',
+    defaultWidth: 480,
+    min: 380,
+  })
+  useDrawerTabReporter({ label: material.name, close: onClose }, drawerWidth)
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      /* 放大预览在最上层：Esc 先由放大预览处理，不能顺带关闭下面的素材抽屉 */
+      if (document.querySelector('.ins-lightbox')) return
+      onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  useEffect(() => {
+    const onDown = (event: MouseEvent) => {
+      const target = event.target
+      if (!(target instanceof Element)) return
+      if (event.detail > 1) return
+      if (target.closest('.task-drawer, .topbar-task-wrap, .popover-layer, [data-popover], .modal, .overlay, .ins-lightbox')) return
+      onClose()
+    }
+    document.addEventListener('mousedown', onDown, true)
+    return () => document.removeEventListener('mousedown', onDown, true)
+  }, [onClose])
+
   const [tags, setTags] = useState<string[]>(material.tags)
   const [note, setNote] = useState(material.note ?? '')
   const [rating, setRating] = useState(material.rating ?? 0)
-  const [status, setStatus] = useState(material.status ?? '')
+  const [status, setStatus] = useState(material.status || MATERIAL_STATUS_DEFAULT)
   const [tagDraft, setTagDraft] = useState('')
   const [saving, setSaving] = useState(false)
   const [savedAt, setSavedAt] = useState(0)
   const removeArm = useArmedAction(material.id)
+  const [details, setDetails] = useState<MaterialDetails | null>(null)
+  const [metaTab, setMetaTab] = useState<MetaTab>('basic')
+  const [collapsed, setCollapsed] = useState<Record<'basic' | 'tags' | 'description' | 'metadata', boolean>>({
+    basic: false,
+    tags: true,
+    description: false,
+    metadata: false,
+  })
+
+  /* 元数据按需从主进程探测（ffprobe + 图片主色）；切换素材时重新取 */
+  useEffect(() => {
+    let alive = true
+    setDetails(null)
+    setMetaTab('basic')
+    window.desktopApi?.materials.details(material.id)
+      .then((next) => { if (alive) setDetails(next) })
+      .catch(() => undefined)
+    return () => { alive = false }
+  }, [material.id])
+
+  const toggleSection = (key: keyof typeof collapsed) => {
+    setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }))
+  }
+
+  const folderPath = useMemo(() => {
+    if (!material.folderId) return ''
+    const byId = new Map(folders.map((folder) => [folder.id, folder]))
+    const names: string[] = []
+    const seen = new Set<string>()
+    let cur = byId.get(material.folderId)
+    while (cur && !seen.has(cur.id)) {
+      seen.add(cur.id)
+      names.unshift(cur.name)
+      cur = cur.parentId ? byId.get(cur.parentId) : undefined
+    }
+    return names.join(' / ')
+  }, [folders, material.folderId])
 
   useEffect(() => {
     setTags(material.tags)
     setNote(material.note ?? '')
     setRating(material.rating ?? 0)
-    setStatus(material.status ?? '')
+    setStatus(material.status || MATERIAL_STATUS_DEFAULT)
   }, [material.id, material.tags, material.note, material.rating, material.status])
 
   const addTag = () => {
@@ -497,23 +938,112 @@ function MaterialDrawer({ material, url, folders, onClose, onSaved, onReveal, on
   const dirty = JSON.stringify(tags) !== JSON.stringify(material.tags)
     || (note.trim() || '') !== (material.note ?? '')
     || rating !== (material.rating ?? 0)
-    || status !== (material.status ?? '')
+    || status !== (material.status || MATERIAL_STATUS_DEFAULT)
+
+  /* ── 元数据：按文件类型（图片 / 视频 / 音频）给不同的字段表 ── */
+  const meta: MaterialMetadata | undefined = details?.metadata
+  const hasVideoMeta = Boolean(meta?.videoCodec)
+  const hasAudioMeta = Boolean(meta?.audioCodec)
+  const tabs: MetaTab[] = ['basic']
+  if (hasVideoMeta) tabs.push('video')
+  if (hasAudioMeta) tabs.push('audio')
+  const activeTab: MetaTab = tabs.includes(metaTab) ? metaTab : 'basic'
+
+  const alphaText = meta?.hasAlpha === undefined ? undefined : meta.hasAlpha ? t('supported') : t('unsupported')
+  const resolutionText = meta?.width && meta?.height ? `${meta.width} × ${meta.height}` : undefined
+  const videoBitDepthText = meta?.videoBitDepth ? `${meta.videoBitDepth}-bit` : undefined
+  const audioBitDepthText = meta?.audioBitDepth ? `${meta.audioBitDepth}-bit` : undefined
+  const compressionText = meta?.compressionMode ? t(meta.compressionMode) : undefined
+
+  const basicMetaRows: Array<[string, string | undefined]> = material.kind === 'image'
+    ? [
+        [t('fileFormat'), meta?.format],
+        [t('resolution'), resolutionText],
+        [t('aspectRatio'), meta?.aspectRatio],
+        [t('dynamicRange'), meta?.dynamicRange],
+        [t('alphaChannel'), alphaText],
+      ]
+    : material.kind === 'video'
+      ? [
+          [t('fileFormat'), meta?.format],
+          [t('duration'), detailDuration(meta?.durationSec)],
+          [t('overallBitrate'), detailBitrate(meta?.overallBitrate)],
+          [t('videoCodec'), meta?.videoCodec],
+          [t('audioCodec'), meta?.audioCodec],
+          [t('resolution'), resolutionText],
+          [t('frameRate'), detailFrameRate(meta?.frameRate)],
+          [t('colorSpace'), meta?.colorSpace],
+          [t('dynamicRange'), meta?.dynamicRange],
+          [t('alphaChannel'), alphaText],
+        ]
+      : material.kind === 'audio'
+        ? [
+            [t('fileFormat'), meta?.format],
+            [t('duration'), detailDuration(meta?.durationSec)],
+            [t('overallBitrate'), detailBitrate(meta?.overallBitrate)],
+            [t('audioCodec'), meta?.audioCodec],
+            [t('sampleRate'), detailSampleRate(meta?.sampleRate)],
+            [t('channelCount'), meta?.channels ? String(meta.channels) : undefined],
+            [t('bitDepth'), audioBitDepthText],
+            [t('audioBitrate'), detailBitrate(meta?.audioBitrate)],
+            [t('sampleFormat'), meta?.sampleFormat],
+            [t('compressionMode'), compressionText],
+            [t('totalSamples'), detailCount(meta?.totalSamples)],
+          ]
+        : [[t('fileFormat'), meta?.format]]
+
+  const videoMetaRows: Array<[string, string | undefined]> = [
+    [t('videoCodec'), meta?.videoCodec],
+    [t('encodingProfile'), meta?.videoProfile],
+    [t('formatLevel'), meta?.videoLevel],
+    [t('resolution'), resolutionText],
+    [t('frameRate'), detailFrameRate(meta?.frameRate)],
+    [t('displayAspectRatio'), meta?.displayAspectRatio],
+    [t('chromaSubsampling'), meta?.chromaSubsampling],
+    [t('colorSpace'), meta?.colorSpace],
+    [t('colorRange'), meta?.colorRange],
+    [t('bitDepth'), videoBitDepthText],
+    [t('videoBitrate'), detailBitrate(meta?.videoBitrate)],
+    [t('totalFrames'), detailCount(meta?.frameCount)],
+    [t('alphaChannel'), alphaText],
+    [t('streamable'), meta?.streamable === undefined ? undefined : meta.streamable ? t('yes') : t('no')],
+  ]
+
+  const audioMetaRows: Array<[string, string | undefined]> = [
+    [t('audioCodec'), meta?.audioCodec],
+    [t('encodingProfile'), meta?.audioProfile],
+    [t('sampleRate'), detailSampleRate(meta?.sampleRate)],
+    [t('channelCount'), meta?.channels ? String(meta.channels) : undefined],
+    [t('bitDepth'), audioBitDepthText],
+    [t('sampleFormat'), meta?.sampleFormat],
+    [t('compressionMode'), compressionText],
+    [t('audioBitrate'), detailBitrate(meta?.audioBitrate)],
+    [t('totalSamples'), detailCount(meta?.totalSamples)],
+  ]
+
+  const activeMetaRows = activeTab === 'video' ? videoMetaRows : activeTab === 'audio' ? audioMetaRows : basicMetaRows
+  const statusChoices = [
+    { value: MATERIAL_STATUS_TODO, label: t('statusToOrganize') },
+    { value: MATERIAL_STATUS_SELECTED, label: t('statusSelected') },
+    { value: MATERIAL_STATUS_ARCHIVED, label: t('statusArchived') },
+  ]
+  const statusTabs = status && !statusChoices.some((option) => option.value === status)
+    ? [...statusChoices, { value: status, label: status }]
+    : statusChoices
+
+  const copyAssetLink = () => {
+    if (!url) return
+    const api = window.desktopApi
+    if (!api) return
+    api.copyText(url).then(() => toast(t('linkCopied'))).catch(() => toast(t('copyFailed')))
+  }
 
   return (
-    <div className="mat-drawer-layer" role="dialog" aria-label={t('assetDetails')}>
-      <button type="button" className="mat-drawer-mask" aria-label={t('closeDetails')} onClick={onClose} />
-      <aside className="mat-drawer">
-        <header className="mat-drawer-head">
-          <span className="mat-drawer-tabs">
-            <span className="active">{t('details')}</span>
-          </span>
-          <button type="button" className="mat-drawer-close" onClick={onClose} aria-label={t('close')}>×</button>
-        </header>
-
-        <div className="mat-drawer-body">
+    <DrawerShell width={drawerWidth} resizing={resizing} onResizeStart={startResize}>
+        <div className="task-drawer-body mat-drawer-body">
           {/* 居中预览：图片按原比例完整显示 */}
           <div className={`mat-preview${material.kind === 'image' ? ' natural' : ''}`}>
-            {material.kind === 'image' && url && <img src={url} alt={material.name} draggable={false} />}
+            {material.kind === 'image' && url && <img src={url} alt={material.name} draggable={false} onDoubleClick={onZoomImage} />}
             {material.kind === 'video' && url && <video src={url} controls playsInline />}
             {material.kind === 'audio' && url && <audio src={url} controls style={{ width: '90%' }} />}
             {['image', 'video', 'audio'].includes(material.kind) && !url && (
@@ -530,28 +1060,60 @@ function MaterialDrawer({ material, url, folders, onClose, onSaved, onReveal, on
           </div>
           <h4 className="mat-drawer-name" title={material.name}>{material.name}</h4>
 
-          {/* 基础信息块 */}
-          <section className="mat-facts-block">
-            <h5>{t('basicInformation')}</h5>
-            <dl className="mat-facts">
-              <div><dt>{t('created')}</dt><dd>{fullTime(material.mtimeMs)}</dd></div>
-              <div><dt>{t('type')}</dt><dd>{KIND_LABEL[material.kind]}</dd></div>
-              <div><dt>{t('fileSize')}</dt><dd>{formatSize(material.size)}</dd></div>
-              <div><dt>{t('rating')}</dt><dd><RatingStars value={rating} onChange={setRating} /></dd></div>
-              <div><dt>{t('status')}</dt><dd>
-                <input
-                  className="mat-status-input"
-                  placeholder={t('addAStatusEGToOrganizeIn')}
-                  value={status}
-                  onChange={(event) => setStatus(event.target.value)}
+          {details && details.palette.length > 0 && (
+            <div className="mat-palette" role="group" aria-label={t('colorPalette')}>
+              {details.palette.map((color, index) => (
+                <span
+                  key={`${color}-${index}`}
+                  className="mat-swatch"
+                  style={{ background: color }}
+                  title={color}
+                  aria-label={color}
                 />
+              ))}
+            </div>
+          )}
+
+          {/* 基础信息 */}
+          <DrawerSection title={t('basicInformation')} collapsed={collapsed.basic} onToggle={() => toggleSection('basic')}>
+            <dl className="mat-info-list">
+              <div className="mat-info-row"><dt>{t('created')}</dt><dd>{fullTime(material.createdAt)}</dd></div>
+              <div className="mat-info-row"><dt>{t('modified')}</dt><dd>{fullTime(material.updatedAt)}</dd></div>
+              <div className="mat-info-row"><dt>{t('type')}</dt><dd>{KIND_LABEL[material.kind]}</dd></div>
+              <div className="mat-info-row"><dt>{t('fileSize')}</dt><dd>{detailSize(material.size)}</dd></div>
+              <div className="mat-info-row"><dt>{t('filePath')}</dt><dd title={folderPath || t('assetLibrary')}>{folderPath || t('assetLibrary')}</dd></div>
+              <div className="mat-info-row">
+                <dt>{t('assetLink')}</dt>
+                <dd>
+                  <button type="button" className="mat-link-copy" onClick={copyAssetLink} title={t('copyAssetLink')} aria-label={t('copyAssetLink')}>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <rect x="9" y="9" width="11" height="11" rx="2" />
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                    </svg>
+                  </button>
+                </dd>
+              </div>
+              <div className="mat-info-row"><dt>{t('rating')}</dt><dd><RatingStars value={rating} onChange={setRating} /></dd></div>
+              <div className="mat-info-row"><dt>{t('status')}</dt><dd className="mat-status-cell">
+                <div className="seg-tabs mat-status-tabs" role="group" aria-label={t('status')}>
+                  {statusTabs.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      className={status === option.value ? 'active' : ''}
+                      aria-pressed={status === option.value}
+                      onClick={() => setStatus(option.value)}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
               </dd></div>
             </dl>
-          </section>
+          </DrawerSection>
 
-          {/* 标签块 */}
-          <section className="mat-facts-block">
-            <h5>{t('tags')}</h5>
+          {/* 标签 */}
+          <DrawerSection title={t('tags')} collapsed={collapsed.tags} onToggle={() => toggleSection('tags')}>
             <div className="mat-tags">
               {tags.map((name) => (
                 <span key={name} className="mat-tag-chip">
@@ -571,22 +1133,53 @@ function MaterialDrawer({ material, url, folders, onClose, onSaved, onReveal, on
                 onBlur={addTag}
               />
             </div>
-          </section>
+          </DrawerSection>
 
-          {/* 描述块 */}
-          <section className="mat-facts-block">
-            <h5>{t('description')}</h5>
+          {/* 描述 */}
+          <DrawerSection title={t('description')} collapsed={collapsed.description} onToggle={() => toggleSection('description')}>
             <textarea
               className="mat-note"
               placeholder={t('describeThisAssetAndWhyYouSavedIt')}
               value={note}
-              rows={4}
+              rows={1}
               onChange={(event) => setNote(event.target.value)}
             />
-          </section>
+          </DrawerSection>
+
+          {/* 元数据：基础 / 视频 / 音频 三个 tab，只有存在的轨道才有对应 tab */}
+          <DrawerSection title={t('metadata')} collapsed={collapsed.metadata} onToggle={() => toggleSection('metadata')}>
+            {details ? (
+              <>
+                {tabs.length > 1 && (
+                  <div className="mat-meta-tabs" role="tablist" aria-label={t('metadata')}>
+                    {tabs.map((tab) => (
+                      <button
+                        key={tab}
+                        type="button"
+                        role="tab"
+                        aria-selected={activeTab === tab}
+                        className={`mat-meta-tab${activeTab === tab ? ' active' : ''}`}
+                        onClick={() => setMetaTab(tab)}
+                      >
+                        {tab === 'basic' ? t('metadataBasic') : tab === 'video' ? t('video') : t('audio')}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <dl className="mat-meta-list">
+                  {activeMetaRows.filter(([, value]) => value).map(([label, value]) => (
+                    <div key={label} className="mat-meta-row">
+                      <dt>{label}</dt>
+                      <dd title={value}>{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </>
+            ) : <p className="mat-meta-empty">{t('metadataEmpty')}</p>}
+          </DrawerSection>
         </div>
 
-        <footer className="mat-drawer-foot">
+        <footer className="task-drawer-foot">
           <button type="button" className="set-btn" onClick={onReveal}>{t('showInFileManager')}</button>
           <button
             type="button"
@@ -602,7 +1195,6 @@ function MaterialDrawer({ material, url, folders, onClose, onSaved, onReveal, on
             {saving ? t('saving') : t('save')}
           </button>
         </footer>
-      </aside>
-    </div>
+    </DrawerShell>
   )
 }

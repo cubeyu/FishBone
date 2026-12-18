@@ -37,6 +37,7 @@ import { ensureDirectoryAccess, forgetDirectoryBookmark, rememberDirectoryBookma
 import { AppSettings } from './app-settings'
 import { ensureProjectFolder, moveProjectFolder, projectManifestContents } from './project-folder'
 import { importMaterialFiles, trashMaterialFile, materialLibraryRoot, materialAbsPath, materialMediaUrl } from './materials'
+import { getMaterialDetails } from './material-metadata'
 import { importProjectFolder, inspectProjectFolder, type ImportFolderInput } from './project-import'
 import { McpService } from './mcp/mcp-service'
 import { CORE_TOOL_NAMES, MCP_TOOLS, MCP_TOOL_GROUPS, readMcpConfig, writeMcpConfig, mcpConfigPath, createMcpAccessKey, createMcpAccessToken, type McpHttpConfig, type McpAccessKey } from './mcp/mcp-server'
@@ -496,6 +497,13 @@ function registerIpc(): void {
     const url = materialMediaUrl(database, material)
     const abs = materialAbsPath(database, material)
     return { url, missing: !abs || !fs.existsSync(abs) }
+  })
+  /* 抽屉「元数据」：按文件格式用 ffprobe 解析；附图片主色、创建人与文件时间 */
+  ipcMain.handle('materials:details', async (_event, id: string) => {
+    const material = database.getMaterial(id)
+    if (!material) return null
+    const abs = materialAbsPath(database, material)
+    return getMaterialDetails(material, abs && fs.existsSync(abs) ? abs : null)
   })
 
   /* 灵感素材选择：文件多选（图片/视频/媒体），主进程读取为 base64 返回 */
@@ -1354,6 +1362,8 @@ function registerMediaProtocol(): void {
     '.webp': 'image/webp', '.svg': 'image/svg+xml', '.avif': 'image/avif', '.bmp': 'image/bmp',
     '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime',
     '.webm': 'video/webm', '.ogv': 'video/ogg', '.mkv': 'video/x-matroska',
+    '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.wav': 'audio/wav', '.aac': 'audio/aac',
+    '.ogg': 'audio/ogg', '.flac': 'audio/flac',
   }
 
   protocol.handle('fishbone-media', async (request) => {

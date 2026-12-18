@@ -191,6 +191,13 @@ export const INSPIRATION_STATUS_LABELS: Record<InspirationStatus, string> =
 /** 素材类型：按扩展名归类，决定网格里用图片 / 视频播放器还是通用文件卡 */
 export type MaterialKind = 'image' | 'video' | 'audio' | 'pdf' | 'other'
 
+/** 素材状态规范值（存入 db_materials.status；历史自由文本已统一成这三项） */
+export const MATERIAL_STATUS_TODO = '待整理'
+export const MATERIAL_STATUS_SELECTED = '已选用'
+export const MATERIAL_STATUS_ARCHIVED = '已归档'
+export const MATERIAL_STATUS_VALUES = [MATERIAL_STATUS_TODO, MATERIAL_STATUS_SELECTED, MATERIAL_STATUS_ARCHIVED] as const
+export const MATERIAL_STATUS_DEFAULT = MATERIAL_STATUS_TODO
+
 /** 收藏素材：文件本体存项目文件夹下的素材库，库里只存元数据与相对路径 */
 export interface Material {
   id: string
@@ -219,6 +226,51 @@ export interface Material {
   source?: 'manual' | 'agent'
   createdAt: string
   updatedAt: string
+}
+
+/** 素材元数据（抽屉「元数据」区）：按文件类型取得到哪些字段就显示哪些 */
+export interface MaterialMetadata {
+  /** 展示用文件格式，如 PNG / MP4 / MP3 */
+  format?: string
+  width?: number
+  height?: number
+  /** 最简整数比，如 195:422 */
+  aspectRatio?: string
+  /** 画面动态范围：SDR / HDR */
+  dynamicRange?: string
+  hasAlpha?: boolean
+  durationSec?: number
+  /** bps */
+  overallBitrate?: number
+  videoCodec?: string
+  audioCodec?: string
+  frameRate?: number
+  colorSpace?: string
+  videoProfile?: string
+  videoLevel?: string
+  displayAspectRatio?: string
+  chromaSubsampling?: string
+  colorRange?: string
+  videoBitDepth?: number
+  videoBitrate?: number
+  frameCount?: number
+  /** 是否 fast start（moov 在 mdat 之前） */
+  streamable?: boolean
+  audioProfile?: string
+  sampleRate?: number
+  channels?: number
+  audioBitDepth?: number
+  sampleFormat?: string
+  compressionMode?: 'lossy' | 'lossless'
+  audioBitrate?: number
+  totalSamples?: number
+}
+
+/** 抽屉附加信息：元数据 + 图片主色（主进程按需探测） */
+export interface MaterialDetails {
+  metadata: MaterialMetadata
+  /** 图片主色，最多 8 个 hex；非图片或取不到时为空 */
+  palette: string[]
 }
 
 export interface MaterialInput {

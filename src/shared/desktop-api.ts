@@ -22,6 +22,7 @@ import type {
   Material,
   MaterialKind,
   MaterialFolder,
+  MaterialDetails,
 } from './models'
 import type { VaultPermissionPatch } from './vault-permissions'
 import type { InstalledSkillInfo, SkillInstallRootInfo } from './skills'
@@ -311,6 +312,8 @@ export interface DesktopApi {
     reveal(id: string): Promise<{ ok: boolean; error?: string }>
     /** 素材文件的 fishbone-media URL（HEIC 由协议内转 JPEG）；missing = 文件已不在磁盘 */
     mediaUrl(id: string): Promise<{ url: string | null; missing: boolean }>
+    /** 抽屉元数据：按文件格式解析（ffprobe），附图片主色、创建人与文件时间 */
+    details(id: string): Promise<MaterialDetails | null>
   }
   tasks: {
     /** 任务清单（需求 / BUG）分页：排序、筛选、分页由数据层完成 */

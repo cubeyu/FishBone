@@ -8,19 +8,28 @@ export interface MaterialViewPrefs {
   layout: 'grid' | 'list'
   /** 填充 = 裁切满卡；适应 = 原比例完整显示 */
   fill: 'cover' | 'fit'
+  /** 填充模式下的缩略图宽高比：横版 4:3 / 方形 1:1 / 竖版 3:4 */
+  coverRatio: 'landscape' | 'square' | 'portrait'
   /** 卡片大小档位（列宽） */
   size: 'S' | 'M' | 'L'
   /** 卡片底部显示扩展名标签 */
   extLabel: boolean
 }
 
-export const DEFAULT_PREFS: MaterialViewPrefs = { layout: 'grid', fill: 'fit', size: 'M', extLabel: false }
+export const DEFAULT_PREFS: MaterialViewPrefs = { layout: 'grid', fill: 'fit', coverRatio: 'landscape', size: 'M', extLabel: false }
 
 export function loadPrefs(): MaterialViewPrefs {
   try {
     const raw = JSON.parse(localStorage.getItem('fb.materialViewPrefs') ?? '{}')
     return { ...DEFAULT_PREFS, ...(raw && typeof raw === 'object' ? raw : {}) } as MaterialViewPrefs
   } catch { return { ...DEFAULT_PREFS } }
+}
+
+/** 填充模式缩略图宽高比 → CSS aspect-ratio */
+export const COVER_RATIO_CSS: Record<MaterialViewPrefs['coverRatio'], string> = {
+  landscape: '4 / 3',
+  square: '1 / 1',
+  portrait: '3 / 4',
 }
 
 /** 档位 → 列宽 */
@@ -60,6 +69,30 @@ export function MaterialPrefsPanel({ anchor, prefs, onChange, onClose }: {
             <button type="button" className={segBtn(prefs.fill === 'fit')} onClick={() => set({ fill: 'fit' })}>{t('fit')}</button>
           </div>
         </div>
+        {prefs.fill === 'cover' && (
+          <div className="mat-pref-row">
+            <span className="mat-pref-label">{t('aspectRatio')}</span>
+            <div className="mat-pref-seg-group">
+              {([
+                { key: 'landscape' as const, label: t('ratioLandscape'), icon: <rect x="3.5" y="7.5" width="17" height="9" rx="1.5" /> },
+                { key: 'square' as const, label: t('ratioSquare'), icon: <rect x="6.5" y="6.5" width="11" height="11" rx="1.5" /> },
+                { key: 'portrait' as const, label: t('ratioPortrait'), icon: <rect x="8" y="3.5" width="8" height="17" rx="1.5" /> },
+              ]).map((option) => (
+                <button
+                  key={option.key}
+                  type="button"
+                  className={`${segBtn(prefs.coverRatio === option.key)} mat-pref-ratio`}
+                  aria-label={option.label}
+                  aria-pressed={prefs.coverRatio === option.key}
+                  title={option.label}
+                  onClick={() => set({ coverRatio: option.key })}
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">{option.icon}</svg>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="mat-pref-row">
           <span className="mat-pref-label">{t('cardSize')}</span>
           <div className="mat-pref-seg-group">

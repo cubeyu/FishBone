@@ -1,7 +1,7 @@
 {
   "name": "fishbone-desktop-client",
   "productName": "FishBone",
-  "version": "0.21.0",
+  "version": "0.22.0",
   "description": "FishBone · 个人开发者的项目管理工作台（项目、需求/BUG、版本与 Obsidian 知识库）",
   "author": {
     "name": "TaokoPlay",

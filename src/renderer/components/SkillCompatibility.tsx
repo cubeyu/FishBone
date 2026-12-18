@@ -132,8 +132,14 @@ export function SkillCompatibility({ model }: { model: ReturnType<typeof useMcpS
   const counts = [safe.length && t('skillUpdates', { count: safe.length }), review && t('skillReview', { count: review }),
     repairs && t('skillRepairable', { count: repairs })].filter(Boolean)
   const separator = getLocale() === 'en' ? ', ' : '、'
+  // 全部更新成功时直接把结果写进顶部状态行，不再另起一行重复「N 份副本」。
+  const updatedAll = report && !report.repaired && report.done === report.total ? report.done : null
+  const reportNote = report?.repaired ? t('skillRepaired', { root: report.repaired })
+    : report && report.done < report.total ? t('partialUpdate', { done: report.done, total: report.total }) : ''
   const summary = busy ? t(busy === 'scan' ? 'checkingSkills' : 'skillUpdating')
-    : !items ? t('skillCheckFailed') : counts.join(' · ') || t('skillChecked', { count: items.length })
+    : !items ? t('skillCheckFailed')
+    : [updatedAll !== null && t('copiesUpdated', { count: updatedAll }), counts.join(' · ')].filter(Boolean).join(' · ')
+      || t('skillChecked', { count: items.length })
 
   return <section className="skill-compatibility" aria-busy={!!busy}>
     <div className="skill-check-head">
@@ -157,11 +163,10 @@ export function SkillCompatibility({ model }: { model: ReturnType<typeof useMcpS
         </div>
         {!!safe.length && <button className="set-btn primary" disabled={!!busy} onClick={() => void run('update', safe)}>{t('updateAll')}</button>}
       </div>
-      {(report || reconnect.length > 0) && <div className="set-item skill-result" role="status">
-        {report && <div>
-          {report.repaired ? t('skillRepaired', { root: report.repaired }) : report.done === report.total
-            ? t('copiesUpdated', { count: report.done }) : t('partialUpdate', { done: report.done, total: report.total })}
-          {!!report.failures.length && <div className="form-error skill-failures">{report.failures.join('\n')}</div>}
+      {(reportNote || reconnect.length > 0) && <div className="set-item skill-result" role="status">
+        {!!reportNote && <div>
+          {reportNote}
+          {!!report?.failures.length && <div className="form-error skill-failures">{report.failures.join('\n')}</div>}
         </div>}
         {!!reconnect.length && <div className="skill-reconnect">
           <span>{t('skillReconnect', { hosts: reconnect.join(separator) })}</span>

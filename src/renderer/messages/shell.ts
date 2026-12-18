@@ -355,4 +355,11 @@ export const shellT = messages({
   description: ["项目简介", "Project description"],
   describeProject: ["一句话描述这个项目", "Describe your project in one sentence"],
   devices: ["支持设备", "Supported devices"],
+  deviceAndLanguage: ["设备与语言", "Devices & languages"],
+  supportedLanguages: ["支持语言", "Supported languages"],
+  supportedLanguagesHint: ["App Store 本地化语言（可多选，按 Apple 当前支持列表）", "App Store localization languages (multi-select, Apple's current list)"],
+  languagesPlaceholder: ["筛选语言…", "Filter languages…"],
+  languagesSearch: ["筛选支持语言", "Filter supported languages"],
+  languagesSelected: ["已选 {count} 个", "{count} selected"],
+  languagesNoMatch: ["没有匹配的语言", "No matching languages"],
 })

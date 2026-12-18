@@ -38,6 +38,8 @@ export interface Project {
   /** Git 统计绑定的本地仓库列表（多仓；路径机器相关，不进同步的 project.json） */
   gitRepos?: ProjectRepo[]
   types?: ProjectType[]
+  /** App Store 本地化支持语言（Apple locale shortcode，如 zh-Hans / en-US）；空或缺失 = 未设置 */
+  languages?: string[]
   /**
    * 项目资料：高频查阅的常量（官网、Bundle ID、包名、仓库……），键值对。
    * 空值不保存；整对象替换，不做逐键合并。

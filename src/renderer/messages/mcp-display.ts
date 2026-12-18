@@ -220,6 +220,31 @@ const toolDisplay: Readonly<Record<string, {
       "versionId": "Version container ID from list_versions."
     }
   },
+  "get_version_copy": {
+    "summary": "Read a version's App Store copy: the Chinese source plus each supported target language's translation and state. Only versions with iOS. Read it before translating to get the sourceHash and target locale.",
+    "params": {
+      "project": "Project name or ID.",
+      "versionId": "Version container ID from list_versions."
+    }
+  },
+  "list_version_copy_tasks": {
+    "summary": "List version-level App Store copy tasks that need translation, one per version and target language: iOS, Chinese notes present, and the project language missing or stale. auto=false means a human-edited translation that should not be auto-overwritten.",
+    "params": {
+      "project": "Project name or ID."
+    }
+  },
+  "save_version_copy": {
+    "summary": "Save a version-level App Store translation for one project-supported target language, using the locale and sourceHash from get_version_copy or list_version_copy_tasks.",
+    "params": {
+      "project": "Project name or ID.",
+      "versionId": "Version container ID from list_versions.",
+      "text": "Translation for the target locale: plain text that can be pasted into App Store Connect (no Markdown headings); at most 4000 characters.",
+      "sourceHash": "Current Chinese source hash returned by get_version_copy or list_version_copy_tasks; pass it back unchanged.",
+      "edited": "Set true only for a human-written edit; later source changes will not auto-overwrite it.",
+      "locale": "Target language shortcode (required, e.g. en-US, ja, zh-Hant): must be in the project's supported languages and returned by get_version_copy/list_version_copy_tasks; not the Chinese source zh-Hans.",
+      "field": "Copy field; only whatsNew is supported for now (optional)."
+    }
+  },
   "add_attachment": {
     "summary": "Attach a screenshot, recording, design, or log to a saved idea, requirement, or bug. Prefer an absolute local path; maximum 20 MiB.",
     "params": {
@@ -257,7 +282,8 @@ const toolDisplay: Readonly<Record<string, {
       "description": "Project description.",
       "category": "Project category as free text; created automatically if it does not exist.",
       "directory": "Project folder, only when explicitly specified by the user. Otherwise, use a project folder under the current default storage directory.",
-      "types": "Supported device types; at least one is recommended. Version device types must come from this selection."
+      "types": "Supported device types; at least one is recommended. Version device types must come from this selection.",
+      "languages": "Supported App Store languages (Apple locale shortcodes such as zh-Hans, en-US, ja); drives the version content language dropdown and translation target languages."
     }
   },
   "update_project": {
@@ -268,6 +294,7 @@ const toolDisplay: Readonly<Record<string, {
       "description": "New project description; omitted fields remain unchanged.",
       "category": "New project category; omit to keep it, or use an empty string to clear it.",
       "types": "New supported device types; omit to keep them, or use [] to clear them.",
+      "languages": "New supported languages (Apple App Store locale shortcodes); omit to keep them or use [] to clear them. Determines the version content language dropdown and translation targets.",
       "icon": "Project icon as a data:image/...;base64,... URL; an empty string removes it.",
       "meta": "Replace all project metadata with key-value pairs, such as website or Bundle ID. Use {} to clear it; empty keys and values are ignored."
     }

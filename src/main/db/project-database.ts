@@ -29,6 +29,7 @@ import {
   type VersionPageQuery,
   type VersionPageResult,
 } from '../../shared/version-page'
+import type { VersionAppStoreCopy } from '../../shared/appstore-copy'
 
 /**
  * 存储抽象：优先使用 SQLite 持久化。
@@ -176,6 +177,10 @@ interface Storage {
   linkBuildItems(payload: { buildId: string | null; requirementIds: string[]; bugIds: string[] }): void
   transferVersionItems(payload: { requirementIds: string[]; bugIds: string[]; targetVersionId: string | null }): void
   generateVersionChangelog(versionId: string): { added: string[]; improved: string[]; fixed: string[] }
+  /** 版本级 App Store 文案（译文） */
+  listVersionCopies(versionId: string): VersionAppStoreCopy[]
+  putVersionCopy(copy: VersionAppStoreCopy): void
+  deleteVersionCopies(versionId: string): void
   updateProject(id: string, input: ProjectInput): Project | null
   /** 项目文件夹整体移动后，同时更新目录与 Vault 根（Vault 在项目内时） */
   updateProjectPath(id: string, directory: string, vaultRoot: string | null): Project | null
@@ -299,6 +304,7 @@ const SCHEMA = `
     icon TEXT,
     directory TEXT,
     types TEXT,
+    languages TEXT,
     meta TEXT,
     status TEXT NOT NULL DEFAULT 'active',
     createTime TEXT NOT NULL,
@@ -416,6 +422,19 @@ const SCHEMA = `
     updateTime TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_builds_version ON db_version_builds(versionId, buildNumber);
+  CREATE TABLE IF NOT EXISTS db_version_copy (
+    versionId TEXT NOT NULL,
+    projectId TEXT NOT NULL,
+    locale TEXT NOT NULL,
+    field TEXT NOT NULL,
+    text TEXT NOT NULL,
+    sourceHash TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    createTime TEXT NOT NULL,
+    updateTime TEXT NOT NULL,
+    PRIMARY KEY (versionId, locale, field)
+  );
+  CREATE INDEX IF NOT EXISTS idx_version_copy_project ON db_version_copy(projectId);
   /* 版本行的「需求 / BUG 计数」是相关子查询，按 versionId 走索引比全表扫便宜得多；
      projectId 索引不建：它会把这几个子查询的计划带偏成「索引扫 + 回表」 */
   CREATE INDEX IF NOT EXISTS idx_requirements_version ON db_requirements(versionId);
@@ -567,6 +586,7 @@ class SqliteStorage implements Storage {
     if (!names.has('category')) this.db.exec("ALTER TABLE db_projects ADD COLUMN category TEXT NOT NULL DEFAULT ''")
     if (!names.has('directory')) this.db.exec('ALTER TABLE db_projects ADD COLUMN directory TEXT')
     if (!names.has('types')) this.db.exec('ALTER TABLE db_projects ADD COLUMN types TEXT')
+    if (!names.has('languages')) this.db.exec('ALTER TABLE db_projects ADD COLUMN languages TEXT')
     if (!names.has('vaultRoot')) this.db.exec('ALTER TABLE db_projects ADD COLUMN vaultRoot TEXT')
     if (!names.has('meta')) this.db.exec('ALTER TABLE db_projects ADD COLUMN meta TEXT')
     /* Git 统计绑定的本地仓库路径（机器相关，不进 project.json） */
@@ -935,7 +955,7 @@ class SqliteStorage implements Storage {
 
   getProject(id: string): Project | null {
     const row = this.db
-      .prepare('SELECT id, name, description, category, icon, directory, vaultRoot, types, meta, status, createTime, updateTime FROM db_projects WHERE id = ?')
+      .prepare('SELECT id, name, description, category, icon, directory, vaultRoot, types, languages, meta, status, createTime, updateTime FROM db_projects WHERE id = ?')
       .get(id) as Record<string, string | null> | undefined
     return row ? this.mapProject(row) : null
   }
@@ -961,7 +981,7 @@ class SqliteStorage implements Storage {
   findProjectByDirectory(directory: string, excludeId?: string): Project | null {
     if (!directory) return null
     const row = this.db
-      .prepare('SELECT id, name, description, category, icon, directory, vaultRoot, types, meta, status, createTime, updateTime FROM db_projects WHERE directory = ? AND id <> ? LIMIT 1')
+      .prepare('SELECT id, name, description, category, icon, directory, vaultRoot, types, languages, meta, status, createTime, updateTime FROM db_projects WHERE directory = ? AND id <> ? LIMIT 1')
       .get(directory, excludeId ?? '') as Record<string, string | null> | undefined
     return row ? this.mapProject(row) : null
   }
@@ -969,7 +989,7 @@ class SqliteStorage implements Storage {
   findProjectByVaultRoot(vaultRoot: string, excludeId?: string): Project | null {
     if (!vaultRoot) return null
     const row = this.db
-      .prepare('SELECT id, name, description, category, icon, directory, vaultRoot, types, meta, status, createTime, updateTime FROM db_projects WHERE vaultRoot = ? AND id <> ? LIMIT 1')
+      .prepare('SELECT id, name, description, category, icon, directory, vaultRoot, types, languages, meta, status, createTime, updateTime FROM db_projects WHERE vaultRoot = ? AND id <> ? LIMIT 1')
       .get(vaultRoot, excludeId ?? '') as Record<string, string | null> | undefined
     return row ? this.mapProject(row) : null
   }
@@ -1006,6 +1026,10 @@ class SqliteStorage implements Storage {
     if (row.types) {
       try { types = JSON.parse(row.types) as Project['types'] } catch { types = undefined }
     }
+    let languages: Project['languages']
+    if (row.languages) {
+      try { languages = JSON.parse(row.languages) as Project['languages'] } catch { languages = undefined }
+    }
     return {
       id: row.id as string,
       name: row.name as string,
@@ -1016,6 +1040,7 @@ class SqliteStorage implements Storage {
       directory: (row.directory || undefined) as string | undefined,
       vaultRoot: (row.vaultRoot || undefined) as string | undefined,
       types,
+      languages,
       meta: parseProjectMeta(row.meta),
       gitRepos: this.listProjectRepos(row.id as string),
       status: row.status as Project['status'],
@@ -1026,7 +1051,7 @@ class SqliteStorage implements Storage {
 
   listProjects(): Project[] {
     const rows = this.db
-      .prepare('SELECT id, name, description, category, icon, directory, vaultRoot, types, meta, status, createTime, updateTime FROM db_projects ORDER BY updateTime DESC')
+      .prepare('SELECT id, name, description, category, icon, directory, vaultRoot, types, languages, meta, status, createTime, updateTime FROM db_projects ORDER BY updateTime DESC')
       .all() as Array<Record<string, string | null>>
     return rows.map((row) => this.mapProject(row))
   }
@@ -1053,16 +1078,18 @@ class SqliteStorage implements Storage {
       icon: input.icon,
       directory: input.directory,
       types: input.types,
+      languages: input.languages,
       meta: cleanProjectMeta(input.meta),
       status: 'active',
       createdAt: now,
       updatedAt: now,
     }
     this.db
-      .prepare('INSERT INTO db_projects (id, name, description, category, icon, directory, types, meta, status, createTime, updateTime) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .prepare('INSERT INTO db_projects (id, name, description, category, icon, directory, types, languages, meta, status, createTime, updateTime) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(
         project.id, project.name, project.description, project.category, project.icon ?? null,
         project.directory ?? null, project.types ? JSON.stringify(project.types) : null,
+        project.languages ? JSON.stringify(project.languages) : null,
         serializeProjectMeta(project.meta), project.status, now, now,
       )
     if (options?.seedSampleData !== false) this.seedSampleData(project.id, now, options?.sampleLocale)
@@ -1078,12 +1105,12 @@ class SqliteStorage implements Storage {
     const now = new Date().toISOString()
     /* meta 用 CASE 而不是 COALESCE：传 {} 要清成 NULL，与「没传」区分开 */
     this.db
-      .prepare(`UPDATE db_projects SET name = COALESCE(?, name), description = COALESCE(?, description), category = COALESCE(?, category), icon = COALESCE(?, icon), directory = COALESCE(?, directory), types = COALESCE(?, types),
+      .prepare(`UPDATE db_projects SET name = COALESCE(?, name), description = COALESCE(?, description), category = COALESCE(?, category), icon = COALESCE(?, icon), directory = COALESCE(?, directory), types = COALESCE(?, types), languages = COALESCE(?, languages),
         meta = CASE WHEN ? THEN ? ELSE meta END,
         updateTime = ? WHERE id = ?`)
       .run(
         input.name ?? null, input.description ?? null, input.category?.trim() ?? null, input.icon ?? null,
-        input.directory ?? null, input.types ? JSON.stringify(input.types) : null,
+        input.directory ?? null, input.types ? JSON.stringify(input.types) : null, input.languages ? JSON.stringify(input.languages) : null,
         input.meta !== undefined ? 1 : 0, input.meta !== undefined ? serializeProjectMeta(input.meta) : null,
         now, id,
       )
@@ -1102,7 +1129,7 @@ class SqliteStorage implements Storage {
   deleteProject(id: string): void {
     // 灵感是全局资产：项目删除后保留，退回未关联状态
     this.db.prepare("UPDATE db_inspirations SET projectId = '' WHERE projectId = ?").run(id)
-    for (const table of ['db_requirements', 'db_bugs', 'db_version_builds', 'db_versions', 'db_vault_permissions']) {
+    for (const table of ['db_requirements', 'db_bugs', 'db_version_builds', 'db_version_copy', 'db_versions', 'db_vault_permissions']) {
       this.db.prepare(`DELETE FROM ${table} WHERE projectId = ?`).run(id)
     }
     this.db.prepare('DELETE FROM db_projects WHERE id = ?').run(id)
@@ -1872,6 +1899,7 @@ class SqliteStorage implements Storage {
         this.db.prepare(`UPDATE ${table} SET buildId = NULL WHERE buildId IN (SELECT id FROM db_version_builds WHERE versionId = ?)`).run(id)
       }
       this.db.prepare('DELETE FROM db_version_builds WHERE versionId = ?').run(id)
+      this.db.prepare('DELETE FROM db_version_copy WHERE versionId = ?').run(id)
       this.db.prepare('DELETE FROM db_versions WHERE id = ?').run(id)
     })
   }
@@ -2053,8 +2081,38 @@ class SqliteStorage implements Storage {
     return { added, improved, fixed: bugs.map((item) => item.title) }
   }
 
+  listVersionCopies(versionId: string): VersionAppStoreCopy[] {
+    const rows = this.db
+      .prepare('SELECT * FROM db_version_copy WHERE versionId = ? ORDER BY locale, field')
+      .all(versionId) as Array<Record<string, unknown>>
+    return rows.map((row) => ({
+      versionId: String(row.versionId),
+      projectId: String(row.projectId),
+      locale: String(row.locale),
+      field: String(row.field),
+      text: String(row.text),
+      sourceHash: String(row.sourceHash),
+      origin: row.origin as VersionAppStoreCopy['origin'],
+      createdAt: String(row.createTime ?? ''),
+      updatedAt: String(row.updateTime ?? ''),
+    }))
+  }
+
+  putVersionCopy(copy: VersionAppStoreCopy): void {
+    this.db
+      .prepare(`INSERT INTO db_version_copy (versionId, projectId, locale, field, text, sourceHash, origin, createTime, updateTime)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(versionId, locale, field) DO UPDATE SET
+          text = excluded.text, sourceHash = excluded.sourceHash, origin = excluded.origin, updateTime = excluded.updateTime`)
+      .run(copy.versionId, copy.projectId, copy.locale, copy.field, copy.text, copy.sourceHash, copy.origin, copy.createdAt, copy.updatedAt)
+  }
+
+  deleteVersionCopies(versionId: string): void {
+    this.db.prepare('DELETE FROM db_version_copy WHERE versionId = ?').run(versionId)
+  }
+
   resetAll(): void {
-    this.db.exec('DELETE FROM db_requirements; DELETE FROM db_bugs; DELETE FROM db_inspirations; DELETE FROM db_version_builds; DELETE FROM db_versions; DELETE FROM db_projects; DELETE FROM db_project_categories; DELETE FROM db_vault_permissions;')
+    this.db.exec('DELETE FROM db_requirements; DELETE FROM db_bugs; DELETE FROM db_inspirations; DELETE FROM db_version_builds; DELETE FROM db_version_copy; DELETE FROM db_versions; DELETE FROM db_projects; DELETE FROM db_project_categories; DELETE FROM db_vault_permissions;')
   }
 }
 
@@ -2088,6 +2146,7 @@ class MemoryStorage implements Storage {
   private readonly insps: Inspiration[] = []
   private readonly vers: ReleaseVersion[] = []
   private readonly builds: VersionBuild[] = []
+  private readonly copies: VersionAppStoreCopy[] = []
 
   /** 版本容器版本号文本（快照用） */
   private containerVersionText(versionId: string | null | undefined): string | null {
@@ -2121,6 +2180,7 @@ class MemoryStorage implements Storage {
       icon: input.icon,
       directory: input.directory,
       types: input.types,
+      languages: input.languages,
       meta: cleanProjectMeta(input.meta),
       status: 'active',
       createdAt: now,
@@ -2162,6 +2222,7 @@ class MemoryStorage implements Storage {
     if (input.icon !== undefined) p.icon = input.icon
     if (input.directory !== undefined) p.directory = input.directory
     if (input.types !== undefined) p.types = input.types
+    if (input.languages !== undefined) p.languages = input.languages
     if (input.meta !== undefined) p.meta = cleanProjectMeta(input.meta)
     p.updatedAt = new Date().toISOString()
     return toWireProject(p)
@@ -2231,7 +2292,7 @@ class MemoryStorage implements Storage {
     const drop = <T extends { projectId?: string }>(arr: T[]) => {
       for (let i = arr.length - 1; i >= 0; i--) if (arr[i].projectId === id) arr.splice(i, 1)
     }
-    drop(this.reqs); drop(this.bugs); drop(this.builds); drop(this.vers)
+    drop(this.reqs); drop(this.bugs); drop(this.builds); drop(this.copies); drop(this.vers)
     drop(this.vaultPermissions)
     const i = this.projects.findIndex((x) => x.id === id)
     if (i >= 0) this.projects.splice(i, 1)
@@ -2704,6 +2765,9 @@ class MemoryStorage implements Storage {
     for (let i = this.builds.length - 1; i >= 0; i--) {
       if (buildIds.has(this.builds[i].id)) this.builds.splice(i, 1)
     }
+    for (let i = this.copies.length - 1; i >= 0; i--) {
+      if (this.copies[i].versionId === id) this.copies.splice(i, 1)
+    }
     this.vers.splice(index, 1)
   }
 
@@ -2843,6 +2907,22 @@ class MemoryStorage implements Storage {
     return { added, improved, fixed: bugs.map((item) => item.title) }
   }
 
+  listVersionCopies(versionId: string): VersionAppStoreCopy[] {
+    return this.copies.filter((copy) => copy.versionId === versionId).map((copy) => ({ ...copy }))
+  }
+
+  putVersionCopy(copy: VersionAppStoreCopy): void {
+    const index = this.copies.findIndex((row) => row.versionId === copy.versionId && row.locale === copy.locale && row.field === copy.field)
+    if (index >= 0) this.copies[index] = { ...copy }
+    else this.copies.push({ ...copy })
+  }
+
+  deleteVersionCopies(versionId: string): void {
+    for (let i = this.copies.length - 1; i >= 0; i--) {
+      if (this.copies[i].versionId === versionId) this.copies.splice(i, 1)
+    }
+  }
+
   resetAll(): void {
     this.categories.length = 0
     this.projects.length = 0
@@ -2851,6 +2931,7 @@ class MemoryStorage implements Storage {
     this.insps.length = 0
     this.vers.length = 0
     this.builds.length = 0
+    this.copies.length = 0
     this.vaultPermissions.length = 0
   }
 }
@@ -3032,6 +3113,9 @@ export class ProjectDatabase {
   generateVersionChangelog(versionId: string): { added: string[]; improved: string[]; fixed: string[] } {
     return this.storage.generateVersionChangelog(versionId)
   }
+  listVersionCopies(versionId: string): VersionAppStoreCopy[] { return this.storage.listVersionCopies(versionId) }
+  putVersionCopy(copy: VersionAppStoreCopy): void { this.storage.putVersionCopy(copy) }
+  deleteVersionCopies(versionId: string): void { this.storage.deleteVersionCopies(versionId) }
   updateProject(id: string, input: ProjectInput): Project | null {
     if (input.category == null) return this.storage.updateProject(id, input)
     const category = categoryName(input.category, true)

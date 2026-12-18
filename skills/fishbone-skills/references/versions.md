@@ -1,7 +1,9 @@
 # 版本与发布记录
 
+> 版本勾选了 iOS 并写了中文 `notes` 后，App Store「版本新增内容」的多语言译文规则见 `fishbone://skills/fishbone-skills/references/appstore-copy.md`（目标语言 = 项目「支持语言」去掉中文；`list_version_copy_tasks` → `save_version_copy` 带 locale）。译文不要写进 notes。
+
 ### 版本迭代
-`list_versions` `get_version` `create_version` `update_version` `delete_version` `add_version_build` `update_version_build` `delete_version_build` `list_version_scope` `link_build_items` `transfer_version_items` `generate_version_changelog`
+`list_versions` `get_version` `create_version` `update_version` `delete_version` `add_version_build` `update_version_build` `delete_version_build` `list_version_scope` `link_build_items` `transfer_version_items` `generate_version_changelog` `get_version_copy` `list_version_copy_tasks` `save_version_copy`
 
 - 两层结构：版本容器（`versionId`）与发布记录（`buildId`）；测试包是 build，类型 internal / beta / production。
 - **先查后建，版本号不要自己编**：

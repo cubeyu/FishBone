@@ -3,6 +3,9 @@ import { getLocale, deviceLabel, enumLabel } from '../../i18n'
 import { useLocale } from '../../use-locale'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ProjectType, ReleaseVersionWithBuilds, VersionBuild, VersionBuildKind } from '../../../shared/models'
+import { APP_STORE_SOURCE_LOCALE, appStoreCopyChars, appStoreCopyOverallState } from '../../../shared/appstore-copy'
+import type { AppStoreCopyState, VersionAppStoreCopyView } from '../../../shared/appstore-copy'
+import { APPLE_STORE_LANGUAGES, appleStoreLanguageName } from '../../../shared/apple-store-languages'
 import { VERSION_BUILD_KIND_LABELS, VERSION_STATUS_LABELS, buildDisplayName } from '../../../shared/models'
 import type { ReleaseVersionStatus } from '../../../shared/models'
 import { pageWindow, type VersionListEntry } from '../../../shared/version-tab-scope'
@@ -56,6 +59,10 @@ interface Props {
   drawerOnly?: boolean
   /** drawerOnly 模式下抽屉被关掉时通知父级卸载自身 */
   onDrawerClosed?: () => void
+  /** 父级数据变更计数（MCP / Agent 写入后由 data:changed 递增）：版本面板据此重拉列表与文案状态 */
+  refreshTick?: number
+  /** 项目支持语言（Project.languages）：编辑项目里改了它，要重拉文案视图（目标语言下拉随之变化） */
+  projectLanguages?: readonly string[]
 }
 
 /** 读取时查找状态标签，避免静态快照固化其他组件提供的译名。 */
@@ -240,53 +247,215 @@ function DeviceIcons({ value }: { value?: ProjectType[] }) {
 }
 
 /**
- * 内容介绍（notes）：默认按 Markdown 渲染给人看，需要改原文时切到编辑。
- * 历史数据多是 Obsidian 原文（标题区块 / 表格 / HTML），直接塞 textarea 不利于阅读。
+ * 版本内容：中文源（版本 notes）+ iOS 版本的 App Store「版本新增内容」译文。
+ * 语言是同一块内容的下拉：选项 = 简体中文（原文）+ 项目「支持语言」去掉中文源的目标语言。
+ * 中文按 Markdown 预览/编辑；译文是纯文本（可直接粘贴 App Store Connect）。
  */
-function NotesField({
-  value, onChange, placeholder,
+const contentLocaleLabel = (code: string): string => {
+  if (code === APP_STORE_SOURCE_LOCALE) return t('contentLocaleZh')
+  const item = APPLE_STORE_LANGUAGES.find((lang) => lang.code === code)
+  return item ? appleStoreLanguageName(item, getLocale()) : code
+}
+
+const copyStateLabel = (state: AppStoreCopyState): string => {
+  if (state === 'pending') return t('copyStatePending')
+  if (state === 'ready') return t('copyStateReady')
+  if (state === 'needs-update') return t('copyStateNeedsUpdate')
+  return t('copyStateEmpty')
+}
+
+const appStoreCopyBadgeLabel = (view: VersionAppStoreCopyView): string => {
+  const overall = appStoreCopyOverallState(view)
+  if (overall === 'ready') return t('copyBadgeReady')
+  if (overall === 'needs-update') return t('copyBadgeNeedsUpdate')
+  if (overall === 'partial') {
+    return t('copyBadgeProgress', {
+      ready: view.translations.filter((item) => item.state === 'ready').length,
+      total: view.translations.length,
+    })
+  }
+  if (overall === 'pending') return t('copyBadgePending')
+  return ''
+}
+
+const appStoreCopyBadgeTitle = (view: VersionAppStoreCopyView): string => {
+  const detail = view.translations.map((item) => `${contentLocaleLabel(item.locale)} ${copyStateLabel(item.state)}`).join(' · ')
+  return `${t('copyBadgeTitlePrefix')}${detail}`
+}
+
+function VersionContentField({
+  value, onChange, placeholder, copyView, onReload, title, onCopyTextChange,
 }: {
   value: string
   onChange: (next: string) => void
   placeholder: string
+  /** null = 非 iOS 版本（只有中文，无语言切换）。iOS 版本 = 文案视图（可能还没译文） */
+  copyView: VersionAppStoreCopyView | null
+  onReload: () => void
+  /** 区块标题默认「版本内容」；测试包抽屉沿用「内容介绍」 */
+  title?: string
+  /** 当前是否有一份可复制的译文（非中文、预览态、有译文）：底部「复制」按钮据此显隐 */
+  onCopyTextChange?: (text: string | null) => void
 }) {
+  const [tab, setTab] = useState<string>(APP_STORE_SOURCE_LOCALE)
   const [mode, setMode] = useState<'preview' | 'edit'>(value.trim() ? 'preview' : 'edit')
-  /* 内容被清空时回到编辑，避免停在空白预览 */
+  /* 译文草稿只在非中文的编辑态里用：null = 用已保存的译文 */
+  const [draft, setDraft] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const hasChinese = value.trim().length > 0
+  const translation = copyView?.translations.find((item) => item.locale === tab) ?? null
+  const copy = translation?.copy ?? null
+  const state: AppStoreCopyState = translation?.state ?? 'empty'
+  const text = draft ?? copy?.text ?? ''
+  const chars = appStoreCopyChars(text)
+
+  /* 中文内容被清空时回到编辑，避免停在空白预览 */
   useEffect(() => {
-    if (!value.trim()) setMode('edit')
-  }, [value])
-  const hasContent = value.trim().length > 0
+    if (tab === APP_STORE_SOURCE_LOCALE && !value.trim()) setMode('edit')
+  }, [value, tab])
+
+  /* 项目支持语言改了、当前选中的目标语言不在列表里：回中文原文 */
+  useEffect(() => {
+    if (!copyView || tab === APP_STORE_SOURCE_LOCALE) return
+    if (!copyView.translations.some((item) => item.locale === tab)) {
+      setTab(APP_STORE_SOURCE_LOCALE)
+      setDraft(null)
+      setError('')
+    }
+  }, [copyView, tab])
+
+  /* 切语言只换内容，不改布局：语言下拉在标题右侧，预览 / 编辑固定在同一行最右 */
+  const switchTab = (next: string) => {
+    setTab(next)
+    setDraft(null)
+    setError('')
+  }
+
+  /* 底部「复制」总是显示：预览态复制当前语言内容（中文原文或译文）；编辑态 / 没有内容时按钮置灰 */
+  useEffect(() => {
+    if (mode !== 'preview') { onCopyTextChange?.(null); return }
+    if (tab === APP_STORE_SOURCE_LOCALE) onCopyTextChange?.(value.trim() ? value : null)
+    else onCopyTextChange?.(copy?.text ?? null)
+  }, [onCopyTextChange, tab, mode, copy, value])
+
+  const saveTranslation = () => {
+    if (!copyView || busy) return
+    if (chars > copyView.limit) {
+      setError(t('englishTooLong', { count: chars, limit: copyView.limit }))
+      return
+    }
+    if (!text.trim()) {
+      setError(t('englishEmptyValue'))
+      return
+    }
+    setBusy(true)
+    api().versions.saveAppStoreCopy({
+      versionId: copyView.versionId,
+      locale: tab,
+      field: copyView.field,
+      text,
+      sourceHash: copyView.sourceHash,
+      edited: true,
+    })
+      .then(() => {
+        setDraft(null)
+        setError('')
+        setMode('preview')
+        toast(t('englishSaved'))
+        onReload()
+      })
+      .catch((failure: Error) => setError(failure.message))
+      .finally(() => setBusy(false))
+  }
+
+  const previewDisabled = tab === APP_STORE_SOURCE_LOCALE ? !hasChinese : false
+  const localeOptions = copyView
+    ? [APP_STORE_SOURCE_LOCALE, ...copyView.locales].map((code) => ({ value: code, label: contentLocaleLabel(code) }))
+    : []
+
   return (
-    <div className="field ver-notes-field">
+    <div className="field ver-notes-field ver-content-field">
       <div className="ver-notes-head">
-        <span>{t('releaseNotes')}</span>
+        <div className="ver-content-heading">
+          <span>{title ?? t('versionContent')}</span>
+          {copyView && (
+            <Select
+              value={tab}
+              options={localeOptions}
+              onChange={switchTab}
+              title={t('contentLanguages')}
+              menuWidth={200}
+              align="left"
+            />
+          )}
+        </div>
         <div className="seg-tabs ver-notes-tabs" role="group" aria-label={t('notesDisplay')}>
-          <button type="button" className={mode === 'preview' ? 'active' : ''} disabled={!hasContent} onClick={() => setMode('preview')}>{t('preview')}</button>
+          <button type="button" className={mode === 'preview' ? 'active' : ''} disabled={previewDisabled} onClick={() => setMode('preview')}>{t('preview')}</button>
           <button type="button" className={mode === 'edit' ? 'active' : ''} onClick={() => setMode('edit')}>{t('edit')}</button>
         </div>
       </div>
-      {mode === 'preview' ? (
-        <div
-          className="md-body ver-notes-preview"
-          /* 链接用系统浏览器打开：渲染器里 window.open 会另开 Electron 窗口 */
-          onClickCapture={(event) => {
-            const anchor = (event.target as HTMLElement).closest('a.md-link')
-            const href = anchor?.getAttribute('href')
-            if (!href) return
-            event.preventDefault()
-            event.stopPropagation()
-            void api().app.openUrl(href)
-          }}
-        >{renderMarkdown(value)}</div>
-      ) : (
-        <textarea
-          className="ver-notes-textarea"
-          rows={5}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          placeholder={placeholder}
-        />
-      )}
+
+      {tab === APP_STORE_SOURCE_LOCALE ? (
+        <>
+          {mode === 'preview' ? (
+            <div
+              className="md-body ver-notes-preview"
+              /* 链接用系统浏览器打开：渲染器里 window.open 会另开 Electron 窗口 */
+              onClickCapture={(event) => {
+                const anchor = (event.target as HTMLElement).closest('a.md-link')
+                const href = anchor?.getAttribute('href')
+                if (!href) return
+                event.preventDefault()
+                event.stopPropagation()
+                void api().app.openUrl(href)
+              }}
+            >{renderMarkdown(value)}</div>
+          ) : (
+            <textarea
+              className="ver-notes-textarea"
+              rows={5}
+              value={value}
+              onChange={(event) => onChange(event.target.value)}
+              placeholder={placeholder}
+            />
+          )}
+          {copyView && <p className="ver-content-hint">{t('translateOnSaveHint')}</p>}
+        </>
+      ) : copyView ? (
+        mode === 'edit' ? (
+          <>
+            <textarea
+              className="ver-notes-textarea"
+              rows={5}
+              value={text}
+              onChange={(event) => setDraft(event.target.value)}
+              placeholder={t('englishEditPlaceholder')}
+              disabled={busy}
+              aria-label={t('englishEditor')}
+            />
+            {chars > copyView.limit && <p className="form-error">{t('englishTooLong', { count: chars, limit: copyView.limit })}</p>}
+            {error && <p className="form-error">{error}</p>}
+            <div className="ver-en-actions">
+              <button type="button" className="btn-primary" disabled={busy || chars > copyView.limit || !text.trim()} onClick={saveTranslation}>{t('englishSave')}</button>
+              <button type="button" className="btn-soft" disabled={busy} onClick={() => { setDraft(null); setError(''); setMode('preview') }}>{t('englishCancel')}</button>
+            </div>
+          </>
+        ) : (
+          <>
+            {state === 'empty' ? (
+              <p className="ver-content-hint">{t('englishEmptyHint')}</p>
+            ) : copy && state !== 'pending' ? (
+              <div className={`md-body ver-notes-preview ver-copy-preview${state === 'needs-update' ? ' is-stale' : ''}`}>{copy.text}</div>
+            ) : (
+              <p className="ver-content-hint">{t('englishPendingHint')}</p>
+            )}
+            {state === 'needs-update' && (
+              <p className="ver-en-hint warn">{copy?.origin === 'user' ? t('englishUserEditedHint') : t('englishOutdatedHint')}</p>
+            )}
+          </>
+        )
+      ) : null}
     </div>
   )
 }
@@ -295,7 +464,7 @@ type Drawer =
   | { kind: 'version'; containerId: string; creating?: boolean }
   | { kind: 'build'; versionId: string; build: VersionBuild | null }
 
-export function VersionPanel({ projectId, projectTypes, reqs, bugs, selectedId, onSelect, focusVersionId, onFocusConsumed, onChanged, drawerOnly, onDrawerClosed }: Props) {
+export function VersionPanel({ projectId, projectTypes, reqs, bugs, selectedId, onSelect, focusVersionId, onFocusConsumed, onChanged, drawerOnly, onDrawerClosed, refreshTick, projectLanguages }: Props) {
   /** 语言变化仅刷新派生文案，不触发版本查询或重置抽屉草稿。 */
   const locale = useLocale()
   const [tab, setTab] = useState<string>('all')
@@ -370,6 +539,10 @@ export function VersionPanel({ projectId, projectTypes, reqs, bugs, selectedId, 
   })
   /** 容器缓存：当前页的行 + 按 id 拉取的单个容器（抽屉与聚焦用） */
   const [containerCache, setContainerCache] = useState<Record<string, ReleaseVersionWithBuilds>>({})
+  /** 版本级 App Store 文案（只含勾了 iOS 的版本）：语言 tab、EN 徽标与英文摘要的数据来源 */
+  const [copyViews, setCopyViews] = useState<Record<string, VersionAppStoreCopyView>>({})
+  /** 从版本内容区回传的当前可复制译文；底部「复制」按钮在最左 */
+  const [drawerCopyText, setDrawerCopyText] = useState<string | null>(null)
   /** 数据变更计数：增删改后重新拉当前页与聚合值 */
   const [dataVersion, setDataVersion] = useState(0)
   const reload = () => { setDataVersion((value) => value + 1); onChanged() }
@@ -382,15 +555,68 @@ export function VersionPanel({ projectId, projectTypes, reqs, bugs, selectedId, 
     return () => { cancelled = true }
   }, [projectId, dataVersion])
 
+  useEffect(() => {
+    let cancelled = false
+    void api().versions.appStoreCopy(projectId).then((views) => {
+      if (!cancelled) setCopyViews(Object.fromEntries(views.map((view) => [view.versionId, view])))
+    }).catch(() => undefined)
+    return () => { cancelled = true }
+  }, [projectId, dataVersion])
+
+  /* 焦点刷新 / Agent 经 MCP 写入后 data:changed 递增 refreshTick：重拉分页、文案视图与筛选项 */
+  useEffect(() => {
+    if (refreshTick === undefined) return
+    setDataVersion((value) => value + 1)
+  }, [refreshTick])
+
+  /* 编辑项目里改了「支持语言」：文案视图的目标语言要重算 */
+  const projectLanguagesKey = (projectLanguages ?? []).join('|')
+  useEffect(() => {
+    setDataVersion((value) => value + 1)
+  }, [projectLanguagesKey])
+
   const alertRef = useRef<(message: string) => void>(() => undefined)
   alertRef.current = (message: string) => toast(message)
 
   /* 抽屉指向的容器（创建中为空） */
   const drawerContainerId = drawer ? (drawer.kind === 'version' ? drawer.containerId : drawer.versionId) : ''
   const drawerContainer = drawerContainerId ? containerCache[drawerContainerId] ?? null : null
+  const drawerCopyView = drawerContainerId ? copyViews[drawerContainerId] ?? null : null
   const drawerBuild = drawer?.kind === 'build' && drawer.build
     ? drawerContainer?.builds.find((build) => build.id === drawer.build!.id) ?? drawer.build
     : null
+
+  /**
+   * 「复制」写出来的版本信息：版本号、Build 号、版本类型、发布时间、内容、下载地址。
+   * 不带关联需求 / 关联 BUG。内容取当前语言的预览文案（drawerCopyText）。
+   */
+  const drawerCopyPayload = (): string | null => {
+    if (!drawer || !drawerContainer || !drawerCopyText) return null
+    const colon = getLocale() === 'en' ? ': ' : '：'
+    const value = (text?: string | null): string => (text && text.trim() ? text.trim() : '—')
+    if (drawer.kind === 'version') {
+      const production = drawerContainer.builds.find((build) => build.kind === 'production')
+      return [
+        `${t('versionNumber')}${colon}${value(vVersion || drawerContainer.version)}`,
+        `${t('buildNumber')}${colon}${value(production?.buildNumber)}`,
+        `${t('versionTypeLabel')}${colon}${t('productionVersion')}`,
+        `${t('releasedAt')}${colon}${value((releaseIsoOf(drawerContainer) || '').slice(0, 10))}`,
+        `${t('copyContentLabel')}${colon}${drawerCopyText.trim()}`,
+        `${t('downloadUrl')}${colon}${value(vUrl || drawerContainer.downloadUrl || production?.downloadUrl)}`,
+      ].join('\n')
+    }
+    const build = drawerBuild
+    if (!build) return null
+    const version = filterOptions.versions.find((item) => item.id === bVersionId)?.version ?? drawerContainer.version
+    return [
+      `${t('versionNumber')}${colon}${value(version)}`,
+      `${t('buildNumber')}${colon}${value(bNumber)}`,
+      `${t('versionTypeLabel')}${colon}${enumLabel(bKind, VERSION_BUILD_KIND_LABELS[bKind])}`,
+      `${t('releasedAt')}${colon}${value(bDate)}`,
+      `${t('copyContentLabel')}${colon}${drawerCopyText.trim()}`,
+      `${t('downloadUrl')}${colon}${value(bUrl || build.downloadUrl)}`,
+    ].join('\n')
+  }
 
   /* 抽屉指向的容器不在缓存里（如从甘特图跳进来）：按 id 补拉一次 */
   useEffect(() => {
@@ -721,7 +947,7 @@ export function VersionPanel({ projectId, projectTypes, reqs, bugs, selectedId, 
     if (drawer?.kind !== 'version') return
     setVBusy(true)
     if (drawer.creating) {
-      api().versions.createContainer(projectId, { version: vVersion.trim(), plannedAt: vRelease || undefined, downloadUrl: vUrl.trim() || undefined, channelType: vChannel, deviceTypes: vDevice })
+      api().versions.createContainer(projectId, { version: vVersion.trim(), notes: (notesDraft ?? '').trim() || undefined, plannedAt: vRelease || undefined, downloadUrl: vUrl.trim() || undefined, channelType: vChannel, deviceTypes: vDevice })
         .then((container) => {
           setDrawer({ kind: 'version', containerId: container.id })
           onSelect(container.id)
@@ -1060,6 +1286,9 @@ export function VersionPanel({ projectId, projectTypes, reqs, bugs, selectedId, 
         if (entry.kind === 'version') {
           const container = entry.container
           const counts = testCountByContainer.get(container.id) ?? { total: 0, internal: 0, beta: 0 }
+          const copyView = copyViews[container.id]
+          const copyOverall = copyView ? appStoreCopyOverallState(copyView) : 'empty'
+          const readyCopy = copyView?.translations.find((item) => item.state === 'ready' && item.copy)
           return (
             <div className="task-title-main">
               <div className="task-title-line ver-group-line">
@@ -1067,10 +1296,20 @@ export function VersionPanel({ projectId, projectTypes, reqs, bugs, selectedId, 
                 <span className="ver-build-tag production">{t('productionVersion')}</span>
                 {counts.internal > 0 && <span className="ver-test-count internal">{t('internal')}{counts.internal}</span>}
                 {counts.beta > 0 && <span className="ver-test-count beta">{t('beta')}{counts.beta}</span>}
+                {copyView && copyOverall !== 'empty' && (
+                  <span className={`ver-en-badge ${copyOverall}`} title={appStoreCopyBadgeTitle(copyView)}>
+                    {appStoreCopyBadgeLabel(copyView)}
+                  </span>
+                )}
               </div>
               {container.notes && (
                 <div className="task-desc" title={container.notes}>
                   {summaryById.get(container.id)}
+                </div>
+              )}
+              {readyCopy?.copy && (
+                <div className="task-desc ver-en-summary" title={readyCopy.copy.text}>
+                  <span className="ver-en-prefix">{readyCopy.locale}</span>{summarizeVersionNotes(readyCopy.copy.text)}
                 </div>
               )}
             </div>
@@ -1390,11 +1629,14 @@ export function VersionPanel({ projectId, projectTypes, reqs, bugs, selectedId, 
                     </label>
                   </div>
                   <DeviceField value={vDevice} projectTypes={projectTypes} onChange={setVDevice} />
-                  <NotesField
+                  <VersionContentField
                     key={`version-${drawer.containerId || 'new'}`}
                     value={notesDraft ?? drawerContainer?.notes ?? ''}
                     onChange={setNotesDraft}
                     placeholder={t('versionNotesPlaceholder')}
+                    copyView={drawerCopyView}
+                    onReload={reload}
+                    onCopyTextChange={setDrawerCopyText}
                   />
                   <label className="field">
                     <span>{t('downloadUrl')}</span>
@@ -1540,11 +1782,15 @@ export function VersionPanel({ projectId, projectTypes, reqs, bugs, selectedId, 
                           <DeviceField value={bDevice} projectTypes={projectTypes} onChange={setBDevice} />
                         </div>
                       )}
-                      <NotesField
+                      <VersionContentField
                         key={`build-${build?.id ?? 'new'}`}
                         value={bNotes}
                         onChange={setBNotes}
                         placeholder={t('buildNotesPlaceholder')}
+                        copyView={null}
+                        onReload={reload}
+                        title={t('releaseNotes')}
+                        onCopyTextChange={setDrawerCopyText}
                       />
                       <label className="field">
                         <span>{t('downloadUrl')}</span>
@@ -1600,6 +1846,12 @@ export function VersionPanel({ projectId, projectTypes, reqs, bugs, selectedId, 
             )}
           </div>
           <footer className="task-drawer-foot">
+            <button
+              type="button"
+              className="btn-soft ver-copy-foot"
+              disabled={!drawerCopyPayload()}
+              onClick={() => { const payload = drawerCopyPayload(); if (payload) void api().copyText(payload).then(() => toast(t('englishCopied'))).catch(() => undefined) }}
+            >{t('englishCopy')}</button>
             {drawer.kind === 'version' ? (
               <>
                 <button className="btn-ghost" onClick={() => setDrawer(null)}>{t('cancel')}</button>

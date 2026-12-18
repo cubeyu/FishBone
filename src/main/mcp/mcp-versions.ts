@@ -3,6 +3,12 @@ import type { VersionBuildInput, VersionContainerInput } from '../../shared/desk
 import { PROJECT_TYPES, VERSION_BUILD_KIND_LABELS, VERSION_STATUS_LABELS, type ReleaseVersionStatus, type VersionBuildKind } from '../../shared/models'
 import { resolveDomainProject } from './mcp-domain'
 import type { DomainTool } from './mcp-domain'
+import { APP_STORE_WHATS_NEW_FIELD, APP_STORE_WHATS_NEW_LIMIT } from '../../shared/appstore-copy'
+import {
+  buildVersionAppStoreCopyView,
+  listVersionAppStoreCopyTasks,
+  saveVersionAppStoreCopy,
+} from '../appstore-copy'
 
 type Args = Record<string, unknown>
 type ScopeItem = { id: string; projectId: string; versionId?: string; buildId?: string }
@@ -65,6 +71,29 @@ function versionDetails(db: ProjectDatabase, projectId: string, versionId: strin
   const version = db.listVersions(projectId).find((entry) => entry.id === versionId && entry.projectId === projectId)
   if (!version) throw new Error('在该项目中找不到版本，请使用 list_versions 核对版本 ID')
   return version
+}
+
+/**
+ * 版本写入后顺手把 App Store 文案状态带出去：勾了 iOS 且中文 notes 有内容时，
+ * 某个项目支持语言缺译文 / 过期会返回 appStoreCopyHint，Agent 同一轮就能接着翻译。
+ */
+function withAppStoreCopyNotice<T extends Parameters<typeof buildVersionAppStoreCopyView>[1]>(db: ProjectDatabase, version: T) {
+  const appStoreCopy = buildVersionAppStoreCopyView(db, version)
+  if (!appStoreCopy) return version
+  const pending = appStoreCopy.translations.filter((item) => item.state === 'pending' || item.state === 'needs-update')
+  if (pending.length === 0) return { ...version, appStoreCopy }
+  const autoLocales = pending
+    .filter((item) => item.state === 'pending' || item.copy?.origin !== 'user')
+    .map((item) => item.locale)
+  const blocked = pending.filter((item) => item.state === 'needs-update' && item.copy?.origin === 'user').map((item) => item.locale)
+  const hints: string[] = []
+  if (autoLocales.length) {
+    hints.push(`本版勾选了 iOS：项目支持语言里这些目标语言缺译文或已过期：${autoLocales.join('、')}。按 fishbone-skills 的 app-store-copy 规则翻译中文「版本新增内容」（纯文本、≤4000 字符），用 save_version_copy 逐个交稿：locale 传对应语言、sourceHash 用 appStoreCopy.sourceHash。`)
+  }
+  if (blocked.length) {
+    hints.push(`${blocked.join('、')} 的译文被人工改过且中文已更新：不要自动覆盖，等用户要求重译时再交。`)
+  }
+  return { ...version, appStoreCopy, appStoreCopyHint: hints.join(' ') }
 }
 
 function requireBuild(db: ProjectDatabase, projectId: string, buildId: string) {
@@ -172,7 +201,7 @@ export const versionTools: DomainTool[] = [
     run(db, args) {
       const project = resolveDomainProject(db, args.project)
       const created = db.createVersionContainer(project.id, { version: args.version as string, notes: args.notes as string | undefined, plannedAt: dateField(args.plannedAt, 'plannedAt'), downloadUrl: args.downloadUrl as string | undefined, channelType: args.channelType as string | undefined, deviceTypes: deviceTypesArg(args) })
-      return versionDetails(db, project.id, created.id)
+      return withAppStoreCopyNotice(db, versionDetails(db, project.id, created.id))
     },
   },
   {
@@ -197,7 +226,7 @@ export const versionTools: DomainTool[] = [
       /* 「标 released 自动补发布时间」已下沉到数据层（桌面端与 MCP 共用），这里不再重复实现 */
       const updated = db.updateVersionContainer(current.id, patch)
       if (!updated) throw new Error('版本已被删除')
-      return versionDetails(db, project.id, updated.id)
+      return withAppStoreCopyNotice(db, versionDetails(db, project.id, updated.id))
     },
   },
   {
@@ -297,6 +326,76 @@ export const versionTools: DomainTool[] = [
         .map(([title, items]) => [title, ...items.map((item) => `- ${item}`)].join('\n'))
         .join('\n\n')
       return { versionId: version.id, ...draft, notes: notes || '暂无可生成的条目' }
+    },
+  },
+  {
+    name: 'get_version_copy',
+    description: '读取某个版本的 App Store 文案：中文源（版本内容介绍的 notes）+ 项目支持语言里每个目标语言的译文与状态（appStoreCopy.locales 是目标语言列表，translations 每项 { locale, state, copy }，state 为 empty / pending / ready / needs-update）。只有勾了 iOS 的版本才有；翻译前先调用它拿 sourceHash 与要翻的 locale，交稿时原样带回。',
+    group: 'versions', write: false,
+    inputSchema: schema({ versionId: versionIdProp }, ['versionId']),
+    run(db, args) {
+      const project = resolveDomainProject(db, args.project)
+      const version = requireVersion(db, project.id, args.versionId as string)
+      const appStoreCopy = buildVersionAppStoreCopyView(db, version)
+      return {
+        project: { id: project.id, name: project.name },
+        versionId: version.id,
+        version: version.version,
+        appStoreCopy,
+        ...(appStoreCopy ? {} : { note: '这个版本没有勾选 iOS，不维护 App Store 文案' }),
+      }
+    },
+  },
+  {
+    name: 'list_version_copy_tasks',
+    description: '列出需要翻译的版本级 App Store 文案任务（一个 版本×目标语言 一条）：勾了 iOS、中文内容介绍有内容、但项目支持语言里这个语言缺译文或已过期。每条含 versionId / locale / state / sourceText / sourceHash / 上限 / auto。auto=true 可按 app-store-copy 规则翻译并用 save_version_copy（带这条的 locale）交稿；auto=false 表示该语言译文被人改过，不要自动覆盖，只在用户明确要求时重译。',
+    group: 'versions', write: false,
+    inputSchema: schema({}, []),
+    run(db, args) {
+      const project = resolveDomainProject(db, args.project)
+      const tasks = listVersionAppStoreCopyTasks(db, project.id)
+      return {
+        project: { id: project.id, name: project.name },
+        tasks,
+        locales: [...new Set(tasks.map((task) => task.locale))],
+        rules: {
+          field: APP_STORE_WHATS_NEW_FIELD,
+          limit: APP_STORE_WHATS_NEW_LIMIT,
+          text: '目标语言 = 每条任务的 locale（来自项目「支持语言」去掉中文原文）。按 fishbone-skills 的 appstore-copy 规则翻译：自然、事实一致、不编造、纯文本可粘贴 App Store Connect（不要 Markdown 标题）、≤4000 字符；超过就改写精简。交稿用 save_version_copy，原样带 sourceHash 与该任务的 locale。',
+        },
+      }
+    },
+  },
+  {
+    name: 'save_version_copy',
+    description: '交版本级 App Store 译文（field 首期只支持 whatsNew；locale 必填：必须是这个项目「支持语言」里的一个目标语言 shortcode，如 en-US / ja / zh-Hant，不能是中文源 zh-Hans）。先用 get_version_copy 或 list_version_copy_tasks 拿该语言的 locale、sourceHash 与中文源；翻译成自然表达、纯文本、≤4000 字符后调用。中文源变了会被拒（重新读取再交）；超过上限会被拒（改写后再交）；locale 不在项目支持语言里会被拒。edited=true 表示人工改写（以后中文变了不自动覆盖）；只是正常翻译别传。',
+    group: 'versions', write: true,
+    inputSchema: schema({
+      versionId: versionIdProp,
+      text: { type: 'string', minLength: 1, description: '英文译文（App Store 可粘贴纯文本；不带 Markdown 标题；≤4000 字符）' },
+      sourceHash: { type: 'string', minLength: 1, description: 'get_version_copy / list_version_copy_tasks 返回的当前中文 sourceHash；原样带回' },
+      edited: { type: 'boolean', description: '只有人工改写英文时才传 true：之后中文再变不自动覆盖' },
+      locale: { type: 'string', description: '目标语言 shortcode（必填，如 en-US / ja / zh-Hant）：必须是该项目「支持语言」里、且 get_version_copy/list_version_copy_tasks 给出的目标语言；不能传中文源 zh-Hans' },
+      field: { type: 'string', description: '文案字段，首期只接受 whatsNew（可省略）' },
+    }, ['versionId', 'text', 'sourceHash', 'locale']),
+    run(db, args) {
+      const project = resolveDomainProject(db, args.project)
+      const version = requireVersion(db, project.id, args.versionId as string)
+      const view = saveVersionAppStoreCopy(db, {
+        versionId: version.id,
+        locale: args.locale as string,
+        field: (args.field as string | undefined) ?? APP_STORE_WHATS_NEW_FIELD,
+        text: args.text as string,
+        sourceHash: args.sourceHash as string,
+        edited: args.edited === true,
+      })
+      return {
+        saved: true,
+        project: { id: project.id, name: project.name },
+        versionId: version.id,
+        version: version.version,
+        appStoreCopy: view,
+      }
     },
   },
 ]

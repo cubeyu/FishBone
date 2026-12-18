@@ -1,4 +1,5 @@
 import { PROJECT_TYPES } from '../../shared/models'
+import { APPLE_STORE_LANGUAGES } from '../../shared/apple-store-languages'
 import type { Bug, ProjectType, Requirement } from '../../shared/models'
 
 /**
@@ -32,6 +33,21 @@ export function validateProjectTypes(raw: unknown): { ok: true; types: ProjectTy
     return { ok: false, error: `项目类型不支持：${invalid.join('、')}（可选：${PROJECT_TYPES.join('、')}）` }
   }
   return { ok: true, types }
+}
+
+/** 项目支持语言校验：Apple App Store 本地化语言 shortcode 子集（见 shared/apple-store-languages） */
+export function validateProjectLanguages(raw: unknown): { ok: true; languages: string[] } | { ok: false; error: string } {
+  if (raw === undefined) return { ok: true, languages: [] }
+  if (!Array.isArray(raw) || raw.some((item) => typeof item !== 'string')) {
+    return { ok: false, error: 'languages 应为字符串数组（Apple App Store 本地化语言 shortcode，如 zh-Hans / en-US）' }
+  }
+  const languages = [...new Set(raw as string[])]
+  const known = new Set(APPLE_STORE_LANGUAGES.map((item) => item.code))
+  const invalid = languages.filter((code) => !known.has(code))
+  if (invalid.length > 0) {
+    return { ok: false, error: `不支持的语言：${invalid.join('、')}（用 Apple App Store locale shortcode，如 zh-Hans、en-US、ja；可从 编辑项目 → 设备与语言 里选）` }
+  }
+  return { ok: true, languages }
 }
 
 /** kind 归一化：requirement(s)/需求 → requirements；bug(s)/BUG/缺陷 → bugs */

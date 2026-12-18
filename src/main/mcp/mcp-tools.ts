@@ -136,7 +136,7 @@ export const domainByName = new Map(domainTools.map(tool => [tool.name, tool]))
 
 /** 非领域工具：知识库 + 项目 + 任务。参数说明统一由 inputSchemaFor 生成 */
 const LITERAL_TOOLS: ReadonlyArray<Omit<McpToolEntry, 'params'>> = [
-  { name: 'list_projects', description: '用户问「有哪些项目 / 某个项目是做什么的」，或任何操作前需要确定项目时使用。返回 id、名称、分类、类型与简介；不返回本机路径，知识库操作用项目名/ID + 相对路径。', write: false, group: 'basic' },
+  { name: 'list_projects', description: '用户问「有哪些项目 / 某个项目是做什么的」，或任何操作前需要确定项目时使用。返回 id、名称、分类、类型、支持语言（languages，Apple App Store locale shortcode）与简介；不返回本机路径，知识库操作用项目名/ID + 相对路径。', write: false, group: 'basic' },
   {
     name: 'get_project_context',
     description: '快速了解一个项目：只读返回项目背景、需求与 BUG 状态统计、版本摘要及可读知识库概况。不包含任务或文档正文；明细用 list_tasks、search_knowledge。',
@@ -144,12 +144,12 @@ const LITERAL_TOOLS: ReadonlyArray<Omit<McpToolEntry, 'params'>> = [
   },
   {
     name: 'create_project',
-    description: '用户要新建项目时使用。省略 directory 时使用 FishBone 当前的默认存储目录创建项目文件夹。可带简介、分类与支持设备。不写入示例数据，知识库创建与绑定在客户端操作。',
+    description: '用户要新建项目时使用。省略 directory 时使用 FishBone 当前的默认存储目录创建项目文件夹。可带简介、分类、支持设备与支持语言（languages，Apple App Store locale shortcode 数组，如 zh-Hans / en-US / ja）。不写入示例数据，知识库创建与绑定在客户端操作。',
     write: true, group: 'basic',
   },
   {
     name: 'update_project',
-    description: '用户要改项目名称、简介、分类、支持设备、图标或项目资料时使用。只更新传入的字段；icon 传 data URL 设置图标、传空串清除；meta 传键值对对象整体替换项目资料（官网 / Bundle ID / 包名 / 仓库等），传 {} 清空，空值键自动忽略。项目目录与知识库绑定仍归客户端。',
+    description: '用户要改项目名称、简介、分类、支持设备、支持语言、图标或项目资料时使用。只更新传入的字段；languages 为支持语言 shortcode 数组（Apple App Store 本地化语言，如 zh-Hans / en-US / ja；省略则不改，[] 清空），它决定版本内容语言下拉与要翻译的目标语言；icon 传 data URL 设置图标、传空串清除；meta 传键值对对象整体替换项目资料（官网 / Bundle ID / 包名 / 仓库等），传 {} 清空，空值键自动忽略。项目目录与知识库绑定仍归客户端。',
     write: true, group: 'basic',
   },
   {
@@ -342,6 +342,7 @@ function inputSchemaFor(name: string) {
           category: { type: 'string', description: '项目分类（自由文本；不存在时自动创建）' },
           directory: { type: 'string', description: '仅在用户明确指定项目文件夹时填写。省略则使用 FishBone 当前默认存储目录下的项目文件夹。' },
           types: { type: 'array', items: { type: 'string', enum: [...PROJECT_TYPES] }, description: '支持设备（设备类型）子集；建议至少一项，版本迭代的设备类型只能从项目里选' },
+          languages: { type: 'array', items: { type: 'string' }, description: 'App Store 支持语言（Apple App Store 本地化语言 shortcode 子集，如 zh-Hans / en-US / ja / zh-Hant）；版本内容语言下拉与译文目标语言按它来' },
         },
         required: ['name'],
         additionalProperties: false,
@@ -355,6 +356,7 @@ function inputSchemaFor(name: string) {
           description: { type: 'string', description: '新的项目简介（省略则不改）' },
           category: { type: 'string', description: '新的项目分类（省略则不改；空串表示清空）' },
           types: { type: 'array', items: { type: 'string', enum: [...PROJECT_TYPES] }, description: '新的支持设备子集（省略则不改；[] 清空）' },
+          languages: { type: 'array', items: { type: 'string' }, description: '新的支持语言子集（Apple App Store 本地化语言 shortcode；省略则不改；[] 清空）' },
           icon: { type: 'string', description: '项目图标：data:image/...;base64,... 形式的图片数据；空串表示清除图标' },
           meta: { type: 'object', description: '项目资料键值对，整体替换（如 {"官网": "https://…", "Bundle ID": "com.x.y"}）；传 {} 清空。空键 / 空值自动忽略', additionalProperties: { type: 'string' } },
         },

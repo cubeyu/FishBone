@@ -21,6 +21,8 @@ import { measureProjectFolder } from './project-folder-size'
 import { probeGitRepo, gitMultiStats, discoverGitRepos, readGitSnapshot } from './git-repo'
 import { openGitSnapshotStore, takeGitSnapshots, queryGitHistory, queryGitHeatmap, readLatestSnapshots, localHourKey, type GitSnapshotProgress } from './git-snapshots'
 import { ProjectDatabase } from './db/project-database'
+import { listVersionAppStoreCopyViews, saveVersionAppStoreCopy } from './appstore-copy'
+import type { SaveVersionAppStoreCopyInput } from '../shared/appstore-copy'
 import { storeAttachment } from './attachment-storage'
 import { VaultService, setVaultDirectoryAccessHook } from './vault/vault-service'
 import * as dbmlParse from '@dbml/parse'
@@ -568,6 +570,8 @@ function registerIpc(): void {
   ipcMain.handle('versions:transfer-items', (_event, payload: { requirementIds: string[]; bugIds: string[]; targetVersionId: string | null }) => database.transferVersionItems(payload))
   ipcMain.handle('versions:link-build-items', (_event, payload: { buildId: string | null; requirementIds: string[]; bugIds: string[] }) => database.linkBuildItems(payload))
   ipcMain.handle('versions:generate-changelog', (_event, versionId: string) => database.generateVersionChangelog(versionId))
+  ipcMain.handle('versions:appstore-copy', (_event, projectId: string) => listVersionAppStoreCopyViews(database, projectId))
+  ipcMain.handle('versions:save-appstore-copy', (_event, input: SaveVersionAppStoreCopyInput) => saveVersionAppStoreCopy(database, input))
 
   ipcMain.handle('vault:ensure-access', async (_event, rootPath: string) => {
     ensureDirectoryAccess(rootPath)

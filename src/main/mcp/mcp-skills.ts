@@ -47,7 +47,7 @@ export const SKILL_SIDECAR_FILE = '.fishbone-skill.json'
 
 /** 只读专题资源白名单：新增文件必须显式登记，不能通过任意路径读取磁盘。 */
 const SKILL_REFERENCE_FILES = [
-  'connection.md', 'workflows.md', 'tasks.md', 'knowledge.md', 'versions.md', 'maintenance.md',
+  'connection.md', 'workflows.md', 'tasks.md', 'knowledge.md', 'versions.md', 'maintenance.md', 'appstore-copy.md',
 ] as const
 
 /** 按目录及可选文件名取得只读专题；拒绝符号链接，返回 URI、正文与内容指纹。 */

@@ -18,6 +18,34 @@ function verify(db) {
   }
   for (const tool of versionTools) assert.equal(tool.group, 'versions')
 
+  /* App Store 文案（多语言）：目标语言来自项目支持语言，去掉中文源 */
+  {
+    db.updateProject(project.id, { languages: ['zh-Hans', 'en-US', 'ja'] })
+    const created = call('create_version', { version: '9.9.0', notes: '优化了导入体验', deviceTypes: ['iOS'] })
+    assert.deepEqual(created.appStoreCopy.locales, ['en-US', 'ja'])
+    assert.deepEqual(created.appStoreCopy.translations.map((t) => t.state), ['pending', 'pending'])
+    assert.match(created.appStoreCopyHint, /save_version_copy/)
+    const copy = call('get_version_copy', { versionId: created.id })
+    assert.equal(copy.appStoreCopy.sourceHash, created.appStoreCopy.sourceHash)
+    const tasks = call('list_version_copy_tasks').tasks.filter((t) => t.versionId === created.id)
+    assert.deepEqual(tasks.map((t) => t.locale), ['en-US', 'ja'], '一个版本×语言一条任务')
+    const savedEn = call('save_version_copy', { versionId: created.id, locale: 'en-US', text: 'Improved import.', sourceHash: copy.appStoreCopy.sourceHash })
+    assert.equal(savedEn.appStoreCopy.translations.find((t) => t.locale === 'en-US').state, 'ready')
+    assert.equal(savedEn.appStoreCopy.translations.find((t) => t.locale === 'ja').state, 'pending')
+    assert.equal(savedEn.appStoreCopy.translations.find((t) => t.locale === 'en-US').copy.text, 'Improved import.')
+    assert.throws(() => call('save_version_copy', { versionId: created.id, locale: 'en-US', text: 'x', sourceHash: 'stale' }), /中文内容已更新/)
+    assert.throws(() => call('save_version_copy', { versionId: created.id, locale: 'en-US', text: 'x'.repeat(4001), sourceHash: copy.appStoreCopy.sourceHash }), /超过 4000 上限/)
+    assert.throws(() => call('save_version_copy', { versionId: created.id, locale: 'fr-FR', text: 'x', sourceHash: copy.appStoreCopy.sourceHash }), /不在这个项目的支持语言里/)
+    const savedJa = call('save_version_copy', { versionId: created.id, locale: 'ja', text: 'インポートを改善しました。', sourceHash: copy.appStoreCopy.sourceHash })
+    assert.equal(savedJa.appStoreCopy.translations.find((t) => t.locale === 'ja').state, 'ready')
+    const nonIos = call('create_version', { version: '9.9.1', notes: '网页版说明' })
+    assert.equal(nonIos.appStoreCopy, undefined, '未勾 iOS 不产生 App Store 文案')
+    assert.equal(call('get_version_copy', { versionId: nonIos.id }).appStoreCopy, null)
+    call('delete_version', { versionId: nonIos.id })
+    call('delete_version', { versionId: created.id })
+    db.updateProject(project.id, { languages: [] })
+  }
+
   /* 版本要挂条目才算数：建版本 / 发版 / 改状态的描述都要给出「先查再挂」的路径，
    * 否则 Agent 会发出空版本，之后没人知道这版改了什么 */
   const desc = (name) => MCP_TOOLS.find((tool) => tool.name === name).description

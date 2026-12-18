@@ -172,6 +172,8 @@ const api: DesktopApi = {
     transferItems: (payload) => ipcRenderer.invoke('versions:transfer-items', payload),
     linkBuildItems: (payload) => ipcRenderer.invoke('versions:link-build-items', payload),
     generateChangelog: (versionId) => ipcRenderer.invoke('versions:generate-changelog', versionId),
+    appStoreCopy: (projectId) => ipcRenderer.invoke('versions:appstore-copy', projectId),
+    saveAppStoreCopy: (input) => ipcRenderer.invoke('versions:save-appstore-copy', input),
   },
   vault: {
     bind: (projectId, rootPath) => ipcRenderer.invoke('vault:bind', projectId, rootPath),

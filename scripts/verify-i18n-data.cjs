@@ -291,7 +291,7 @@ function checkMcpContract() {
   const { toolCatalog } = require('../src/main/mcp/mcp-tools.ts') // 读取真实工具目录与校验器。
   const { tools, validators } = toolCatalog() // schema 应禁止额外语言选项泄漏到 MCP。
   const create = tools.find(tool => tool.name === 'create_project') // 工具名不可本地化。
-  assert.deepEqual(Object.keys(create.inputSchema.properties).sort(), ['category', 'description', 'directory', 'name', 'types'])
+  assert.deepEqual(Object.keys(create.inputSchema.properties).sort(), ['category', 'description', 'directory', 'languages', 'name', 'types'])
   assert.ok(create.inputSchema.properties.types.items.enum.includes('安卓 APP'))
   assert.equal(validators.get('create_project')({ name: 'MCP', types: ['安卓 APP'] }).valid, true)
   assert.equal(validators.get('create_project')({ name: 'MCP', sampleLocale: 'en' }).valid, false)

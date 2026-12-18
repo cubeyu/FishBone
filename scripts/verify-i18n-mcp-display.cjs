@@ -14,6 +14,7 @@ const allowedFiles = new Set([
   'src/main/mcp/mcp-attachments.ts',
   'src/main/mcp/mcp-document-guide.ts',
   'src/shared/models.ts',
+  'src/shared/appstore-copy.ts',
   'src/shared/i18n/locale.ts',
   'src/renderer/i18n.ts',
   'src/renderer/messages/mcp-display.ts',
@@ -45,6 +46,7 @@ function loadModule(file) {
         return { AjvJsonSchemaValidator: forbiddenCall }
       }
       if (id === './mcp-domain') return { resolveDomainProject: forbiddenCall }
+      if (id === '../appstore-copy') return { buildVersionAppStoreCopyView: forbiddenCall, listVersionAppStoreCopyTasks: forbiddenCall, saveVersionAppStoreCopy: forbiddenCall }
       if (id === '../attachment-storage') return { storeAttachment: forbiddenCall }
       if (id === 'node:fs/promises') return { default: {} }
       if (id === 'node:path') return path

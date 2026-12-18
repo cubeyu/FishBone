@@ -33,6 +33,7 @@ import type { ActivitySnapshot, CallRecord, CallRecordQuery,
 import type { CaptureAutoConfirm } from './capture'
 import type { VersionFilterOptions, VersionPageQuery, VersionPageResult } from './version-page'
 import type { TaskFilterOptions, TaskKind, TaskPageQuery, TaskPageResult } from './task-page'
+import type { SaveVersionAppStoreCopyInput, VersionAppStoreCopyView } from './appstore-copy'
 
 /** MCP 凭证可见的工具范围与写权限独立。 */
 export type McpToolProfile = 'core' | 'full'
@@ -95,7 +96,7 @@ export type ProjectFolderSize =
   | { status: 'ok' | 'partial'; bytes: number }
   | { status: 'missing' | 'unavailable'; bytes: null }
 
-export type ProjectDraft = Partial<Pick<Project, 'name' | 'description' | 'category' | 'icon' | 'directory' | 'types' | 'meta' | 'gitRepos'>>
+export type ProjectDraft = Partial<Pick<Project, 'name' | 'description' | 'category' | 'icon' | 'directory' | 'types' | 'languages' | 'meta' | 'gitRepos'>>
 
 /** 拖入文件夹识别结果 */
 export type ProjectFolderInspection =
@@ -341,6 +342,10 @@ export interface DesktopApi {
     transferItems(payload: { requirementIds: string[]; bugIds: string[]; targetVersionId: string | null }): Promise<void>
     /** 按容器关联项生成三段式 changelog 草稿 */
     generateChangelog(versionId: string): Promise<VersionChangelog>
+    /** 版本级 App Store 文案视图：只返回勾了 iOS 的版本 */
+    appStoreCopy(projectId: string): Promise<VersionAppStoreCopyView[]>
+    /** 交英文译文（人工编辑时 edited=true）：校验中文源哈希与 4000 字符上限 */
+    saveAppStoreCopy(input: SaveVersionAppStoreCopyInput): Promise<VersionAppStoreCopyView>
   }
   vault: {
     bind(projectId: string, rootPath: string): Promise<VaultBinding>

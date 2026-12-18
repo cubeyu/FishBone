@@ -104,6 +104,7 @@ import { MetaRowsEditor, ProjectMetaCard, metaToRows, rowsToMeta, type MetaRow }
 import { CodeStatsPage } from './components/GitStatsCard'
 import { StatCards } from './components/common/StatCard'
 import { ProjectReposEditor } from './components/ProjectReposEditor'
+import { ProjectLanguagesField } from './components/ProjectLanguagesField'
 import type { ProjectRepo } from '../shared/models'
 import type { WindowMaterial } from '../shared/desktop-api'
 
@@ -541,15 +542,15 @@ function App(): React.JSX.Element {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const [form, setForm] = useState({
-    name: '', category: '', iconImage: '', desc: '', directory: '', types: [] as string[],
+    name: '', category: '', iconImage: '', desc: '', directory: '', types: [] as string[], languages: [] as string[],
     /* 资料行原样保存（含空行），提交时再清洗；对象形态会让刚加的空行立刻消失 */
     metaRows: [] as MetaRow[],
     /* Git 仓库列表（开发配置 tab，可多仓） */
     gitRepos: [] as ProjectRepo[],
   })
   /* 开发配置 tab：探测状态由 ProjectReposEditor 内聚，这里不再持有 */
-  /* 弹窗内的页签：基本信息 / 项目资料；新建默认停在基本信息 */
-  const [projectModalTab, setProjectModalTab] = useState<'basic' | 'meta' | 'dev'>('basic')
+  /* 弹窗内的页签：基本信息 / 设备与语言 / 项目资料 / 开发配置；新建默认停在基本信息 */
+  const [projectModalTab, setProjectModalTab] = useState<'basic' | 'platform' | 'meta' | 'dev'>('basic')
   /* 开发配置 tab 的「添加仓库」下拉挂载点：ProjectReposEditor portal 到 tabs 行右侧 */
   const [devActionSlot, setDevActionSlot] = useState<HTMLDivElement | null>(null)
   const [dragOver, setDragOver] = useState(false)
@@ -1309,7 +1310,7 @@ function App(): React.JSX.Element {
   }
 
   function openCreate() {
-    setForm({ name: '', category: categoryFilter ?? '', iconImage: '', desc: '', directory: defaultDir, types: [], metaRows: metaToRows({}), gitRepos: [] })
+    setForm({ name: '', category: categoryFilter ?? '', iconImage: '', desc: '', directory: defaultDir, types: [], languages: [], metaRows: metaToRows({}), gitRepos: [] })
     setIconTouched(false)
     setFormError('')
     setEditingId(null)
@@ -1317,7 +1318,7 @@ function App(): React.JSX.Element {
     setModalMode('create')
   }
 
-  async function openEdit(p: Project, tab: 'basic' | 'meta' | 'dev' = 'basic') {
+  async function openEdit(p: Project, tab: 'basic' | 'platform' | 'meta' | 'dev' = 'basic') {
     /* Project.icon 对外是 URL（图标不走 IPC 传 650KB），表单要的是原始 data URL。
      * 先开弹窗补文字字段，图标异步取回来再填，避免点编辑要等一下才响应。 */
     setForm({
@@ -1327,6 +1328,7 @@ function App(): React.JSX.Element {
       desc: p.description ?? '',
       directory: p.directory ?? '',
       types: p.types ?? [],
+      languages: p.languages ?? [],
       metaRows: metaToRows(p.meta),
       gitRepos: (p.gitRepos ?? []).map((repo) => ({ ...repo })),
     })
@@ -1347,6 +1349,7 @@ function App(): React.JSX.Element {
     if (!api || !name || !modalMode || projectSubmittingRef.current) return
     /* 新建项目必须选类型：类型决定版本迭代里可选的设备类型 */
     if (modalMode === 'create' && form.types.length === 0) {
+      setProjectModalTab('platform')
       setFormError(shellT('chooseDevice'))
       return
     }
@@ -1393,6 +1396,7 @@ function App(): React.JSX.Element {
       icon: iconTouched ? form.iconImage : undefined,
       directory: directory || undefined,
       types: form.types.length > 0 ? (form.types as Project['types']) : undefined,
+      languages: form.languages,
       /* 整对象替换；空键 / 空值由数据层清理 */
       meta: rowsToMeta(form.metaRows),
       /* 多仓整组替换；空数组 = 清空绑定 */
@@ -2953,6 +2957,8 @@ function App(): React.JSX.Element {
               onFocusConsumed={() => setGanttVersionFocus(null)}
               onDrawerClosed={() => setGanttVersionDrawer(null)}
               onChanged={() => reloadAll(activeProject)}
+              refreshTick={dataChangeTick}
+              projectLanguages={active?.languages ?? []}
             />
           )}
           </>
@@ -3032,6 +3038,8 @@ function App(): React.JSX.Element {
               selectedId={selectedVersionId}
               onSelect={setSelectedVersionId}
               onChanged={() => reloadAll(activeProject)}
+              refreshTick={dataChangeTick}
+              projectLanguages={active?.languages ?? []}
             />
           )
         ) : module === 'collections' ? (
@@ -3178,6 +3186,7 @@ function App(): React.JSX.Element {
       <div className="project-modal-bar">
         <div className="task-tabs project-modal-tabs" role="tablist" aria-label={shellT('projectInfo')}>
           <button type="button" role="tab" aria-selected={projectModalTab === 'basic'} className={projectModalTab === 'basic' ? 'active' : ''} onClick={() => setProjectModalTab('basic')}>{shellT('basicInfo')}</button>
+          <button type="button" role="tab" aria-selected={projectModalTab === 'platform'} className={projectModalTab === 'platform' ? 'active' : ''} onClick={() => setProjectModalTab('platform')}>{shellT('deviceAndLanguage')}</button>
           <button type="button" role="tab" aria-selected={projectModalTab === 'meta'} className={projectModalTab === 'meta' ? 'active' : ''} onClick={() => setProjectModalTab('meta')}>{shellT('extraInfo')}</button>
           <button type="button" role="tab" aria-selected={projectModalTab === 'dev'} className={projectModalTab === 'dev' ? 'active' : ''} onClick={() => setProjectModalTab('dev')}>{shellT('development')}</button>
         </div>
@@ -3259,6 +3268,7 @@ function App(): React.JSX.Element {
       <div className="field">
         <label>{shellT('description')}</label>
         <textarea
+          className="project-desc-textarea"
           rows={3}
           value={form.desc}
           placeholder={shellT('describeProject')}
@@ -3266,6 +3276,9 @@ function App(): React.JSX.Element {
         />
       </div>
 
+
+      </>) : projectModalTab === 'platform' ? (
+        <>
       <div className="field">
         <label>{shellT(modalMode === 'create' ? 'deviceRequired' : 'deviceOptional')}</label>
         <div className="seg-tabs ver-device-tabs project-types" role="group" aria-label={shellT('devices')}>
@@ -3295,7 +3308,10 @@ function App(): React.JSX.Element {
         </div>
       </div>
 
-      </>) : projectModalTab === 'meta' ? (
+
+          <ProjectLanguagesField value={form.languages} onChange={(languages) => setForm((f) => ({ ...f, languages }))} />
+        </>
+      ) : projectModalTab === 'meta' ? (
         <div className="field">
           <MetaRowsEditor
             rows={form.metaRows}

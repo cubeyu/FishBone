@@ -2748,6 +2748,48 @@ button { font: inherit; border: 0; background: none; cursor: pointer; color: inh
 .ver-notes-preview .md-h { margin-top: 16px; }
 .ver-notes-preview .md-h2 { font-size: 15px; }
 .ver-notes-preview .md-h3 { font-size: 13.5px; }
+
+/* 版本内容：语言 tab（简体中文原文 / English en-US）+ App Store 英文新增内容状态 */
+.ver-content-heading { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ver-content-heading .set-select { max-width: 190px; }
+.ver-content-heading .set-select-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ver-content-hint { margin: 6px 0 0; font-size: 11.5px; color: var(--muted); }
+.ver-en-state {
+  font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap;
+  padding: 3px 8px; border-radius: 999px; background: var(--fill); color: var(--muted);
+}
+.ver-en-state.pending, .ver-en-state.needs-update { background: rgba(214, 158, 46, 0.14); color: #a1712a; }
+.ver-en-state.ready { background: rgba(52, 153, 110, 0.14); color: #26795a; }
+:root[data-theme='dark'] .ver-en-state.pending, :root[data-theme='dark'] .ver-en-state.needs-update { color: #d9b678; }
+:root[data-theme='dark'] .ver-en-state.ready { color: #6cc79e; }
+.ver-en-count { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.ver-en-hint { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.ver-en-hint.warn { color: var(--ink-2); }
+/* English tab 用和中文同一只预览框（.ver-notes-preview）；纯文本保留换行 */
+.ver-copy-preview { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ver-copy-preview.is-stale { opacity: 0.55; }
+.ver-en-origin { margin: 0; font-size: 11px; color: var(--muted); }
+.ver-en-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ver-en-actions .btn-soft, .ver-en-actions .btn-primary { height: 28px; padding: 0 10px; font-size: 12px; border-radius: 7px; }
+/* 英文 tab 的底栏和中文 hint 占同一行位置：状态 · 字数 · 翻译通道 · 复制 */
+.ver-copy-meta { display: flex; align-items: center; gap: 8px; min-width: 0; margin-top: 6px; }
+.ver-copy-meta .ver-en-origin { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ver-copy-meta .ver-en-copy-btn { flex: none; margin-left: auto; height: 24px; padding: 0 9px; font-size: 11.5px; border-radius: 6px; }
+.ver-en-hint.warn { margin-top: 4px; }
+.ver-en-badge {
+  flex: none; font-size: 11px; font-weight: 600; white-space: nowrap;
+  padding: 2px 7px; border-radius: 999px; background: var(--fill); color: var(--muted);
+}
+.ver-en-badge.pending, .ver-en-badge.partial, .ver-en-badge.needs-update { background: rgba(214, 158, 46, 0.14); color: #a1712a; }
+.ver-en-badge.ready { background: rgba(52, 153, 110, 0.14); color: #26795a; }
+:root[data-theme='dark'] .ver-en-badge.pending, :root[data-theme='dark'] .ver-en-badge.partial, :root[data-theme='dark'] .ver-en-badge.needs-update { color: #d9b678; }
+:root[data-theme='dark'] .ver-en-badge.ready { color: #6cc79e; }
+.ver-en-summary { color: var(--muted); }
+.ver-en-prefix {
+  display: inline-block; margin-right: 5px; padding: 0 4px;
+  border: 1px solid var(--line); border-radius: 3px;
+  font-size: 9.5px; font-weight: 700; letter-spacing: 0.04em; color: var(--muted);
+}
 /* 任务抽屉长文本：详细描述给足写作高度；验收标准 / 环境复现信息矮一档（均保持可上下拖拽） */
 .task-form .field-tall textarea { height: 300px; min-height: 120px; }
 .task-form .field-mid textarea { height: 180px; min-height: 60px; }
@@ -9063,3 +9105,34 @@ button.stat-card:hover { background: var(--fill-hover); transform: translateY(-1
   color: var(--muted);
   margin-right: 4px;
 }
+
+/* 编辑项目 → 设备与语言：支持语言多选（Apple App Store 本地化语言） */
+.project-langs-bar { display: flex; align-items: center; gap: 8px; }
+.field .project-langs-search { flex: 1; min-width: 0; height: 34px; }
+.project-langs-count { flex: none; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.project-langs-clear { flex: none; height: 28px; padding: 0 10px; font-size: 12px; }
+.project-langs-list {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 6px;
+  max-height: 274px; overflow-y: auto; padding: 6px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--modal-well, var(--surface));
+}
+.project-languages-field .field-hint { margin: 0; }
+.project-lang {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  min-height: 34px; padding: 4px 8px; border: 1px solid transparent; border-radius: 7px;
+  background: transparent; font-size: 12px; text-align: left; color: var(--ink-2); cursor: pointer;
+}
+.project-lang:hover { background: var(--fill); color: var(--ink); }
+.project-lang.active { background: var(--fill); border-color: var(--line); color: var(--ink); font-weight: 600; }
+.project-lang-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-lang-code { flex: none; font-size: 10.5px; color: var(--muted); font-weight: 400; }
+.project-langs-empty { grid-column: 1 / -1; margin: 0; padding: 10px 4px; font-size: 12px; color: var(--muted); }
+
+/* 编辑项目：基本信息里的项目简介不再撑成一整块空白；字段控件统一高度 */
+.project-modal textarea.project-desc-textarea { height: 96px; min-height: 96px; box-sizing: border-box; }
+.project-modal .field .set-select { height: 34px; box-sizing: border-box; }
+.project-modal .field input, .project-modal .field textarea { box-sizing: border-box; }
+
+/* 版本抽屉底部：复制放最左，取消 / 保存在右（沿用 .task-drawer-foot 的右对齐） */
+.task-drawer-foot .ver-copy-foot { margin-right: auto; }
+.task-drawer-foot .ver-copy-foot:disabled { opacity: 0.4; cursor: default; pointer-events: none; }

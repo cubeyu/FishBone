@@ -26,7 +26,7 @@ import { getKnowledgeSearch } from '../search/knowledge-search'
 import { TaskService } from '../tasks/task-service'
 import { findTaskRow, taskDetail, taskKindName, taskListRow, taskProject, taskTimes } from '../tasks/task-presenter'
 import {
-  normalizeTaskKind, parseTaskPatch, validateProjectTypes, matchesTaskFilters,
+  normalizeTaskKind, parseTaskPatch, validateProjectTypes, validateProjectLanguages, matchesTaskFilters,
   resolveStatus, type TaskKind,
 } from '../tasks/task-fields'
 import { resolveCloseTarget } from '../capture/capture-actions'
@@ -165,6 +165,7 @@ export function createFishboneMcpServer(
       '用 list_projects 确认目标，优先复用项目 ID。单项目概览用 get_project_context。项目同名或多项目写入时不要猜测。同一意图只选直写或提议之一。',
       '讨论收录用 propose_capture；关闭用 propose_close，优先 taskId，需手动确认。用原凭证和 proposalId 调 get_proposal_status，只有 approved 表示已写入。',
       '知识库主题用 search_knowledge，按命中行号和 revision 回读。粘贴 project=<ID> path=<路径> 直接 read_document；读锁按不存在处理。',
+      '版本勾选了 iOS 且写了中文「内容介绍」后，要为这版做 App Store「版本新增内容」的多语言译文：目标语言 = 项目「支持语言」(languages) 去掉中文原文（未配置支持语言时兜底 en-US）。create_version / update_version 返回的 appStoreCopy.translations 里 pending / needs-update 的，按 fishbone-skills 的 appstore-copy 规则逐语言翻译（纯文本、≤4000 字符、不编造），用 save_version_copy 带 locale + sourceHash 交稿；GUI 里建的版本用 list_version_copy_tasks 领取。不要用 update_version 改 notes 来放译文；项目支持语言可用 update_project 的 languages 设置。',
       profile === 'core'
         ? `「核心」档共 ${CORE_TOOL_NAMES.length} 个工具，支持 add_attachment。目录引用可按主题搜索；需要完整目录、知识库直写、版本管理或移除附件，请切换「全部」档重连。`
         : '「全部」档：批量维护用 batch_update_tasks，先预览，用户确认后才提交。dir=<路径>/ 用 list_documents 筛选前缀。仅用户要求归档才写知识库，先查 get_document_guide、get_organization_rules 及目录。改文档先读取，带 expectedRevision 防止覆盖；发版先查 list_versions 和 list_version_scope。',
@@ -278,6 +279,7 @@ export function createFishboneMcpServer(
             name: project.name,
             category: project.category || null,
             types: project.types ?? [],
+            languages: project.languages ?? [],
             intro: project.description ?? null,
             /* 项目资料（官网 / Bundle ID / 包名 / 仓库……）：Agent 读项目常量不用再问用户 */
             meta: project.meta ?? null,
@@ -288,6 +290,8 @@ export function createFishboneMcpServer(
           if (!name) return fail('请提供 name（项目名称）')
           const typesCheck = validateProjectTypes(args.types)
           if (!typesCheck.ok) return fail(typesCheck.error)
+          const languagesCheck = validateProjectLanguages(args.languages)
+          if (!languagesCheck.ok) return fail(languagesCheck.error)
           const directory = typeof args.directory === 'string' ? args.directory.trim() : ''
           const category = typeof args.category === 'string' ? args.category.trim() : ''
           begin()
@@ -296,6 +300,7 @@ export function createFishboneMcpServer(
             description: typeof args.description === 'string' ? args.description : undefined,
             category: category || undefined,
             types: typesCheck.types.length > 0 ? typesCheck.types : undefined,
+            languages: languagesCheck.languages.length > 0 ? languagesCheck.languages : undefined,
           }
           let project: Project
           if (directory) {
@@ -312,6 +317,7 @@ export function createFishboneMcpServer(
             category: project.category || null,
             directory: project.directory ?? null,
             types: project.types ?? [],
+            languages: project.languages ?? [],
             note: '新项目尚未绑定知识库：文档类工具暂不可用于该项目，绑定 Vault 请在客户端中操作',
           })
         }
@@ -330,6 +336,11 @@ export function createFishboneMcpServer(
             if (!typesCheck.ok) return fail(typesCheck.error)
             patch.types = typesCheck.types
           }
+          if (args.languages !== undefined) {
+            const languagesCheck = validateProjectLanguages(args.languages)
+            if (!languagesCheck.ok) return fail(languagesCheck.error)
+            patch.languages = languagesCheck.languages
+          }
           if (args.icon !== undefined) {
             const icon = String(args.icon).trim()
             if (icon && !/^data:image\/[a-z0-9.+-]+;base64,/i.test(icon)) {
@@ -343,7 +354,7 @@ export function createFishboneMcpServer(
             }
             patch.meta = args.meta as Record<string, string>
           }
-          if (Object.keys(patch).length === 0) return fail('没有要修改的字段：name、description、category、types、icon、meta 至少提供一个')
+          if (Object.keys(patch).length === 0) return fail('没有要修改的字段：name、description、category、types、languages、icon、meta 至少提供一个')
           begin()
           const updated = database.updateProject(target.id, patch)
           if (!updated) return fail('找不到该项目，请先调用 list_projects 确认项目名称或 ID')
@@ -358,6 +369,7 @@ export function createFishboneMcpServer(
             category: updated.category || null,
             description: updated.description,
             types: updated.types ?? [],
+            languages: updated.languages ?? [],
             icon: updated.icon ? '已设置' : null,
             iconFile,
             meta: updated.meta ?? null,

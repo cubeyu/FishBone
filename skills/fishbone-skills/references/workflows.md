@@ -37,7 +37,7 @@ FishBone 相关技能不止这一个。按意图选，**专项技能优先于本
 | 有哪些表 / 字段什么意思 / 这个接口怎么调 | list_documents 找 .dbml / openapi.yaml → read_document 直接读源码回答 | 没有时说明需要先同步，不擅自重跑 |
 | 版本 / 发版 / 上线 / 测试包 / 这个版本发了什么 | list_versions → get_version → list_version_scope | 无 |
 | 把这条需求挂到 0.9.2 | list_tasks → list_versions → link_build_items | 先拿到两边的 ID |
-| 改项目名称 / 介绍 / 分类 / 图标 / 项目资料 | update_project（只改传入字段；icon 传 data URL，空串清除，同时写库与 `.fishbone/icon.png`；meta 传键值对整体替换项目资料，空值键自动忽略，传 {} 清空） | 先 list_projects 确认项目 |
+| 改项目名称 / 介绍 / 分类 / 图标 / 项目资料 | update_project（只改传入字段；icon 传 data URL，空串清除，同时写库与 `.fishbone/icon.png`；meta 传键值对整体替换项目资料，字符串键值对象可分组，空值键自动忽略，传 {} 清空） | 先 list_projects 确认项目 |
 | 这个做完了 / 验收通过了 / 这个 BUG 修好了 | list_tasks 定位任务 ID → 按 maintenance.md 核验依据 → propose_close → 按 proposalId 查询回执 → get_task 回读 | 先拿到当前状态 |
 | 知识库有点乱 / 是不是重复了 / 对一下 | maintenance.md：审计 → 出清单 → 确认 → 执行 | 只读审计 |
 | 项目整体怎么样 / 有什么该处理的 | maintenance.md 的项目体检 | 只读 |
@@ -70,7 +70,7 @@ FishBone 相关技能不止这一个。按意图选，**专项技能优先于本
 ## 4. 能力边界（做不到就说，别编工具名）
 
 - **项目图标**：`update_project` 的 `icon` 接受 `data:image/...;base64,...`，传空串清除；会同时写数据库与 `<项目目录>/.fishbone/icon.png`，不需要再走 CDP 或直接落库。灵感另有 `icon` 字段（Tabler 图标名），两者不是一回事，别混。
-- **项目资料**（`meta`）：官网、Bundle ID、包名、仓库这类项目常量，键值对存在项目上，项目概况页有「项目资料」卡可编辑。`list_projects` 直接返回 `meta`，用户问「这个项目的 Bundle ID 是多少」先读它，有就不用问；要补就用 `update_project` 传 `meta`，注意是**整体替换**——先 `list_projects` 拿到现有值再合并，否则会把别的键冲掉。空键 / 空值自动忽略。
+- **项目资料**（`meta`）：官网、Bundle ID、包名、仓库这类项目常量，键值对存在项目上，项目概况页有「项目资料」卡可编辑。字符串值是普通资料，字符串键值对象是分组（如 `{"服务器信息":{"服务器IP":"10.0.0.1","账号":"root"}}`，只支持一层），同组字段一起显示。`list_projects` 直接返回 `meta`，用户问「这个项目的 Bundle ID 是多少」先读它，有就不用问；要补就用 `update_project` 传 `meta`，注意是**整体替换**——先 `list_projects` 拿到现有一整份 `meta`（含分组）再合并，否则会把别的键或分组冲掉。空键 / 空值自动忽略。
 - **删项目**：没有 `delete_project`；改名 / 改介绍 / 改分类 / 改类型用 `update_project`，删除只能去客户端。
 - **项目与知识库目录**：建项目时省略 `directory`，由 FishBone 使用当前「设置 → 常规 → 默认存储目录」。用户明确指定项目目录时才传 `directory`，例如要求沿用某个仓库目录。若旧版回执的 `directory` 为空，在客户端选择「创建默认文件夹」。进入目标项目的知识库页，选择「新建 Vault」，库创建在该项目目录的 `知识库/` 下。已有 Vault 沿用当前绑定，建库后用 `list_documents` 按项目名称或 ID 回读。
 - **附件怎么传**：`add_attachment` 二选一——本机已有文件传 `filePath`（绝对路径，FishBone 主进程自己读取，**不必把文件读进上下文**，几十 MB 录屏也只花一个参数）；剪贴板 / 内存内容才读取后编码 `dataBase64`。单文件 ≤20 MiB，拿不到路径且超几百 KB 让用户在客户端拖拽。

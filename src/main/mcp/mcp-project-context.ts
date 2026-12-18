@@ -1,5 +1,5 @@
 import type { Project } from '../../shared/models'
-import { PROJECT_TYPES } from '../../shared/models'
+import { PROJECT_MEMORY_MAX_CHARS, PROJECT_TYPES } from '../../shared/models'
 import { BUG_STATUS_OPTIONS, REQUIREMENT_STATUS_OPTIONS } from '../../shared/task-enums'
 import type { TaskKind } from '../../shared/task-page'
 import type { VersionPageQuery } from '../../shared/version-page'
@@ -121,6 +121,7 @@ export async function getProjectContext(
       recentReleased: released.items, releasedTotal: released.total,
       limit: VERSION_LIMIT,
     },
+    memory: project.memory?.trim() ? brief(project.memory, PROJECT_MEMORY_MAX_CHARS) : null,
     knowledge: await knowledgeOverview(database, project, vault, permissions),
   }
 }

@@ -296,7 +296,8 @@ const toolDisplay: Readonly<Record<string, {
       "types": "New supported device types; omit to keep them, or use [] to clear them.",
       "languages": "New supported languages (Apple App Store locale shortcodes); omit to keep them or use [] to clear them. Determines the version content language dropdown and translation targets.",
       "icon": "Project icon as a data:image/...;base64,... URL; an empty string removes it.",
-      "meta": "Replace all project metadata with key-value pairs, such as website or Bundle ID. Use {} to clear it; empty keys and values are ignored."
+      "meta": "Replace all project metadata. A string value is a property such as website; an object of string values is a group such as Server information. One nesting level only. Use {} to clear it; empty keys and values are ignored.",
+      "memory": "Project memory (Markdown): coding conventions, knowledge index, and so on; replaces the entire text. An empty string clears it."
     }
   },
   "get_skill_manifest": {

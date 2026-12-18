@@ -20,6 +20,9 @@ export interface ProjectRepo {
   parent?: string
 }
 
+/** 项目资料：普通项是字符串，分组项是字段名到字符串值的映射。 */
+export type ProjectMeta = Record<string, string | Record<string, string>>
+
 export interface Project {
   id: string
   name: string
@@ -41,14 +44,19 @@ export interface Project {
   /** App Store 本地化支持语言（Apple locale shortcode，如 zh-Hans / en-US）；空或缺失 = 未设置 */
   languages?: string[]
   /**
-   * 项目资料：高频查阅的常量（官网、Bundle ID、包名、仓库……），键值对。
-   * 空值不保存；整对象替换，不做逐键合并。
+   * 项目资料：高频查阅的常量（官网、Bundle ID、包名、仓库……）。
+   * 字符串值是普通资料，对象值是一组资料字段；空值不保存，整对象替换。
    */
-  meta?: Record<string, string>
+  meta?: ProjectMeta
+  /** 项目记忆：给 AI 的项目级 Markdown 约定（代码规范、知识库索引等） */
+  memory?: string
   status: ProjectStatus
   createdAt: string
   updatedAt: string
 }
+
+/** 项目记忆允许保存的最大字符数（UI 与 MCP 同源）。 */
+export const PROJECT_MEMORY_MAX_CHARS = 20000
 
 /** 图标是否是可渲染的图片地址（fishbone-icon: 协议或 data: URL） */
 export function isProjectIconUrl(icon: string | undefined | null): boolean {

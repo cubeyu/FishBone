@@ -22,6 +22,8 @@ import { buildTrendSeries } from './trendSeries'
 import { acceptLanguage, deviceLabel, enumLabel, getLanguage, getLocale, subscribeLocale } from './i18n'
 import { isPreference } from '../shared/i18n/locale'
 import { shellT } from './messages/shell'
+import { projectsT } from './messages/projects'
+import { PROJECT_SORTS, loadProjectSort, saveProjectSort, sortProjects, type ProjectSort } from './project-sort'
 import { mcpGroupLabel, mcpToolSummary, mcpParamHelp } from './messages/mcp-display'
 
 /** 月份传入 1–12；格式化时只改变显示，不影响统计窗口或日期键。 */
@@ -100,7 +102,8 @@ import { OfficialWebsite, TaokoPlaySettings } from './components/TaokoPlaySettin
 import { ObsidianStatusRow } from './components/ObsidianStatusRow'
 import { UpdateSettings } from './components/UpdateSettings'
 import { UpdateToast } from './components/UpdateToast'
-import { MetaRowsEditor, ProjectMetaCard, metaToRows, rowsToMeta, type MetaRow } from './components/ProjectMetaCard'
+import { MetaGroupsEditor, ProjectMetaCard, metaToGroups, groupsToMeta, validateMetaGroups, type MetaGroup } from './components/ProjectMetaCard'
+import { ProjectMemoryCard } from './components/ProjectMemoryCard'
 import { CodeStatsPage } from './components/GitStatsCard'
 import { StatCards } from './components/common/StatCard'
 import { ProjectReposEditor } from './components/ProjectReposEditor'
@@ -335,6 +338,7 @@ function App(): React.JSX.Element {
   const [activeProject, setActiveProject] = useState<string | null>(null)
   // null 表示全部，空字符串表示未分类。
   const [categoryFilter, setCategoryFilter] = useState<string | null>(null)
+  const [projectSort, setProjectSort] = useState<ProjectSort>(loadProjectSort)
   const [categories, setCategories] = useState<string[]>([])
   function categoryApi() {
     const api = window.desktopApi?.projectCategories
@@ -473,7 +477,8 @@ function App(): React.JSX.Element {
 
 
   /* 项目概况：视图切换（数据 / 灵感 / 甘特图） */
-  const [homeTab, setHomeTab] = useState<'data' | 'inspiration' | 'gantt' | 'code' | 'meta'>('data')
+  const [homeTab, setHomeTab] = useState<'data' | 'inspiration' | 'gantt' | 'code' | 'meta' | 'memory'>('data')
+  const [projectMemoryMode, setProjectMemoryMode] = useState<'preview' | 'edit'>('preview')
   /* 代码页签手动同步：点击后扎账并把信号传给 CodeStatsPage 重拉 */
   const [codeSyncTick, setCodeSyncTick] = useState(0)
   const [codeSyncing, setCodeSyncing] = useState(false)
@@ -544,7 +549,7 @@ function App(): React.JSX.Element {
   const [form, setForm] = useState({
     name: '', category: '', iconImage: '', desc: '', directory: '', types: [] as string[], languages: [] as string[],
     /* 资料行原样保存（含空行），提交时再清洗；对象形态会让刚加的空行立刻消失 */
-    metaRows: [] as MetaRow[],
+    metaGroups: [] as MetaGroup[],
     /* Git 仓库列表（开发配置 tab，可多仓） */
     gitRepos: [] as ProjectRepo[],
   })
@@ -928,6 +933,7 @@ function App(): React.JSX.Element {
     setTaskEditor(null)
     setSelectedVersionId(null)
     setInsDrawerOpen(false)
+    setProjectMemoryMode('preview')
     /* pendingTaskOpen（甘特图跳转暂存）不清：它的消费 effect 在 reqs 加载后
      * 才开抽屉，先清掉会打断跨项目跳转；taskEditor 已在上面关闭，
      * 消费 effect 之后会重新打开目标条目 */
@@ -1310,7 +1316,7 @@ function App(): React.JSX.Element {
   }
 
   function openCreate() {
-    setForm({ name: '', category: categoryFilter ?? '', iconImage: '', desc: '', directory: defaultDir, types: [], languages: [], metaRows: metaToRows({}), gitRepos: [] })
+    setForm({ name: '', category: categoryFilter ?? '', iconImage: '', desc: '', directory: defaultDir, types: [], languages: [], metaGroups: metaToGroups({}), gitRepos: [] })
     setIconTouched(false)
     setFormError('')
     setEditingId(null)
@@ -1329,7 +1335,7 @@ function App(): React.JSX.Element {
       directory: p.directory ?? '',
       types: p.types ?? [],
       languages: p.languages ?? [],
-      metaRows: metaToRows(p.meta),
+      metaGroups: metaToGroups(p.meta),
       gitRepos: (p.gitRepos ?? []).map((repo) => ({ ...repo })),
     })
     setFormError('')
@@ -1351,6 +1357,12 @@ function App(): React.JSX.Element {
     if (modalMode === 'create' && form.types.length === 0) {
       setProjectModalTab('platform')
       setFormError(shellT('chooseDevice'))
+      return
+    }
+    const metaError = validateMetaGroups(form.metaGroups)
+    if (metaError) {
+      setProjectModalTab('meta')
+      setFormError(projectsT(metaError))
       return
     }
 
@@ -1398,7 +1410,7 @@ function App(): React.JSX.Element {
       types: form.types.length > 0 ? (form.types as Project['types']) : undefined,
       languages: form.languages,
       /* 整对象替换；空键 / 空值由数据层清理 */
-      meta: rowsToMeta(form.metaRows),
+      meta: groupsToMeta(form.metaGroups),
       /* 多仓整组替换；空数组 = 清空绑定 */
       gitRepos: form.gitRepos,
     }
@@ -1636,6 +1648,17 @@ function App(): React.JSX.Element {
   const insDrawerActive = insDrawerOpen
     && (module === 'inspirations' || (module === 'home' && homeTab === 'inspiration'))
 
+  const projectSortLabels: Record<ProjectSort, string> = {
+    updated: projectsT('projectSortUpdated'),
+    created: projectsT('projectSortCreated'),
+    name: projectsT('projectSortName'),
+  }
+  const orderedCategoryProjects = sortProjects(
+    categoryProjects.filter((project) => !projectQuery || project.name.toLowerCase().includes(projectQuery.toLowerCase())),
+    projectSort,
+    language.locale,
+  )
+
   return <DrawerTabContext.Provider
     value={{ tab: drawerTab, setTab: setDrawerTab, width: drawerTabWidth, setWidth: setDrawerTabWidth }}
   >
@@ -1853,9 +1876,38 @@ function App(): React.JSX.Element {
             <input autoFocus placeholder={shellT('searchProjects')} value={projectQuery} onChange={(e) => setProjectQuery(e.target.value)} />
           </div>
         )}
-      {categoryProjects.length > 0 && <div className="rail-label">{shellT('projects')}</div>}
+      {categoryProjects.length > 0 && (
+        <div className="rail-label-row">
+          <div className="rail-label">{shellT('projects')}</div>
+          <Dropdown
+            triggerClassName="rail-sort-wrap"
+            align="right"
+            width={164}
+            trigger={
+              <button
+                type="button"
+                className="rail-sort"
+                aria-label={projectsT('projectSort')}
+                title={projectsT('projectSort')}
+              >
+                <span>{projectSortLabels[projectSort]}</span>
+                <Icon name="chev" size={12} />
+              </button>
+            }
+            items={PROJECT_SORTS.map((sort) => ({
+              key: sort,
+              label: `${projectSort === sort ? '✓ ' : ''}${projectSortLabels[sort]}`,
+              checked: projectSort === sort,
+              onSelect: () => {
+                setProjectSort(sort)
+                saveProjectSort(sort)
+              },
+            }))}
+          />
+        </div>
+      )}
       <div className="project-list">
-        {categoryProjects.filter((p) => !projectQuery || p.name.toLowerCase().includes(projectQuery.toLowerCase())).map((p) => (
+        {orderedCategoryProjects.map((p) => (
           <div key={p.id} className="project-node">
             {sidebarCollapsed ? (
               <button
@@ -2567,7 +2619,22 @@ function App(): React.JSX.Element {
                 <button type="button" className={homeTab === 'gantt' ? 'active' : ''} onClick={() => setHomeTab('gantt')}>{shellT('gantt')}</button>
                 <button type="button" className={homeTab === 'code' ? 'active' : ''} onClick={() => setHomeTab('code')}>{shellT('code')}</button>
                 <button type="button" className={homeTab === 'meta' ? 'active' : ''} onClick={() => setHomeTab('meta')}>{shellT('details')}</button>
+                <button type="button" className={homeTab === 'memory' ? 'active' : ''} onClick={() => { setHomeTab('memory'); setProjectMemoryMode('preview') }}>{shellT('memoryTab')}</button>
               </div>
+              {homeTab === 'memory' && active && (
+                <div className="seg-tabs dash-memory-tabs" role="group" aria-label={projectsT('projectMemoryTitle')}>
+                  <button
+                    type="button"
+                    className={projectMemoryMode === 'preview' ? 'active' : ''}
+                    onClick={() => setProjectMemoryMode('preview')}
+                  >{projectsT('preview')}</button>
+                  <button
+                    type="button"
+                    className={projectMemoryMode === 'edit' ? 'active' : ''}
+                    onClick={() => setProjectMemoryMode('edit')}
+                  >{projectsT('edit')}</button>
+                </div>
+              )}
               {homeTab === 'meta' && active && (
                 <button type="button" className="task-create" onClick={() => { void openEdit(active, 'meta') }}>
                   <Icon name="sliders" size={14} />{shellT('editProject')}
@@ -2896,6 +2963,18 @@ function App(): React.JSX.Element {
               />
             )}
 
+            {/* 项目记忆：每个项目独立的 Markdown 约定，随 get_project_context 一起传给 AI */}
+            {homeTab === 'memory' && active && (
+              <ProjectMemoryCard
+                key={active.id}
+                projectId={active.id}
+                memory={active.memory}
+                mode={projectMemoryMode}
+                onModeChange={setProjectMemoryMode}
+                onSaved={(updated) => setProjects((all) => all.map((p) => (p.id === updated.id ? updated : p)))}
+              />
+            )}
+
             {/* 灵感：原独立「灵感池」并入概况页签——左栏日历/标签 + 随手记 + 状态 tabs + 全量卡片流 */}
             {homeTab === 'inspiration' && activeProject && active && (
               <div className="home-pool">
@@ -3191,8 +3270,15 @@ function App(): React.JSX.Element {
           <button type="button" role="tab" aria-selected={projectModalTab === 'dev'} className={projectModalTab === 'dev' ? 'active' : ''} onClick={() => setProjectModalTab('dev')}>{shellT('development')}</button>
         </div>
         {projectModalTab === 'meta' && (
-          <button type="button" className="task-create" onClick={() => setForm((f) => ({ ...f, metaRows: [...f.metaRows, { key: '', value: '' }] }))}>
-            <Icon name="plus" size={14} />{shellT('addField')}
+          <button type="button" className="task-create" onClick={() => setForm((f) => {
+            const names = new Set(f.metaGroups.map((group) => group.name.trim()))
+            const base = projectsT('newGroup')
+            let name = base
+            let suffix = 2
+            while (names.has(name)) name = `${base} ${suffix++}`
+            return { ...f, metaGroups: [...f.metaGroups, { name, rows: [{ key: '', value: '' }] }] }
+          })}>
+            <Icon name="plus" size={14} />{projectsT('addGroup')}
           </button>
         )}
         {projectModalTab === 'dev' && <div ref={setDevActionSlot} className="project-modal-bar-slot" />}
@@ -3313,9 +3399,9 @@ function App(): React.JSX.Element {
         </>
       ) : projectModalTab === 'meta' ? (
         <div className="field">
-          <MetaRowsEditor
-            rows={form.metaRows}
-            onChange={(rows) => setForm((f) => ({ ...f, metaRows: rows }))}
+          <MetaGroupsEditor
+            groups={form.metaGroups}
+            onChange={(groups) => setForm((f) => ({ ...f, metaGroups: groups }))}
           />
         </div>
       ) : (

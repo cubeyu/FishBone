@@ -271,6 +271,7 @@ export const shellT = messages({
   gantt: ["甘特图", "Gantt"],
   code: ["代码", "Code"],
   details: ["资料", "Details"],
+  memoryTab: ["记忆", "Memory"],
   lastSync: ["上次数据同步时刻", "Last data sync"],
   collecting: ["正在采集 {name}…", "Collecting {name}…"],
   syncHint: ["立即同步当前项目的仓库：拉取最新 git 状态并更新快照", "Sync this project’s repositories and update Git snapshots now"],

@@ -163,7 +163,8 @@ export function createFishboneMcpServer(
       ...(options.allowWrite === false ? ['当前凭证仅限只读，不能提交提议或直接写入。'] : []),
       '复杂请求先读 fishbone-skills。整理开发进度、列出需求模块或汇总时，应只读查询。明确登记需求或 BUG 用 create_task：先 get_task_field_guide、list_tasks 查重，写后 get_task 核对。',
       '用 list_projects 确认目标，优先复用项目 ID。单项目概览用 get_project_context。项目同名或多项目写入时不要猜测。同一意图只选直写或提议之一。',
-      '讨论收录用 propose_capture；关闭用 propose_close，优先 taskId，需手动确认。用原凭证和 proposalId 调 get_proposal_status，只有 approved 表示已写入。',
+      '项目记忆是每个项目独立的 Markdown 规范/索引（get_project_context 的 memory 字段）：处理项目问题前先读；有知识库索引就先按索引定位，再 search_knowledge / read_document；用户要求更新时才用 update_project 传 memory（整段覆盖）。',
+      '只在用户明确要求收录，或用户拍板的新功能 / 重要方案 / 可复现功能 BUG 时用 propose_capture；普通代码修改、样式微调、重构和实现细节不要自动建需求，同一需求只记一条。关闭用 propose_close，优先 taskId，需手动确认。用原凭证和 proposalId 调 get_proposal_status，只有 approved 表示已写入。',
       '知识库主题用 search_knowledge，按命中行号和 revision 回读。粘贴 project=<ID> path=<路径> 直接 read_document；读锁按不存在处理。',
       '版本勾选了 iOS 且写了中文「内容介绍」后，要为这版做 App Store「版本新增内容」的多语言译文：目标语言 = 项目「支持语言」(languages) 去掉中文原文（未配置支持语言时兜底 en-US）。create_version / update_version 返回的 appStoreCopy.translations 里 pending / needs-update 的，按 fishbone-skills 的 appstore-copy 规则逐语言翻译（纯文本、≤4000 字符、不编造），用 save_version_copy 带 locale + sourceHash 交稿；GUI 里建的版本用 list_version_copy_tasks 领取。不要用 update_version 改 notes 来放译文；项目支持语言可用 update_project 的 languages 设置。',
       profile === 'core'
@@ -350,11 +351,18 @@ export function createFishboneMcpServer(
           }
           if (args.meta !== undefined) {
             if (!args.meta || typeof args.meta !== 'object' || Array.isArray(args.meta)) {
-              return fail('meta 需为键值对对象（如 {"官网": "https://…", "Bundle ID": "com.x.y"}），传 {} 清空')
+              return fail('meta 需为键值对对象（如 {"官网": "https://…", "Bundle ID": "com.x.y"}），分组值是字符串键值对象，传 {} 清空')
             }
-            patch.meta = args.meta as Record<string, string>
+            const values = Object.values(args.meta as Record<string, unknown>)
+            const valid = values.every((value) => typeof value === 'string' || (
+              Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+              && Object.values(value as Record<string, unknown>).every((field) => typeof field === 'string')
+            ))
+            if (!valid) return fail('meta 的每一项需为字符串，或为字段名到字符串值的分组对象（只支持一层分组）')
+            patch.meta = args.meta as Project['meta']
           }
-          if (Object.keys(patch).length === 0) return fail('没有要修改的字段：name、description、category、types、languages、icon、meta 至少提供一个')
+          if (args.memory !== undefined) patch.memory = String(args.memory)
+          if (Object.keys(patch).length === 0) return fail('没有要修改的字段：name、description、category、types、languages、icon、meta、memory 至少提供一个')
           begin()
           const updated = database.updateProject(target.id, patch)
           if (!updated) return fail('找不到该项目，请先调用 list_projects 确认项目名称或 ID')
@@ -373,6 +381,7 @@ export function createFishboneMcpServer(
             icon: updated.icon ? '已设置' : null,
             iconFile,
             meta: updated.meta ?? null,
+            memoryLength: updated.memory?.length ?? 0,
           })
         }
         case 'get_document_guide': {

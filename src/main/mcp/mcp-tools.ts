@@ -2,7 +2,7 @@
 
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv-provider.js'
 import type { JsonSchemaType } from '@modelcontextprotocol/sdk/validation/types.js'
-import { PROJECT_TYPES } from '../../shared/models'
+import { PROJECT_MEMORY_MAX_CHARS, PROJECT_TYPES } from '../../shared/models'
 import { attachmentTools } from './mcp-attachments'
 import { inspirationTools } from './mcp-inspirations'
 import { versionTools } from './mcp-versions'
@@ -139,7 +139,7 @@ const LITERAL_TOOLS: ReadonlyArray<Omit<McpToolEntry, 'params'>> = [
   { name: 'list_projects', description: '用户问「有哪些项目 / 某个项目是做什么的」，或任何操作前需要确定项目时使用。返回 id、名称、分类、类型、支持语言（languages，Apple App Store locale shortcode）与简介；不返回本机路径，知识库操作用项目名/ID + 相对路径。', write: false, group: 'basic' },
   {
     name: 'get_project_context',
-    description: '快速了解一个项目：只读返回项目背景、需求与 BUG 状态统计、版本摘要及可读知识库概况。不包含任务或文档正文；明细用 list_tasks、search_knowledge。',
+    description: '快速了解一个项目：只读返回项目背景、项目记忆（memory，Markdown 约定/知识库索引）、需求与 BUG 状态统计、版本摘要及可读知识库概况。不包含任务或文档正文；明细用 list_tasks、search_knowledge。',
     write: false, group: 'basic',
   },
   {
@@ -149,7 +149,7 @@ const LITERAL_TOOLS: ReadonlyArray<Omit<McpToolEntry, 'params'>> = [
   },
   {
     name: 'update_project',
-    description: '用户要改项目名称、简介、分类、支持设备、支持语言、图标或项目资料时使用。只更新传入的字段；languages 为支持语言 shortcode 数组（Apple App Store 本地化语言，如 zh-Hans / en-US / ja；省略则不改，[] 清空），它决定版本内容语言下拉与要翻译的目标语言；icon 传 data URL 设置图标、传空串清除；meta 传键值对对象整体替换项目资料（官网 / Bundle ID / 包名 / 仓库等），传 {} 清空，空值键自动忽略。项目目录与知识库绑定仍归客户端。',
+    description: '用户要改项目名称、简介、分类、支持设备、支持语言、图标、项目资料或项目记忆时使用。只更新传入的字段；languages 为支持语言 shortcode 数组（Apple App Store 本地化语言，如 zh-Hans / en-US / ja；省略则不改，[] 清空），它决定版本内容语言下拉与要翻译的目标语言；icon 传 data URL 设置图标、传空串清除；meta 传键值对对象整体替换项目资料（官网 / Bundle ID / 包名 / 仓库等），值为字符串键值对象时表示分组（如服务器信息），传 {} 清空，空值键自动忽略；memory 为项目级 Markdown 记忆，整段替换，空串清空。项目目录与知识库绑定仍归客户端。',
     write: true, group: 'basic',
   },
   {
@@ -358,7 +358,17 @@ function inputSchemaFor(name: string) {
           types: { type: 'array', items: { type: 'string', enum: [...PROJECT_TYPES] }, description: '新的支持设备子集（省略则不改；[] 清空）' },
           languages: { type: 'array', items: { type: 'string' }, description: '新的支持语言子集（Apple App Store 本地化语言 shortcode；省略则不改；[] 清空）' },
           icon: { type: 'string', description: '项目图标：data:image/...;base64,... 形式的图片数据；空串表示清除图标' },
-          meta: { type: 'object', description: '项目资料键值对，整体替换（如 {"官网": "https://…", "Bundle ID": "com.x.y"}）；传 {} 清空。空键 / 空值自动忽略', additionalProperties: { type: 'string' } },
+          meta: {
+            type: 'object',
+            description: '项目资料，整体替换。普通项如 {"官网": "https://…", "Bundle ID": "com.x.y"}；分组为字符串键值对象，如 {"服务器信息": {"服务器 IP": "10.0.0.1", "账号": "root"}}；只支持一层分组，传 {} 清空。空键 / 空值自动忽略',
+            additionalProperties: {
+              anyOf: [
+                { type: 'string' },
+                { type: 'object', additionalProperties: { type: 'string' } },
+              ],
+            },
+          },
+          memory: { type: 'string', maxLength: PROJECT_MEMORY_MAX_CHARS, description: '项目记忆（Markdown）：代码规范、知识库索引等；整段替换，空串清空' },
         },
         required: ['project'],
         additionalProperties: false,
@@ -567,4 +577,3 @@ function inputSchemaFor(name: string) {
       return { type: 'object', properties: {}, additionalProperties: false }
   }
 }
-

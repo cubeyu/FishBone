@@ -12,6 +12,7 @@
   --surface: #ffffff;
   --fill: #efefef;
   --fill-hover: #e7e7e7;
+  --mat-card-bg: #f7f7f7;
   --ink: #1a1c1f;
   --ink-2: #454545;
   --muted: #8c8c8c;
@@ -64,6 +65,7 @@
   --surface: #232325;
   --fill: #2c2c2f;
   --fill-hover: #343437;
+  --mat-card-bg: #303033;
   --ink: #f2f2f2;
   --ink-2: #c8c8ca;
   --muted: #8a8a8d;
@@ -376,6 +378,7 @@ button { font: inherit; border: 0; background: none; cursor: pointer; color: inh
 .app-shell.sidebar-collapsed .topbar-project { max-width: 180px; }
 
 .app-shell.sidebar-collapsed .rail-label,
+.app-shell.sidebar-collapsed .rail-label-row,
 .project-rail.narrow .rail-label { display: none; }
 
 .app-shell.sidebar-collapsed .rail-actions,
@@ -626,6 +629,40 @@ button { font: inherit; border: 0; background: none; cursor: pointer; color: inh
   color: var(--muted);
   padding: 2px 6px;
 }
+
+.rail-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.rail-label-row .rail-label { flex: none; }
+
+.rail-sort-wrap { display: inline-flex; min-width: 0; }
+
+.rail-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 2px 0 6px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.rail-sort > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rail-sort > svg { flex: none; }
+.rail-sort:hover { background: var(--fill); color: var(--ink-2); }
 
 .project-list {
   flex: 1;
@@ -5214,6 +5251,21 @@ font-size: 11px;
 .dash-meta-item dd a { color: var(--type-req); text-decoration: none; }
 .dash-meta-item dd a:hover { text-decoration: underline; }
 .dash-meta-empty { margin: 0; padding: 2px 0 4px; font-size: 12.5px; color: var(--muted); line-height: 1.6; }
+/* 分组的资料显示在同一张卡片里；未分组的旧资料保持原来的平铺列表 */
+.dash-meta-groups { display: flex; flex-direction: column; gap: 10px; }
+.dash-meta-group-card {
+  padding: 10px 14px 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--mat-card-bg);
+}
+.dash-meta-group-title {
+  margin: 0 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.dash-meta-group-card .dash-meta-list { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0; }
 /* 简介：键值表上方一段正文，与下面资料拉开一点距离 */
 .dash-meta-desc-text { margin: 0 0 14px; font-size: 12.5px; line-height: 1.6; color: var(--ink-2); white-space: pre-wrap; }
 /* 支持设备：简介下方，小标题 + 一行图标胶囊，只展示；编辑在弹窗里 */
@@ -5222,7 +5274,7 @@ font-size: 11px;
 .dash-meta-types { display: flex; flex-wrap: wrap; gap: 6px; }
 .dash-meta-type {
   display: inline-flex; align-items: center; gap: 5px;
-  padding: 3px 9px; border-radius: 999px;
+  padding: 3px 9px; border-radius: 6px;
   border: 1px solid var(--line); background: var(--surface);
   font-size: 11.5px; color: var(--ink-2); white-space: nowrap;
 }
@@ -5230,6 +5282,33 @@ font-size: 11px;
 
 
 .dash-meta-edit { display: flex; flex-direction: column; gap: 8px; }
+.dash-meta-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ink) 2.5%, transparent);
+}
+.dash-meta-group-head { display: flex; align-items: center; gap: 8px; }
+.dash-meta-group-name {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  outline: none;
+}
+.dash-meta-group-name::placeholder { color: var(--muted); font-weight: 400; }
+.dash-meta-group-name:focus { border-color: var(--ink-2); }
+.dash-meta-group-actions { display: flex; align-items: center; gap: 2px; flex: none; }
 .dash-meta-row { display: grid; grid-template-columns: 200px minmax(0, 1fr) 30px; gap: 8px; align-items: center; max-width: 720px; }
 .dash-meta-key, .dash-meta-value {
   height: 30px; padding: 0 10px;
@@ -5243,6 +5322,54 @@ font-size: 11px;
   width: 30px; height: 30px; padding: 0; border: 0; background: none; color: var(--muted);
 }
 .dash-meta-icon:hover { color: var(--danger); background: var(--danger-soft); }
+.dash-meta-icon.dash-meta-group-add:hover { color: var(--ink); background: var(--modal-well); }
+
+/* ── 项目记忆（概况页「记忆」页签）：每项目一份 Markdown，随 get_project_context 传给 AI ── */
+.dash-panel.dash-memory { gap: 12px; padding: 0; background: transparent; }
+:root:not([data-theme='dark']) .dash-panel.dash-memory { background: transparent; }
+.dash-memory-tabs { height: 30px; }
+.dash-memory-tabs > button { padding: 0 12px; font-size: 12px; }
+.dash-memory-hint { margin: 0; font-size: 12.5px; line-height: 1.65; color: var(--muted); }
+.dash-memory-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 360px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--mat-card-bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.7;
+  field-sizing: content;
+  overflow-y: hidden;
+  resize: none;
+}
+.dash-memory-input:focus { outline: none; border-color: var(--ink-3, #b9b9b9); }
+.dash-memory-input::placeholder { color: var(--muted); opacity: .8; }
+.dash-memory-preview {
+  flex: none;
+  min-height: 360px;
+  overflow: visible;
+  margin-right: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--mat-card-bg);
+  color: var(--ink);
+}
+.dash-memory-preview > * { max-width: none; }
+.dash-memory-preview > :first-child { margin-top: 0; }
+.dash-memory-preview > :last-child { margin-bottom: 0; }
+.dash-memory-preview .md-h { margin-top: 16px; }
+.dash-memory-preview .md-h1 { font-size: 18px; }
+.dash-memory-preview .md-h2 { font-size: 15px; }
+.dash-memory-preview .md-h3 { font-size: 13.5px; }
+.dash-memory-preview-empty { display: grid; place-items: center; color: var(--muted); font-size: 12.5px; }
+.dash-memory-foot { display: flex; justify-content: space-between; gap: 12px; min-height: 16px; font-size: 11.5px; color: var(--muted); }
+.dash-memory-error { color: var(--danger); }
+.dash-memory-status { white-space: nowrap; }
 
 /* KPI 行：固定 5 列按容器宽度缩，窄到一张卡放不下 5 个时降成 3 列 / 2 列，避免落单 */
 .dash-kpis {

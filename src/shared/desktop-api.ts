@@ -96,7 +96,7 @@ export type ProjectFolderSize =
   | { status: 'ok' | 'partial'; bytes: number }
   | { status: 'missing' | 'unavailable'; bytes: null }
 
-export type ProjectDraft = Partial<Pick<Project, 'name' | 'description' | 'category' | 'icon' | 'directory' | 'types' | 'languages' | 'meta' | 'gitRepos'>>
+export type ProjectDraft = Partial<Pick<Project, 'name' | 'description' | 'category' | 'icon' | 'directory' | 'types' | 'languages' | 'meta' | 'memory' | 'gitRepos'>>
 
 /** 拖入文件夹识别结果 */
 export type ProjectFolderInspection =

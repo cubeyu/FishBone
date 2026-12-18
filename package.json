@@ -48,6 +48,7 @@
     "verify:version-order": "node scripts/verify-version-order.js",
     "verify:version-page": "node scripts/verify-version-page.js",
     "verify:task-page": "node scripts/verify-task-page.js",
+    "verify:project-sort": "node scripts/verify-project-sort.cjs",
     "bench:lists": "node scripts/bench-lists.js",
     "verify:openapi-detect": "node scripts/verify-openapi-detect.js",
     "verify:openapi-fields": "node scripts/verify-openapi-fields.js",

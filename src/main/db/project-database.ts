@@ -306,6 +306,7 @@ const SCHEMA = `
     types TEXT,
     languages TEXT,
     meta TEXT,
+    memory TEXT,
     status TEXT NOT NULL DEFAULT 'active',
     createTime TEXT NOT NULL,
     updateTime TEXT NOT NULL
@@ -589,6 +590,7 @@ class SqliteStorage implements Storage {
     if (!names.has('languages')) this.db.exec('ALTER TABLE db_projects ADD COLUMN languages TEXT')
     if (!names.has('vaultRoot')) this.db.exec('ALTER TABLE db_projects ADD COLUMN vaultRoot TEXT')
     if (!names.has('meta')) this.db.exec('ALTER TABLE db_projects ADD COLUMN meta TEXT')
+    if (!names.has('memory')) this.db.exec('ALTER TABLE db_projects ADD COLUMN memory TEXT')
     /* Git 统计绑定的本地仓库路径（机器相关，不进 project.json） */
     if (!names.has('gitRepoPath')) this.db.exec('ALTER TABLE db_projects ADD COLUMN gitRepoPath TEXT')
     /* 仓库/设计文件条目类型（git / dbml / openapi / folder），旧数据全部视为 git */
@@ -955,7 +957,7 @@ class SqliteStorage implements Storage {
 
   getProject(id: string): Project | null {
     const row = this.db
-      .prepare('SELECT id, name, description, category, icon, directory, vaultRoot, types, languages, meta, status, createTime, updateTime FROM db_projects WHERE id = ?')
+      .prepare('SELECT id, name, description, category, icon, directory, vaultRoot, types, languages, meta, memory, status, createTime, updateTime FROM db_projects WHERE id = ?')
       .get(id) as Record<string, string | null> | undefined
     return row ? this.mapProject(row) : null
   }
@@ -981,7 +983,7 @@ class SqliteStorage implements Storage {
   findProjectByDirectory(directory: string, excludeId?: string): Project | null {
     if (!directory) return null
     const row = this.db
-      .prepare('SELECT id, name, description, category, icon, directory, vaultRoot, types, languages, meta, status, createTime, updateTime FROM db_projects WHERE directory = ? AND id <> ? LIMIT 1')
+      .prepare('SELECT id, name, description, category, icon, directory, vaultRoot, types, languages, meta, memory, status, createTime, updateTime FROM db_projects WHERE directory = ? AND id <> ? LIMIT 1')
       .get(directory, excludeId ?? '') as Record<string, string | null> | undefined
     return row ? this.mapProject(row) : null
   }
@@ -989,7 +991,7 @@ class SqliteStorage implements Storage {
   findProjectByVaultRoot(vaultRoot: string, excludeId?: string): Project | null {
     if (!vaultRoot) return null
     const row = this.db
-      .prepare('SELECT id, name, description, category, icon, directory, vaultRoot, types, languages, meta, status, createTime, updateTime FROM db_projects WHERE vaultRoot = ? AND id <> ? LIMIT 1')
+      .prepare('SELECT id, name, description, category, icon, directory, vaultRoot, types, languages, meta, memory, status, createTime, updateTime FROM db_projects WHERE vaultRoot = ? AND id <> ? LIMIT 1')
       .get(vaultRoot, excludeId ?? '') as Record<string, string | null> | undefined
     return row ? this.mapProject(row) : null
   }
@@ -1042,6 +1044,7 @@ class SqliteStorage implements Storage {
       types,
       languages,
       meta: parseProjectMeta(row.meta),
+      memory: (row.memory || undefined) as string | undefined,
       gitRepos: this.listProjectRepos(row.id as string),
       status: row.status as Project['status'],
       createdAt: row.createTime as string,
@@ -1051,7 +1054,7 @@ class SqliteStorage implements Storage {
 
   listProjects(): Project[] {
     const rows = this.db
-      .prepare('SELECT id, name, description, category, icon, directory, vaultRoot, types, languages, meta, status, createTime, updateTime FROM db_projects ORDER BY updateTime DESC')
+      .prepare('SELECT id, name, description, category, icon, directory, vaultRoot, types, languages, meta, memory, status, createTime, updateTime FROM db_projects ORDER BY updateTime DESC')
       .all() as Array<Record<string, string | null>>
     return rows.map((row) => this.mapProject(row))
   }
@@ -1080,17 +1083,18 @@ class SqliteStorage implements Storage {
       types: input.types,
       languages: input.languages,
       meta: cleanProjectMeta(input.meta),
+      memory: cleanProjectMemory(input.memory),
       status: 'active',
       createdAt: now,
       updatedAt: now,
     }
     this.db
-      .prepare('INSERT INTO db_projects (id, name, description, category, icon, directory, types, languages, meta, status, createTime, updateTime) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .prepare('INSERT INTO db_projects (id, name, description, category, icon, directory, types, languages, meta, memory, status, createTime, updateTime) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(
         project.id, project.name, project.description, project.category, project.icon ?? null,
         project.directory ?? null, project.types ? JSON.stringify(project.types) : null,
         project.languages ? JSON.stringify(project.languages) : null,
-        serializeProjectMeta(project.meta), project.status, now, now,
+        serializeProjectMeta(project.meta), project.memory ?? null, project.status, now, now,
       )
     if (options?.seedSampleData !== false) this.seedSampleData(project.id, now, options?.sampleLocale)
     /* 新建时带了仓库列表（开发配置 tab 里选的）则一并写入 */
@@ -1107,11 +1111,13 @@ class SqliteStorage implements Storage {
     this.db
       .prepare(`UPDATE db_projects SET name = COALESCE(?, name), description = COALESCE(?, description), category = COALESCE(?, category), icon = COALESCE(?, icon), directory = COALESCE(?, directory), types = COALESCE(?, types), languages = COALESCE(?, languages),
         meta = CASE WHEN ? THEN ? ELSE meta END,
+        memory = CASE WHEN ? THEN ? ELSE memory END,
         updateTime = ? WHERE id = ?`)
       .run(
         input.name ?? null, input.description ?? null, input.category?.trim() ?? null, input.icon ?? null,
         input.directory ?? null, input.types ? JSON.stringify(input.types) : null, input.languages ? JSON.stringify(input.languages) : null,
         input.meta !== undefined ? 1 : 0, input.meta !== undefined ? serializeProjectMeta(input.meta) : null,
+        input.memory !== undefined ? 1 : 0, input.memory !== undefined ? cleanProjectMemory(input.memory) ?? null : null,
         now, id,
       )
     /* 多仓整组替换：传了才动（与 meta 同语义），不传保持原列表 */
@@ -2182,6 +2188,7 @@ class MemoryStorage implements Storage {
       types: input.types,
       languages: input.languages,
       meta: cleanProjectMeta(input.meta),
+      memory: cleanProjectMemory(input.memory),
       status: 'active',
       createdAt: now,
       updatedAt: now,
@@ -2224,6 +2231,7 @@ class MemoryStorage implements Storage {
     if (input.types !== undefined) p.types = input.types
     if (input.languages !== undefined) p.languages = input.languages
     if (input.meta !== undefined) p.meta = cleanProjectMeta(input.meta)
+    if (input.memory !== undefined) p.memory = cleanProjectMemory(input.memory)
     p.updatedAt = new Date().toISOString()
     return toWireProject(p)
   }
@@ -2946,16 +2954,27 @@ function serializeProjectMeta(meta: Project['meta']): string | null {
   return cleaned && Object.keys(cleaned).length > 0 ? JSON.stringify(cleaned) : null
 }
 
-/** 去掉空键与空值；结果为空时返回 undefined（不往界面上挂一个空对象） */
+/** 去掉空键与空值；分组里的字段同样清理，空分组与空对象不保留。 */
 function cleanProjectMeta(meta: unknown): Project['meta'] {
   if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return undefined
-  const out: Record<string, string> = {}
+  const out: NonNullable<Project['meta']> = {}
   for (const [key, value] of Object.entries(meta as Record<string, unknown>)) {
     const name = key.trim()
-    if (!name || typeof value !== 'string') continue
-    const text = value.trim()
-    if (!text) continue
-    out[name] = text
+    if (!name) continue
+    if (typeof value === 'string') {
+      const text = value.trim()
+      if (text) out[name] = text
+      continue
+    }
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue
+    const fields: Record<string, string> = {}
+    for (const [fieldKey, fieldValue] of Object.entries(value as Record<string, unknown>)) {
+      if (typeof fieldValue !== 'string') continue
+      const fieldName = fieldKey.trim()
+      const text = fieldValue.trim()
+      if (fieldName && text) fields[fieldName] = text
+    }
+    if (Object.keys(fields).length > 0) out[name] = fields
   }
   return Object.keys(out).length > 0 ? out : undefined
 }
@@ -2964,6 +2983,11 @@ function cleanProjectMeta(meta: unknown): Project['meta'] {
 function parseProjectMeta(raw: string | null): Project['meta'] {
   if (!raw) return undefined
   try { return cleanProjectMeta(JSON.parse(raw)) } catch { return undefined }
+}
+
+/** 项目记忆是 Markdown 原文（保留格式）；只有空白时视为清空。 */
+function cleanProjectMemory(value: unknown): Project['memory'] {
+  return typeof value === 'string' && value.trim() ? value : undefined
 }
 
 function toWireProject(project: Project): Project {

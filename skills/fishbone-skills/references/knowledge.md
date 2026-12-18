@@ -4,6 +4,7 @@
 `get_organization_rules` `get_document_guide` `audit_documents` `list_documents` `search_knowledge` `knowledge_index_status` `outline_document` `read_document` `search_documents` `create_folder` `create_document` `write_document` `append_to_document` `move_document` `delete_document` `sync_database_design` `sync_api_design`
 
 - 按主题用 `search_knowledge`，按连续字面串用 `search_documents`。`knowledge_index_status` 给出当前项目在 MCP 可读范围内的索引统计。
+- 项目记忆（`get_project_context.memory`）里可以放一份知识库索引（文档路径 + 主题）：先按索引定位 `read_document` / `search_knowledge`；索引只是导航、可能过时，找不到就回 `list_documents` 重新查。
 - `search_knowledge` 返回标题链和原文行区间 `lineRange`。例如命中第 12 至 16 行，调用 `read_document` 时沿用相同项目和路径，传 `offset=12`、`limit=5` 和 `expectedRevision=命中的 revision`。遇到 `revision_conflict` 就重新检索或用 `outline_document` 获取当前标题行号。
 - **「复制给 Agent」的一行引用**：客户端右键「复制给 Agent」得到 `先读这篇 FishBone 知识库文档再继续（read_document）：project=<ID> path=<路径>`，照着填 `read_document` 即可，不要先 `list_projects` / `list_documents`。`dir=<路径>/` 是目录，`list_documents` 后只看该前缀（凭证没有它就用 `search_knowledge`）。给的是本机绝对路径说明是二进制文件或读锁文档，MCP 读不到，直接读本机文件；要挂到需求 / BUG / 灵感上用 `add_attachment` 的 `filePath`。
 

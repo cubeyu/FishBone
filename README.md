@@ -1,4 +1,6 @@
-[English](README.en.md) · 简体中文
+<p align="center">
+  <b>简体中文</b> · <a href="README.en.md">English</a>
+</p>
 
 <p align="center">
   <a href="https://github.com/taokoplay/FishBone/releases/latest">
@@ -13,6 +15,7 @@
   <a href="https://github.com/taokoplay/FishBone/releases/latest"><b>下载安装</b></a> ·
   <a href="#界面预览">界面预览</a> ·
   <a href="#功能特性">功能特性</a> ·
+  <a href="#git-与调用记录">Git 与调用记录</a> ·
   <a href="#mcp-与-agent">MCP</a> ·
   <a href="docs/architecture.md">架构</a> ·
   <a href="#许可证与商用">许可</a>
@@ -32,7 +35,7 @@
     <img alt="源码可见、非商业许可" src="https://img.shields.io/badge/license-source--available-orange"></a>
 </p>
 
-FishBone 是给**个人开发者**用的多项目管理工作台。它把项目、需求、BUG、灵感、版本迭代和 Obsidian 知识库收进同一个桌面窗口，并留了一个 MCP 入口给 Agent——数据仍然在本地：SQLite 数据库、项目文件夹、你自己的 Vault。
+FishBone 是面向**个人开发者**的桌面工作台。你可以把灵感转成需求，跟踪 BUG，查看各项目的 Git 提交，再把已完成的任务整理成版本说明。项目数据保存在本机，笔记留在自己的 Obsidian Vault 里，也可以通过 MCP 让 Agent 协助整理。
 
 <p align="center">
   <a href="docs/screenshots/overview.png">
@@ -46,7 +49,8 @@ FishBone 是给**个人开发者**用的多项目管理工作台。它把项目�
 - 💡 **灵感**：随手记 + 月历 + 标签筛选；状态分「存储中 / 已采纳 / 已放弃」，未归属的灵感留在全局池，一键收进当前项目，也能转成需求并保留溯源。
 - ✅ **需求 / BUG**：同一套表格与右侧抽屉，字段覆盖来源、优先级 / 严重程度、状态、分类、标签、版本、关联灵感与附件；分页、排序、筛选都在数据层完成。
 - 🚀 **版本迭代**：正式版 / 内测 / 公测双通道，测试包按正式版分组、可拖拽排序；发布记录能关联需求与 BUG 并生成三段式更新说明。
-- 📚 **知识库**：直接绑定 Obsidian Vault，Markdown 预览 / 编辑、`[[双链]]`、标题导航、图片与视频放大、HTML / PDF / Office 只读预览；文件仍然归你，FishBone 只读不搬；细节见 [docs/knowledge-base.md](docs/knowledge-base.md)。
+- 📚 **知识库**：直接绑定 Obsidian Vault，原地预览和编辑 Markdown，支持 `[[双链]]`、标题导航、图片与视频放大，以及 HTML / PDF / Office 只读预览。详见[知识库说明](docs/knowledge-base.md)。
+- **[Git 统计与调用记录](#git-与调用记录)**：查看所有仓库或单个项目的代码趋势，也能按凭证核对 Agent 和桌面端的操作。
 - 🤖 **MCP / Agent**：本地 HTTP 端点 + Bearer 令牌；Agent 可以查询、写入、整理知识库与任务；写操作可关，收录提议先进右上角确认浮窗（可自动确认、编辑或忽略）。
 - 🔍 **全局搜索**：`⌘K` 覆盖知识库文档、需求、BUG 与版本，按类型分组、支持分类筛选后直接跳转。
 - 🎨 **界面**：三栏布局 + 玻璃质感材质；浅色 / 深色跟随系统，Windows 11 支持 Mica / 亚克力；侧栏可收缩，项目栏可拖宽。
@@ -71,23 +75,39 @@ FishBone 是给**个人开发者**用的多项目管理工作台。它把项目�
 |---|---|
 | [![控制舱](docs/screenshots/cockpit.png)](docs/screenshots/cockpit.png) | [![深色主题](docs/screenshots/dark.png)](docs/screenshots/dark.png) |
 
-> 截图为 macOS 2x Retina 实际运行画面（应用窗口 2880 × 1800），统一合成在演示背景上以呈现窗口的玻璃材质；画面内项目为演示数据。
+### Git 与调用记录
+
+| 首页 → 代码 | 项目概况 → 代码 |
+|---|---|
+| 对比各项目的提交和增删行数，找出还有未提交改动的仓库。 | 绑定或管理当前项目的仓库，查看代码趋势和 90 天或一年的提交热力图。 |
+| [![跨项目 Git 统计、提交热力图和仓库明细](docs/screenshots/code-overview.png)](docs/screenshots/code-overview.png) | [![FishBone 项目的代码趋势和提交热力图](docs/screenshots/project-code.png)](docs/screenshots/project-code.png) |
+
+**首页 → 调用**：按时间和凭证查看调用次数、成功率和平均耗时。切到「明细」，可以按项目和动作查找具体操作。清理明细不会删除汇总统计。
+
+[![调用记录概况：按领域、动作和项目查看桌面端与 MCP 的操作](docs/screenshots/call-records.png)](docs/screenshots/call-records.png)
 
 ## 下载安装
 
-当前源码支持简体中文和英文。首次启动默认跟随系统，中文环境显示简体中文，其他环境显示英文。可在 **设置 → 常规 → 应用语言**（Settings → General → App language）随时切换。语言偏好保存在本机，不会翻译或改名已有项目、文档、标签和目录。
+同一安装包支持简体中文和英文。首次启动默认跟随系统，中文环境显示简体中文，其他环境显示英文。在 **设置 → 常规 → 应用语言** 即时切换；从英文切回中文，选择 **Settings → General → App language → 简体中文**。语言偏好保存在本机，不改变已有记录、标签、文件名和目录。
 
 从 [最新 Release](https://github.com/taokoplay/FishBone/releases/latest) 下载对应安装包：
 
 | 平台 | 文件 | 说明 |
 |---|---|---|
-| macOS（Apple Silicon） | `FishBone-<版本>-arm64.dmg` | 未签名；首次打开右键 → 打开，或 `xattr -dr com.apple.quarantine /Applications/FishBone.app` |
+| macOS（Apple Silicon） | `FishBone-<版本>-arm64.dmg` | 打开磁盘映像，将 FishBone 拖入「应用程序」 |
 | macOS（Intel） | `FishBone-<版本>.dmg` | 同上 |
 | Windows | `FishBone-<版本>-x64-setup.exe` | NSIS 安装包，可选安装目录，创建桌面 / 开始菜单快捷方式 |
 | Windows（便携） | `FishBone-<版本>-x64-portable.exe` / `FishBone-<版本>-win.zip` | 解压即用 |
-| Linux | `FishBone-<版本>.AppImage` | 已配置目标，未在本仓库验证 |
+| Linux | `.AppImage` | 在文件属性中允许作为程序执行，再打开文件 |
 
 安装包内自带 Electron 运行时与 SQLite 二进制，不需要安装 Node、数据库或任何服务。
+
+## 第一个项目
+
+1. 点「新建项目」，填写名称，至少选择一种支持的设备，再选择项目目录。
+2. 在「任务清单」记录需求或 BUG，在「版本迭代」把任务关联到计划发布的版本。
+3. 在「知识库」绑定已有的 Obsidian Vault。暂时没决定要做的事可以先记在「灵感」里。
+4. 打开「项目概况 → 代码」，点「去绑定仓库」选择本地 Git 仓库。回到「首页 → 代码」就能对比各项目的提交情况。
 
 ## MCP 与 Agent
 
@@ -154,7 +174,7 @@ claude mcp add --transport http fishbone http://127.0.0.1:47821/mcp \
 
 ## 快速开始
 
-**开发环境**：Node.js 20+ / pnpm 12+；macOS 12+ 或 Windows 10+。
+**开发环境**：参照[构建流程](.github/workflows/build-desktop.yml)使用 Node.js 22 和 pnpm 12.8.1。先按其中「准备 SDK 依赖」步骤，将匹配的 `@taokoplay/sdk-node` 放在仓库同级的 `../TaokoPlay-SDK/TaokoPlay-Node-SDK`，再在仓库根目录执行：
 
 ```bash
 pnpm install
@@ -274,7 +294,7 @@ desktop-client/
 | 任务 / 灵感附件 | `<userData>/attachments/` |
 | 知识库 | 项目文件夹下的 Vault，或任意已有 Obsidian 库 |
 
-备份 `fishbone.sqlite`、`attachments/` 与各项目文件夹即可完整还原。应用不会复制或上传知识库文件，编辑仍在 Obsidian 里完成。旧开发版数据目录 `fishbone-desktop-client` 会在首次启动时自动复制到新目录（不删除旧文件）。
+在「设置 → 存储」确认当前数据库位置，退出 FishBone 后，备份应用数据目录（含 `fishbone.sqlite`、附件与偏好设置）、各项目文件夹和单独存放的 Vault。FishBone 直接编辑原文件，不会另外保存一份 Vault。旧开发版数据目录 `fishbone-desktop-client` 会在首次启动时自动复制到新目录（不删除旧文件）。
 
 ## 常见问题
 

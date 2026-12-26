@@ -8,6 +8,7 @@ import type {
   DiscoveryParser, DiscoveryRequest, DiscoveryRule, DiscoveryRuleFocus, DiscoveryTab, DiscoveryTabKind,
 } from '../../../shared/discovery'
 import { buildRequestPlan, matchLink, normalizeRule, parseResponse, readMapped } from '../../../shared/discovery-engine'
+import { syncParamFilterBlocks } from '../../../shared/discovery-filters'
 import {
   defaultDiscoveryParser, discoveryPresets, discoverySample, discoveryTestVars, exampleDiscoveryUrl, testDiscoveryRule,
 } from '../../../shared/discovery-presets'
@@ -211,6 +212,7 @@ export function RuleEditor({ rule, creating, focus, items, onClose, onSave }: Ru
   const [iconDragOver, setIconDragOver] = useState(false)
   const [requestKind, setRequestKind] = useState<'base' | 'search'>('base')
   const [rightTab, setRightTab] = useState<'info' | 'verify' | 'result'>('info')
+  const [pageTab, setPageTab] = useState<'filters' | 'list'>('filters')
   const [sampleText, setSampleText] = useState(() => pretty(rule.sample))
   const [customLink, setCustomLink] = useState<string>()
   const link = customLink ?? exampleDiscoveryUrl(draft)
@@ -240,7 +242,9 @@ export function RuleEditor({ rule, creating, focus, items, onClose, onSave }: Ru
   }
   function update(patch: Partial<DiscoveryRule>) {
     dirty()
-    setDraft({ ...draft, ...patch })
+    const next = { ...draft, ...patch }
+    if ('params' in patch && next.page) next.page = syncParamFilterBlocks(next, next.page)
+    setDraft(next)
   }
   function select(i: number) {
     setIndices({ ...indices, [section]: i })
@@ -407,28 +411,38 @@ export function RuleEditor({ rule, creating, focus, items, onClose, onSave }: Ru
     } catch (e) { setError(reason(e)) }
   }
 
+  function buildTrial(): Trial {
+    const next = candidate()
+    const result = testDiscoveryRule(next, (customLink ?? exampleDiscoveryUrl(next)).trim())
+    if (next.searchRequest?.path) buildRequestPlan(next.apiDomain, next.searchRequest, discoveryTestVars(next))
+    for (const block of [...next.charts, ...next.tabs, ...next.categories.filter(c => c.kind === 'list')]) {
+      const path = 'path' in block ? block.path : block.request?.path
+      if (!path) continue
+      try {
+        const vars = { ...variables(next, block), ...result.vars }
+        buildRequestPlan(block.apiDomain || next.apiDomain, requestFor(block), vars)
+      } catch (e) { throw new Error(`${block.label}: ${reason(e)}`) }
+    }
+    return result
+  }
   function validate() {
     dirty()
     try {
-      const next = candidate()
-      const result = testDiscoveryRule(next, (customLink ?? exampleDiscoveryUrl(next)).trim())
-      if (next.searchRequest?.path) buildRequestPlan(next.apiDomain, next.searchRequest, discoveryTestVars(next))
-      for (const block of [...next.charts, ...next.tabs, ...next.categories.filter(c => c.kind === 'list')]) {
-        const path = 'path' in block ? block.path : block.request?.path
-        if (!path) continue
-        try {
-          const vars = { ...variables(next, block), ...result.vars }
-          buildRequestPlan(block.apiDomain || next.apiDomain, requestFor(block), vars)
-        } catch (e) { throw new Error(`${block.label}: ${reason(e)}`) }
-      }
-      setTrial(result)
+      setTrial(buildTrial())
       setRightTab('result')
     } catch (e) { setError(reason(e)) }
   }
   async function save() {
-    if (!trial || saving) return
+    if (saving) return
+    let ready = trial
+    // 页面布局不再单独放「运行测试」：保存时按当前规则自动校验并保存。
+    if (section === 'page') {
+      dirty()
+      try { ready = buildTrial(); setTrial(ready) } catch (e) { setError(reason(e)); return }
+    }
+    if (!ready) return
     setSaving(true)
-    try { await onSave(creating ? { ...trial.rule, enabled: true } : trial.rule) }
+    try { await onSave(creating ? { ...ready.rule, enabled: true } : ready.rule) }
     catch (e) { setError(reason(e)) }
     finally { setSaving(false) }
   }
@@ -469,7 +483,7 @@ export function RuleEditor({ rule, creating, focus, items, onClose, onSave }: Ru
       {error || t(trial ? 'passed' : 'pending')}
     </span>
     <button className="dr-btn" disabled={saving} onClick={onClose}>{t('cancel')}</button>
-    <button className="dr-btn primary" disabled={!trial || saving} onClick={save}>
+    <button className="dr-btn primary" disabled={saving || (!trial && section !== 'page')} onClick={save}>
       <IconCheck size={15} />{t(saving ? 'saving' : creating ? 'create' : 'save')}
     </button>
   </>
@@ -741,7 +755,10 @@ export function RuleEditor({ rule, creating, focus, items, onClose, onSave }: Ru
   }
 
   function ruleConfigView() {
-    const tabs = [['info', t('ruleInfo')], ['verify', t('verify')], ['result', t('testResult')]] as const
+    const pageMode = section === 'page'
+    const tabs: Array<[string, string]> = pageMode
+      ? [['filters', t('pageFilterLayout')], ['list', t('pageListLayout')]]
+      : [['info', t('ruleInfo')], ['verify', t('verify')], ['result', t('testResult')]]
     if (json !== null) {
       return <div className="dr-workbench">
         {sidebar()}
@@ -755,20 +772,31 @@ export function RuleEditor({ rule, creating, focus, items, onClose, onSave }: Ru
         </div>
       </div>
     }
-    const splitInfo = rightTab === 'info' && (section === 'charts' || (section === 'categories' && row !== undefined && 'chart' in row))
+    const splitInfo = !pageMode && rightTab === 'info' && (section === 'charts' || (section === 'categories' && row !== undefined && 'chart' in row))
     return <div className="dr-workbench">
       {sidebar()}
       <div className="dr-workbench-main">
+        {pageMode && <div className="dr-page-layout-head">
+          <strong>{t('pageLayout')}</strong>
+        </div>}
         {section !== 'base' && <div className="dr-workbench-topline">
           <div className="dr-workbench-tabs">
-            <div className="task-tabs" role="tablist" aria-label={t('ruleConfig')}>
-              {tabs.map(([key, label]) => <button key={key} role="tab" aria-selected={rightTab === key} className={rightTab === key ? 'active' : ''} onClick={() => setRightTab(key)}>{label}</button>)}
+            <div className="task-tabs" role="tablist" aria-label={pageMode ? t('pageLayout') : t('ruleConfig')}>
+              {pageMode
+                ? tabs.map(([key, label]) => <button key={key} role="tab" data-page-tab={key} aria-selected={pageTab === key} className={pageTab === key ? 'active' : ''} onClick={() => setPageTab(key as 'filters' | 'list')}>{label}</button>)
+                : tabs.map(([key, label]) => <button key={key} role="tab" aria-selected={rightTab === key} className={rightTab === key ? 'active' : ''} onClick={() => setRightTab(key as 'info' | 'verify' | 'result')}>{label}</button>)}
             </div>
           </div>
-          {rightTab === 'info' && <button className="dr-btn test dr-top-test" disabled={saving} onClick={validate}><IconPlayerPlay size={15} />{t('run')}</button>}
+          {pageMode
+            ? <button type="button" className="dr-btn small" data-action="reset-page" onClick={() => update({ page: undefined })}>
+              <IconArrowBackUp size={14} />{t('reset')}
+            </button>
+            : rightTab === 'info' && <button className="dr-btn test dr-top-test" disabled={saving} onClick={validate}><IconPlayerPlay size={15} />{t('run')}</button>}
         </div>}
         <div className={`dr-workbench-body${splitInfo ? ' dr-rule-split-body' : ''}`} onScroll={e => { if (e.currentTarget.scrollLeft) e.currentTarget.scrollLeft = 0 }}>
-          {section === 'base' ? baseForm() : rightTab === 'info' ? infoPane() : rightTab === 'verify' ? verifyPane() : resultPane()}
+          {section === 'base' ? baseForm()
+            : pageMode ? <RulePageEditor rule={draft} view={pageTab} onChange={page => update({ page })} />
+            : rightTab === 'info' ? infoPane() : rightTab === 'verify' ? verifyPane() : resultPane()}
         </div>
       </div>
     </div>

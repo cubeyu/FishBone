@@ -27,7 +27,10 @@
 .db-page .source-tools { padding: 8px 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); margin-bottom: 12px; }
 .db-page .source-category-row { margin: -6px 28px 12px; }
 .db-page .source-categories { padding-top: 0; }
-.source-category-row { min-width: 0; }
+.source-category-row { min-width: 0; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.source-category-row .sa-chart-tabs { padding: 0; gap: 4px; border-radius: 0; background: transparent; }
+.source-category-row .sa-chart-tab { height: 27px; padding-inline: 10px; border-radius: 6px; font-size: 12px; }
+.source-category-row .sa-chart-tab.active { background: var(--chrome-active); box-shadow: none; }
 .source-categories { max-width: 100%; display: flex; align-items: center; gap: 4px; overflow-x: auto; scrollbar-width: thin; padding-block: 10px 1px; }
 .source-categories button { flex: none; height: 27px; padding-inline: 10px; font-size: 12px; color: var(--ink-2); border-radius: 6px; }
 .source-categories button:hover { background: var(--fill); }

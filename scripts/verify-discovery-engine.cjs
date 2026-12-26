@@ -3,6 +3,7 @@ const assert = require('node:assert/strict')
 const e = require('../dist/shared/discovery-engine.js')
 const p = require('../dist/shared/discovery-presets.js')
 const { defaultDiscoveryPage, discoveryPage, discoveryPageFields, cleanDiscoveryPage, discoveryPageRequest } = require('../dist/shared/discovery-page.js')
+const f = require('../dist/shared/discovery-filters.js')
 const { checkText } = require('../dist/shared/discovery-parser.js')
 const presets = p.discoveryPresets()
 
@@ -71,7 +72,11 @@ for (const invalid of [{ default: ['other'] }, { default: ['ui', 'ui'] }, { defa
 const parameterRule = e.normalizeRule({ ...github, params: [
   { name: 'lang', label: '语言', type: 'select', default: 'ts', options: [{ value: 'ts', label: 'TypeScript', pinned: true }, { value: 'js', label: 'JavaScript' }] },
   { name: 'perPage', label: '每页数量', type: 'number', default: '20' },
-] })
+], page: { ...github.page, blocks: [
+  { kind: 'filter', filter: { id: 'param:lang', widget: 'param', ref: 'lang' } },
+  { kind: 'filter', filter: { id: 'param:perPage', widget: 'param', ref: 'perPage' } },
+  ...github.page.blocks,
+] } })
 assert.deepEqual(p.discoveryParamDefaults(parameterRule), { lang: 'ts', perPage: '20' })
 assert.equal(parameterRule.params?.[0].options?.[0].pinned, true)
 assert.throws(() => e.normalizeRule({ ...github, params: [{ name: 'lang', label: '语言', type: 'select', default: 'go', options: [{ value: 'ts' }] }] }), /默认值/)
@@ -99,16 +104,21 @@ assert.equal(e.parseResponse(apple.tabs[3].parser, apple.tabs[3].parser.sample).
 assert.equal(e.parseResponse(apple.tabs[4].parser, apple.tabs[4].parser.sample).output[0].version, '1.0')
 const red = presets.find(r => r.id === 'red')
 assert.equal(e.matchLink(red, 'https://www.xiaohongshu.com/discovery/item/67fca12045').id, '67fca12045')
-assert.equal(red.recipeVersion, 3)
+assert.equal(red.recipeVersion, 4)
 assert.equal(red.apiDomain, 'edith.xiaohongshu.com')
 assert.equal(red.auth.type, 'cookie')
-assert.equal(red.auth.required, true)
+assert.notEqual(red.auth.required, true, 'ordinary search/list browsing no longer requires an account')
 assert.deepEqual(red.auth.cookieNames, ['a1', 'web_session'])
 assert.equal(red.searchRequest.method, 'POST')
 assert.equal(red.searchRequest.path, '/api/sns/web/v1/search/notes')
+assert.equal(red.searchRequest.body.note_type, '{noteType}')
+assert.deepEqual(red.params.map(param => param.name), ['noteType', 'sort'], 'type filter appears before sort in the toolbar')
+assert.deepEqual(red.params[0].options.map(option => option.value), ['0', '1', '2'])
+assert.equal(red.params[0].default, '0')
 assert.equal(red.request.path, '/api/sns/web/v1/feed')
 assert.equal(red.charts[0].label, '推荐')
 assert.equal(red.charts[0].request.path, '/api/sns/web/v1/homefeed')
+assert.equal('requiresAccount' in red.charts[0], false, 'anonymous recommendation feed is guest-capable')
 assert.equal(red.parser.root, 'data.items')
 assert.deepEqual(red.tabs.map(tab => tab.label), ['内容', '评论', '作者'])
 assert.equal(red.tabs[0].kind, 'article')
@@ -124,6 +134,9 @@ assert.equal(redParserOut[0].iconUrl, 'http://sns-webpic-qc.xhscdn.com/sample/co
 assert.equal(redParserOut[0].authorAvatar, 'https://sns-avatar-qc.xhscdn.com/sample/avatar.webp')
 const articleOut = e.parseResponse(red.tabs[0].parser, red.tabs[0].parser.sample).output
 assert.deepEqual(red.charts.map(chart => chart.label), ['推荐', '我的收藏', '我的点赞', '我的专辑'])
+assert.deepEqual(red.categories.map(category => category.label), ['穿搭', '美食', '彩妆', '影视', '职场', '情感', '家居', '游戏', '旅行', '健身', '视频'])
+assert.ok(red.categories.every(category => category.chart === '推荐' && category.param === 'channel' && category.value.startsWith('homefeed.')), 'official explore channels are channel categories on the recommendation chart')
+assert.equal(red.categories.find(category => category.label === '视频').value, 'homefeed.video_v3')
 const savedChart = red.charts.find(chart => chart.label === '我的收藏')
 assert.equal(savedChart.requiresAccount, true)
 assert.equal(savedChart.limit, 5000)
@@ -169,8 +182,9 @@ assert.equal(articleOut[0].video, 'http://sns-video-qc.xhscdn.com/sample/video.m
 assert.equal(articleOut[0].videoStreams.h264[0].master_url, 'http://sns-video-qc.xhscdn.com/sample/video.mp4')
 assert.equal(articleOut[0].poster, 'http://sns-webpic-qc.xhscdn.com/sample/cover.webp')
 assert.equal(articleOut[0].duration, 40)
-assert.equal(e.normalizeRule(JSON.stringify(red)).recipeVersion, 3)
+assert.equal(e.normalizeRule(JSON.stringify(red)).recipeVersion, 4)
 assert.equal(e.normalizeRule(JSON.stringify(red)).charts.find(chart => chart.label === '我的收藏').limit, 5000)
+assert.equal(e.normalizeRule(JSON.stringify(red)).auth.required, undefined)
 assert.doesNotThrow(() => checkText('🎙️ VoxCPM：不需要 Token 的 TTS，听起来更像“真人”'), 'natural-language Token titles are not credentials')
 assert.throws(() => checkText('Bearer abcdefghijklmnop1234'), /明文凭据/)
 assert.throws(() => checkText('token: supersecret'), /明文凭据/)
@@ -182,7 +196,9 @@ assert.equal('views' in discoveryPage(apple), false)
 assert.equal('initial' in discoveryPage(apple), false)
 assert.deepEqual(columnKeys(apple), ['rank', 'title', 'category', 'rating', 'price', 'actions'])
 assert.equal(apple.page.categories, 'tabs')
-const appleGrid = discoveryPage({ ...apple, page: { ...apple.page, layout: 'grid', toolbar: ['layout', 'status', 'charts'] } })
+const appleGrid = discoveryPage({ ...apple, page: { ...apple.page, layout: 'grid', blocks: [
+  { kind: 'utility', tool: 'layout' }, { kind: 'utility', tool: 'status' }, { kind: 'filter', filter: { id: 'view', widget: 'view' } },
+] } })
 assert.equal(appleGrid.layout, 'grid')
 assert.deepEqual(appleGrid.toolbar, ['layout', 'status', 'charts'])
 assert.ok(discoveryPage(apple).toolbar.includes('params'))
@@ -198,6 +214,63 @@ for (const tool of ['params', 'charts', 'search', 'status', 'refresh', 'filter',
 assert.ok(discoveryPage(red).toolbar.includes('charts'), 'signed Xiaohongshu charts are eligible online')
 assert.ok(discoveryPage(red).toolbar.includes('search'), 'signed Xiaohongshu search is eligible online')
 assert.equal(discoveryPage({ ...red, enabled: false }).toolbar.some(tool => ['charts', 'search', 'status', 'refresh'].includes(tool)), false)
+
+// Unified filter blocks: layout order and visibility are declared, not hardcoded by source id.
+{
+  const ids = blocks => blocks.filter(block => block.kind === 'filter').map(block => block.filter.id)
+  const guestList = f.resolveDiscoveryBlocks(discoveryPage(red).blocks, { context: 'list', chartKey: 'recommend', chartLabel: '推荐', signedIn: false })
+  assert.deepEqual(ids(guestList), ['category', 'search', 'local'], '推荐 lives in the category row; the account chart switcher is hidden on recommendation')
+  const guestSearch = f.resolveDiscoveryBlocks(discoveryPage(red).blocks, { context: 'search', chartKey: 'recommend', chartLabel: '推荐', signedIn: false })
+  assert.deepEqual(ids(guestSearch), ['param:noteType', 'search', 'local'])
+  const signedSearch = f.resolveDiscoveryBlocks(discoveryPage(red).blocks, { context: 'search', chartKey: 'recommend', chartLabel: '推荐', signedIn: true })
+  assert.deepEqual(ids(signedSearch), ['param:noteType', 'param:sort', 'search', 'local'])
+  const signedList = f.resolveDiscoveryBlocks(discoveryPage(red).blocks, { context: 'list', chartKey: 'recommend', chartLabel: '推荐', signedIn: true })
+  assert.deepEqual(ids(signedList), ['category', 'search', 'local'])
+  const accountList = f.resolveDiscoveryBlocks(discoveryPage(red).blocks, { context: 'list', chartKey: 'saved', chartLabel: '我的收藏', signedIn: true })
+  assert.deepEqual(ids(accountList), ['view', 'category', 'search', 'local'], 'account chart exposes the view switcher again')
+  const conditional = [
+    { kind: 'filter', filter: { id: 'a', widget: 'search', when: { chartKeys: ['推荐'] } } },
+    { kind: 'filter', filter: { id: 'b', widget: 'search', when: { chartKeys: ['其他'] } } },
+    { kind: 'filter', filter: { id: 'c', widget: 'search', when: { account: 'signedOut' } } },
+    { kind: 'filter', filter: { id: 'd', widget: 'search', when: { capability: 'search' } } },
+  ]
+  assert.deepEqual(ids(f.resolveDiscoveryBlocks(conditional, { context: 'list', chartKey: '推荐', signedIn: true, capability: 'search' })), ['a', 'd'])
+  assert.deepEqual(ids(f.resolveDiscoveryBlocks(conditional, { context: 'list', chartKey: '其他', signedIn: false })), ['b', 'c'])
+  const legacyRed = JSON.parse(JSON.stringify(red))
+  delete legacyRed.page.blocks
+  const migratedRed = e.normalizeRule(legacyRed)
+  assert.deepEqual(migratedRed.page.blocks, red.page.blocks, 'legacy red toolbar migrates to conditional blocks')
+  assert.equal(migratedRed.page.blocks.find(block => block.filter?.id === 'param:sort').filter.when.account, 'signedIn')
+  for (const rule of [apple, github, red]) assert.ok(rule.charts.every(chart => chart.chartKey), rule.id + ' charts have stable keys')
+  assert.deepEqual(e.normalizeRule(JSON.stringify(github)).charts.map(chart => chart.chartKey), github.charts.map(chart => chart.chartKey), 'chart keys survive JSON round trip')
+  const keyCondition = [{ kind: 'filter', filter: { id: 'stable', widget: 'search', when: { chartKeys: ['recommend'] } } }]
+  assert.deepEqual(ids(f.resolveDiscoveryBlocks(keyCondition, { context: 'list', chartKey: 'recommend', chartLabel: '推荐' })), ['stable'])
+  const legacyCondition = [{ kind: 'filter', filter: { id: 'legacy', widget: 'search', when: { chartKeys: ['推荐'] } } }]
+  assert.deepEqual(ids(f.resolveDiscoveryBlocks(legacyCondition, { context: 'list', chartKey: 'recommend', chartLabel: '推荐' })), ['legacy'], 'legacy label chart condition still resolves')
+  assert.deepEqual(ids(f.resolveDiscoveryBlocks(keyCondition, { context: 'list', chartKey: 'saved', chartLabel: '我的收藏' })), [])
+  const blockById = (rule, id) => discoveryPage(rule).blocks.find(block => block.kind === 'filter' && block.filter.id === id)
+  assert.equal(blockById(github, 'category').filter.control, 'select')
+  assert.equal(blockById(github, 'category').filter.zone, 'toolbar')
+  assert.equal(blockById(red, 'category').filter.control, 'tabs')
+  assert.equal(blockById(red, 'category').filter.zone, 'row')
+  assert.equal(blockById(red, 'category').filter.allLabel, '推荐')
+  assert.equal(blockById(red, 'view').filter.zone, 'row')
+  assert.deepEqual(blockById(red, 'view').filter.when.chartKeys, ['saved', 'liked', 'albums'])
+  assert.equal(blockById(apple, 'category').filter.control, 'tabs')
+  assert.equal(blockById(apple, 'category').filter.zone, 'row')
+  const preserved = f.blocksFromToolbar(red, { toolbar: red.page.toolbar, categories: 'tabs' }, discoveryPage(red).blocks)
+  assert.deepEqual(preserved.find(block => block.filter?.id === 'param:sort').filter.when, { context: ['search'], account: 'signedIn' }, 'toolbar rebuild preserves block conditions')
+  const appleBlocks = discoveryPage(apple).blocks
+  const appleList = f.resolveDiscoveryBlocks(appleBlocks, { context: 'list', signedIn: true })
+  const appleSearch = f.resolveDiscoveryBlocks(appleBlocks, { context: 'search', signedIn: true })
+  assert.deepEqual(ids(appleList), ['param:country', 'view', 'category', 'search', 'local'])
+  assert.deepEqual(ids(appleSearch), ['param:country', 'view', 'search', 'local'])
+  assert.deepEqual(f.toolbarFromBlocks(appleSearch), ['params', 'charts', 'search', 'status', 'refresh', 'filter'], 'Apple ranking toolbar follows resolved block order and hides categories during search')
+  const reordered = { ...github, page: { ...github.page, blocks: [...github.page.blocks].reverse() } }
+  assert.equal(discoveryPage(reordered).blocks[0].kind === 'filter' ? discoveryPage(reordered).blocks[0].filter.id : '', '')
+  assert.equal(discoveryPage(reordered).blocks[0].tool, 'layout', 'block array order drives toolbar order')
+  assert.throws(() => cleanDiscoveryPage({ ...github.page, blocks: [{ kind: 'filter', filter: { id: 'x', widget: 'search' } }, { kind: 'filter', filter: { id: 'x', widget: 'search' } }] }, github), /筛选器标识不能重复/)
+}
 
 // Layout is declarative. A link-only source stays offline; replacing a Xiaohongshu request with a non-XHS endpoint is not online.
 {
@@ -221,7 +294,7 @@ assert.equal('views' in discoveryPage(offline), false)
 for (const invalid of [{ method: 'POST' }, { auth: 'bearer', credential: 'alias' }, { headers: { Test: 'x' } }, { body: { q: 'x' } }]) {
   assert.equal(discoveryPage({ ...offline, searchRequest: { ...custom.searchRequest, ...invalid } }).toolbar.includes('charts'), false)
 }
-assert.equal('views' in discoveryPage({ ...github, page: { ...github.page, toolbar: [] } }), false)
+assert.equal('views' in discoveryPage({ ...github, page: { ...github.page, toolbar: [], blocks: [] } }), false)
 const legacyViews = e.normalizeRule({ ...github, page: { ...github.page, views: [{ kind: 'saved', label: '旧收藏' }], initial: 'saved' } })
 assert.equal('views' in legacyViews.page, false, 'old view declarations are dropped on save')
 assert.equal('initial' in legacyViews.page, false)

@@ -79,6 +79,7 @@ export function RuleAuthEditor({ rule, auth, onChange }: {
         <input type="checkbox" checked={auth.required === true} onChange={event => onChange({ ...auth, required: event.target.checked })} />
         <span>{t('accountAccessRequired')}</span>
       </label>
+      <p className="dr-request-hint dr-auth-required-hint">{t('accountAccessRequiredHint')}</p>
     </>}
   </div>
 }

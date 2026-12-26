@@ -1,7 +1,7 @@
 'use strict'
 
 /** Discovery end-to-end probe: real Electron IPC, React and SQLite; fake GitHub/custom HTTPS only. */
-const { app, BrowserWindow, session, dialog, safeStorage } = require('electron')
+const { app, BrowserWindow, session, dialog, safeStorage, net } = require('electron')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const os = require('node:os')
@@ -117,6 +117,18 @@ const xhsSavedNote = { note_id: '67fca12047', display_title: '我的收藏笔记
 const xhsSavedNote2 = { ...xhsSavedNote, note_id: '67fca12049', display_title: '我的收藏笔记二', xsec_token: 'saved-token-2', cover: { ...xhsSavedNote.cover, url: 'http://sns-webpic-qc.xhscdn.com/2026/cover-2.png' } }
 const xhsLikedNote = { note_id: '67fca12048', display_title: '我的点赞笔记', type: 'video', xsec_token: 'liked-token', user: { user_id: 'author-3', nickname: '点赞作者', avatar: 'https://sns-avatar-qc.xhscdn.com/2026/avatar.png' }, interact_info: { liked_count: '99' }, cover: { url: 'http://sns-webpic-qc.xhscdn.com/2026/cover-2.png', width: 360, height: 480 } }
 const xhsBoards = [{ id: 'board-1', name: '我的专辑一', desc: '示例专辑', total: 12, images: ['http://sns-webpic-qc.xhscdn.com/2026/cover-1.png'], user: { userid: 'me-uid', nickname: '小红书账号', images: 'https://sns-avatar-qc.xhscdn.com/2026/avatar.png' } }, { id: 'board-2', name: '我的专辑二', desc: '示例专辑', total: 3, images: ['http://sns-webpic-qc.xhscdn.com/2026/cover-2.png'], user: { userid: 'me-uid', nickname: '小红书账号', images: 'https://sns-avatar-qc.xhscdn.com/2026/avatar.png' } }]
+const xhsGuestEncrypted = 'Z3Vlc3QtZW5jcnlwdGVkLW5vdGUtaWQ='
+const xhsGuestDecrypted = '69df23e200000000230121a6'
+const xhsGuestNote = { modelType: 'note', note: { id: xhsGuestEncrypted, title: '公开搜索：设计素材库', desc: '公开搜索摘要：素材库整理方法。', type: 'normal', likedCount: '321', collectedCount: '12', commentsCount: '5', sharedCount: '1', timestamp: 1767225600, tagList: [{ name: '设计' }], imagesList: [{ url: 'http://sns-webpic-qc.xhscdn.com/2026/cover-1.png', urlSizeLarge: 'http://sns-webpic-qc.xhscdn.com/2026/cover-1.png', width: 360, height: 480 }], user: { userid: 'guest-user', nickname: '公开作者', images: 'https://sns-avatar-qc.xhscdn.com/2026/avatar.png' } } }
+const xhsGuestVideoEncrypted = 'Z3Vlc3QtdmlkZW8tZW5jcnlwdGVkLW5vdGUtaWQ='
+const xhsGuestVideoDecrypted = '69df23e200000000230121a7'
+const xhsGuestVideo = { modelType: 'note', note: { id: xhsGuestVideoEncrypted, title: '公开搜索：视频素材库', desc: '公开搜索摘要：视频剪辑方法。', type: 'video', likedCount: '88', collectedCount: '6', commentsCount: '2', sharedCount: '1', timestamp: 1767225600, tagList: [{ name: '视频' }], imagesList: [{ url: 'http://sns-webpic-qc.xhscdn.com/2026/cover-2.png', urlSizeLarge: 'http://sns-webpic-qc.xhscdn.com/2026/cover-2.png', width: 360, height: 480 }], user: { userid: 'guest-video-user', nickname: '视频作者', images: 'https://sns-avatar-qc.xhscdn.com/2026/avatar.png' } } }
+const xhsExploreFeeds = [
+  { id: '6aeeaa370000000006021a58', modelType: 'note', xsecToken: 'explore-token-1', noteCard: { type: 'normal', displayTitle: '匿名推荐：设计灵感', user: { nickname: '探索作者', nickName: '探索作者', avatar: 'https://sns-avatar-qc.xhscdn.com/2026/avatar.png' }, interactInfo: { likedCount: '77' }, cover: { width: 360, height: 480, urlDefault: 'http://sns-webpic-qc.xhscdn.com/2026/cover-1.png', infoList: [] } } },
+  { id: '6aeeaa370000000006021a59', modelType: 'note', xsecToken: 'explore-token-2', noteCard: { type: 'video', displayTitle: '匿名推荐：视频灵感', user: { nickname: '探索作者', nickName: '探索作者', avatar: 'https://sns-avatar-qc.xhscdn.com/2026/avatar.png' }, interactInfo: { likedCount: '88' }, cover: { width: 360, height: 480, urlDefault: 'http://sns-webpic-qc.xhscdn.com/2026/cover-2.png', infoList: [] } } },
+]
+const xhsExploreHtml = '<!doctype html><script>window.__INITIAL_STATE__=' + JSON.stringify({ feed: { feeds: xhsExploreFeeds } }) + ';</script>'
+const xhsExploreChannelHtml = xhsExploreHtml.replace('匿名推荐：设计灵感', '穿搭频道：设计灵感').replace('匿名推荐：视频灵感', '穿搭频道：视频灵感')
 https.request = function (input, options, callback) {
   const url = new URL(String(input)); const cb = typeof options === 'function' ? options : callback; const opts = options && typeof options === 'object' ? options : {}
   const ev = new EventEmitter(); let body = ''; let ended = false
@@ -150,6 +162,8 @@ https.request = function (input, options, callback) {
     else if (url.pathname === '/api/sns/web/v2/note/collect/page') sendFake(cb, 200, { code: 0, success: true, data: { notes: [xhsSavedNote], cursor: '', has_more: false } })
     else if (url.pathname === '/api/sns/web/v1/note/like/page') sendFake(cb, 200, { code: 0, success: true, data: { notes: [xhsLikedNote], cursor: '', has_more: false } })
     else if (url.pathname === '/api/sns/web/v1/board/user') sendFake(cb, 200, { code: 0, success: true, data: { board_count: xhsBoards.length, boards: xhsBoards } })
+    else if (url.hostname === 'bws.xiaohongshu.com' && url.pathname === '/api/growth/browser/search/result') sendFake(cb, 200, { code: 0, success: true, data: { items: [xhsGuestNote, xhsGuestVideo, { modelType: 'ads', ads: { adTag: '广告' } }] } })
+    else if (url.hostname === 'bws.xiaohongshu.com' && url.pathname === '/api/growth/resource/decrypt') sendFake(cb, 200, { code: 0, success: true, data: { resourceId: payload.resourceId === xhsGuestVideoEncrypted ? xhsGuestVideoDecrypted : xhsGuestDecrypted } })
     else sendFake(cb, 404, { code: 404, success: false })
     return ev
   }
@@ -217,6 +231,17 @@ globalThis.fetch = (input, init) => {
   }
   return originalFetch(input, init)
 }
+const originalNetFetch = net.fetch
+net.fetch = (input, init) => {
+  const url = String(input)
+  const target = new URL(url)
+  if (target.origin === 'https://www.xiaohongshu.com' && target.pathname === '/explore') {
+    requests.push(url)
+    const html = target.searchParams.get('channel_id') === 'homefeed.fashion_v3' ? xhsExploreChannelHtml : xhsExploreHtml
+    return Promise.resolve(new Response(html, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }))
+  }
+  return originalNetFetch.call(net, input, init)
+}
 require('../dist/main/main.js')
 
 async function until(label, read, ms = 20000) {
@@ -252,10 +277,15 @@ async function until(label, read, ms = 20000) {
     await until('source unmounted', () => ui('!document.querySelector(".source-page-head")'))
     await click(`.db-nav[title="${title}"]`)
   }
-  const openPageEditor = async () => {
+  const pageTab = async tab => {
+    await click(`.dr-workbench-tabs [data-page-tab=${tab}]`)
+    await until('page tab ' + tab, () => ui(`document.querySelector('.dr-workbench-tabs [data-page-tab=${tab}]')?.getAttribute('aria-selected') === 'true'`))
+  }
+  const openPageEditor = async (tab = 'filters') => {
     await click('.source-page-head [data-page-action=configure]')
     await click('.dr-workbench-side [data-kind=page] .dr-pick')
-    await until('layout editor', () => ui('!!document.querySelector(".dr-page-pane [data-column=title] input[name=label]")'))
+    await until('layout editor', () => ui('!!document.querySelector(".dr-workbench-tabs [data-page-tab=filters]")'))
+    if (tab !== 'filters') await pageTab(tab)
   }
   const checkSearchScroll = async () => {
     await until('searchable options', () => ui('!!document.querySelector(".set-select-searchable .set-select-options")'))
@@ -382,7 +412,7 @@ async function until(label, read, ms = 20000) {
   await shot('04aa-discovery-github-add-account-config')
   await click('.dd-add-account-config .source-account-btn')
   await until('account modal from add dialog', () => ui('!!document.querySelector(".dd-account-modal")'))
-  assert.match(await text('.dd-account-intro'), /当前账号只用于需要登录的模块/, 'account hint describes the generic account scope')
+  assert.match(await text('.dd-account-intro'), /当前账号会用于需要登录的模块/, 'account hint describes the optional account scope')
   assert.doesNotMatch(await text('.dd-account-intro'), /我的 Star|我的项目/, 'account hint is not GitHub-specific')
   await setInput('.dd-account-form [data-account-field=name]', '测试账号 A')
   await setInput('.dd-account-form [data-account-field=credential]', 'native-token-A')
@@ -483,6 +513,13 @@ async function until(label, read, ms = 20000) {
   assert.ok(await ui('document.querySelectorAll(".dr-editor .dr-base-pane .form-row .field").length >= 4'), 'base info should use the add-project form-row/field layout')
   assert.equal(await ui('getComputedStyle(document.querySelector(".dr-editor .dr-base-pane .field input")).borderRadius'), '8px')
   assert.equal(await ui('getComputedStyle(document.querySelector(".dr-editor .dr-base-pane .field input")).padding'), '8px 12px')
+  const authRequiredCheck = await ui('(() => { const input = document.querySelector(".dr-auth-editor .dr-check input[type=checkbox]"); const span = input?.parentElement?.querySelector("span"); if (!input || !span) return null; const s = getComputedStyle(input); const a = input.getBoundingClientRect(), b = span.getBoundingClientRect(); return { width: s.width, height: s.height, appearance: s.appearance, sameRow: Math.abs((a.top + a.height / 2) - (b.top + b.height / 2)) < 6, dy: Math.round((a.top + a.height / 2) - (b.top + b.height / 2)) } })()')
+  assert.ok(authRequiredCheck, 'account access section exposes the required-login checkbox')
+  assert.equal(authRequiredCheck.width, '16px', 'required-login checkbox uses project checkbox width')
+  assert.equal(authRequiredCheck.height, '16px', 'required-login checkbox uses project checkbox height')
+  assert.equal(authRequiredCheck.appearance, 'none', 'required-login checkbox uses project checkbox style')
+  assert.equal(authRequiredCheck.sameRow, true, 'required-login label sits beside its checkbox: ' + JSON.stringify(authRequiredCheck))
+  assert.match(await ui('document.querySelector(".dr-auth-required-hint")?.innerText || ""'), /整个来源不会发起查询/, 'required-login checkbox explains its scope')
   assert.deepEqual(await ui('[...document.querySelectorAll(".dr-workbench-side [data-group=base] .dr-option")].map(n => n.getAttribute("data-kind"))'), ['base', 'json'], 'JSON should sit directly below base info in the sidebar')
   assert.equal(await ui('document.querySelectorAll(".dr-workbench-side .dr-switch").length'), 0, 'sidebar should not have enable switches')
   assert.equal(await ui('!!document.querySelector(".dr-workbench-topline")'), false, 'base info should not show the rule tabs topline')
@@ -707,32 +744,116 @@ async function until(label, read, ms = 20000) {
   assert.deepEqual(headerControls, { status: true, refresh: true, inToolbar: false, beforeAdd: true },
     '状态与刷新应在页头，并在添加按钮左侧')
   await openPageEditor()
+  assert.deepEqual(await ui('[...document.querySelectorAll(".dr-workbench-tabs [data-page-tab]")].map(n => n.innerText.trim())'), ['筛选排版', '列表排版'], 'page layout uses filter/list tabs')
+  assert.equal(await ui('document.querySelector(".dr-page-layout-head strong")?.innerText.trim()'), '页面布局', 'page layout title sits above the tabs')
+  assert.equal(await ui('document.querySelector(".dr-page-layout-head").getBoundingClientRect().top < document.querySelector(".dr-workbench-topline").getBoundingClientRect().top'), true, 'page layout title is above tabs')
+  assert.equal(await ui('getComputedStyle(document.querySelector(".dr-page-layout-head")).borderBottomWidth'), '0px', 'page layout title has no divider')
+  assert.equal(await ui('!!document.querySelector(".dr-workbench-topline [data-action=reset-page]")'), true, 'restore defaults sits beside page tabs')
+  assert.equal(await ui('document.querySelector(".dr-workbench-topline [data-action=reset-page]").getBoundingClientRect().left > document.querySelector(".dr-workbench-tabs").getBoundingClientRect().right'), true, 'restore defaults is right of tabs')
+  assert.equal(await ui('document.querySelectorAll(".dr-editor .dr-top-test").length'), 0, 'page layout has no run-test button')
+  assert.equal(await ui('getComputedStyle(document.querySelector(".dr-filter-conditions")).borderTopWidth'), '0px', 'no extra divider above filter conditions')
+  assert.ok(await ui('!!document.querySelector(".dr-filter-conditions [data-filter-id=search] [data-filter-scenes-toggle]")'), 'page editor exposes filter block scene dropdown')
+  assert.ok(await ui('!!document.querySelector(".dr-filter-conditions [data-filter-id=search] .set-select")'), 'page editor exposes filter block account conditions')
+  assert.equal(await ui('document.querySelectorAll(".dr-block-editor-head").length'), 0, 'filter conditions heading and add picker are removed')
+  assert.deepEqual(await ui('[...document.querySelectorAll(".dr-block-table-head span")].map(n => n.innerText.trim()).filter(Boolean)'), ['筛选器 / 工具', '控件形态', '位置', '显示场景', '账号状态', '所属榜单'], 'filter blocks have an aligned table header')
+  assert.equal(await ui('document.querySelector(".dr-block-table-head").getBoundingClientRect().top < document.querySelector(".dr-block-row").getBoundingClientRect().top'), true, 'table header sits above filter rows')
+  const columnAlignment = await ui('(() => { const heads = [...document.querySelectorAll(".dr-block-table-head span")].map(n => Math.round(n.getBoundingClientRect().left)); const cells = [...document.querySelector(".dr-block-row[data-tool=charts]").children].map(n => Math.round(n.getBoundingClientRect().left)); return { heads, cells } })()')
+  assert.equal(columnAlignment.heads.length, columnAlignment.cells.length, 'filter row has one cell per table header')
+  assert.ok(columnAlignment.heads.every((left, i) => Math.abs(left - columnAlignment.cells[i]) <= 1), 'filter controls align under table headers: ' + JSON.stringify(columnAlignment))
+  assert.ok(await ui('!!document.querySelector(".dr-block-row[data-tool=charts] [data-filter-control] .set-select")'), 'page editor exposes view tab/dropdown control')
+  assert.ok(await ui('!!document.querySelector(".dr-block-row[data-tool=charts] [data-filter-zone] .set-select")'), 'page editor exposes filter placement control')
+  assert.ok(await ui('!!document.querySelector(".dr-block-row[data-tool=charts] [data-filter-charts] button")'), 'page editor exposes chart condition control')
+  await click('.dr-block-row[data-tool=charts] [data-filter-charts-toggle]')
+  await until('chart condition choices', () => ui('!!document.querySelector(".popover-layer .dropdown-menu [data-filter-chart=trending]")'))
+  await click('.popover-layer .dropdown-menu [data-filter-chart=trending]')
+  await click('.popover-layer .dropdown-menu [data-filter-chart=recent]')
+  assert.equal(await ui('document.querySelectorAll(".popover-layer .dropdown-menu .menu-item.checked").length'), 2, 'chart condition dropdown supports multi-select with stable chart keys')
+  await click('.dr-block-row[data-tool=charts] [data-filter-charts-toggle]')
+  await until('chart condition dropdown closed', () => ui('!document.querySelector(".popover-layer")'))
+  assert.match(await ui('document.querySelector(".dr-block-row[data-tool=charts] [data-filter-charts-toggle]").innerText'), /热门仓库.*最近更新/, 'chart dropdown trigger summarizes selected charts')
+  assert.equal(await ui('getComputedStyle(document.querySelector(".dr-block-editor input[type=checkbox]")).appearance'), 'none', 'filter block checkbox uses project checkbox style')
+  const searchSceneToggle = '.dr-filter-conditions [data-filter-id=search] [data-filter-scenes-toggle]'
+  await click(searchSceneToggle)
+  await until('scene dropdown choices', () => ui('!!document.querySelector(".popover-layer .dropdown-menu [data-filter-scene=list]")'))
+  await click('.popover-layer .dropdown-menu [data-filter-scene=list]')
+  await click('.popover-layer .dropdown-menu [data-filter-scene=search]')
+  assert.equal(await ui('document.querySelectorAll(".popover-layer .dropdown-menu .menu-item.checked").length'), 2, 'scene dropdown supports multi-select')
+  assert.match(await ui('document.querySelector(' + JSON.stringify(searchSceneToggle) + ').innerText'), /列表.*搜索/, 'scene dropdown trigger summarizes selected scenes')
+  await click('.popover-layer .dropdown-menu [data-filter-scene=list]')
+  await click('.popover-layer .dropdown-menu [data-filter-scene=search]')
+  assert.equal(await ui('document.querySelectorAll(".popover-layer .dropdown-menu .menu-item.checked").length'), 0, 'scene conditions can be toggled back off')
+  await click(searchSceneToggle)
+  await until('scene dropdown closed', () => ui('!document.querySelector(".popover-layer")'))
+  assert.equal(await ui('document.querySelector(' + JSON.stringify(searchSceneToggle) + ').innerText.trim()'), '全部场景', 'empty scene condition means all scenes')
   const columnLabel = '.dr-page-pane [data-column=title] input[name=label]'
   const toolOrder = () => ui('[...document.querySelectorAll(".dr-page-pane [data-tool]:has(input:checked)")].map(n => n.dataset.tool)')
   const defaultTools = await toolOrder()
-  const searchMoves = defaultTools.indexOf('search') - defaultTools.indexOf('charts')
-  assert.ok(defaultTools.includes('charts') && searchMoves > 0)
-  await click('.dr-page-pane [data-page-action=add] input[type=checkbox]')
+  assert.ok(defaultTools.includes('charts') && defaultTools.indexOf('search') > defaultTools.indexOf('charts'))
+  assert.ok(await ui('!!document.querySelector(".dr-block-row[data-tool=search] .dr-block-grip")'), 'filter blocks use a drag grip')
+  assert.equal(await ui('document.querySelectorAll(".dr-block-row [data-move]").length'), 0, 'filter block up/down buttons are removed')
   await click('.dr-page-pane [data-tool=refresh] input[type=checkbox]')
-  for (let i = 0; i < searchMoves; i++) await click('.dr-page-pane [data-tool=search] [data-move=up]')
-  await click('.dr-page-pane [data-categories=tabs]')
-  await setInput('.dr-page-pane [data-column=title] input[name=label]', '开源项目')
-  await setInput('.dr-page-pane [data-column=metric] input[name=label]', '获得星标')
-  await click('.dr-page-pane [data-column=metric] [data-move=up]')
+  assert.equal(await ui('!!document.querySelector(".dr-block-row[data-tool=refresh]")'), true, 'unchecked block stays visible')
+  assert.equal(await ui('document.querySelector(".dr-block-row[data-tool=refresh] input[type=checkbox]").checked'), false, 'unchecked block is disabled, not deleted')
+  assert.equal(await ui('document.querySelector(".dr-block-row[data-tool=refresh]").innerText.includes("未生效")'), false, 'disabled block has no inactive text')
+  await ui(`(() => {
+    const rows = [...document.querySelectorAll('.dr-block-editor .dr-block-row')]
+    const from = rows.findIndex(row => row.dataset.tool === 'search')
+    const handle = rows[from].querySelector('.dr-block-grip')
+    const hr = handle.getBoundingClientRect()
+    const target = rows[0].getBoundingClientRect()
+    const opts = { bubbles: true, cancelable: true, pointerId: 7, isPrimary: true, button: 0, clientX: hr.left + hr.width / 2, clientY: hr.top + hr.height / 2 }
+    handle.dispatchEvent(new PointerEvent('pointerdown', opts))
+    handle.dispatchEvent(new PointerEvent('pointermove', { ...opts, clientX: target.left + 40, clientY: target.top + 2 }))
+    handle.dispatchEvent(new PointerEvent('pointerup', { ...opts, clientX: target.left + 40, clientY: target.top + 2 }))
+    return from
+  })()`)
+  await until('filter block dragged', async () => (await toolOrder())[0] === 'search')
+  assert.equal(await ui('window.getSelection().toString()'), '', 'dragging a filter block leaves no text selection')
+  assert.equal(await ui('document.querySelector(".dr-block-editor").classList.contains("dr-block-dragging")'), false, 'drag selection lock is cleaned up after drop')
+  await click('.dr-block-row[data-tool=charts] [data-filter-control] .set-select')
+  await until('view control options', () => ui('!!document.querySelector(".set-select-popover")'))
+  assert.equal(await ui('(() => { const pop = document.querySelector(".set-select-popover"); const item = pop?.querySelector(".menu-item"); if (!pop || !item) return false; const r = item.getBoundingClientRect(); return Number(getComputedStyle(pop).zIndex) > 100 && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest(".menu-item") === item })()'), true, 'condition editor dropdown opens above the rule modal overlay and is clickable')
+  await clickText('.set-select-popover .menu-item', '下拉菜单')
   const editedTools = await toolOrder()
   assert.ok(editedTools.includes('search') && editedTools.indexOf('search') < editedTools.indexOf('charts'))
   assert.ok(!editedTools.includes('refresh'))
+  await pageTab('list')
+  await click('.dr-page-pane [data-page-action=add] input[type=checkbox]')
+  await click('.dr-page-pane [data-categories=tabs]')
+  await setInput('.dr-page-pane [data-column=title] input[name=label]', '开源项目')
+  await setInput('.dr-page-pane [data-column=metric] input[name=label]', '获得星标')
+  assert.ok(await ui('!!document.querySelector(".dr-page-columns [data-column=title] .dr-block-grip")'), 'result columns use a drag grip')
+  assert.equal(await ui('document.querySelectorAll(".dr-page-columns [data-column] [data-move]").length'), 0, 'result column up/down buttons are removed')
+  assert.equal(await ui('(() => { const grip = document.querySelector(".dr-page-columns [data-column=title] .dr-block-grip").getBoundingClientRect(); const field = document.querySelector(".dr-page-columns [data-column=title] .dr-page-field").getBoundingClientRect(); return grip.left < field.left })()'), true, 'column drag grip is left of the field')
+  const columnCard = await ui('(() => { const row = document.querySelector(".dr-page-columns [data-column=title]"); const s = getComputedStyle(row); return { border: parseFloat(s.borderTopWidth), radius: parseFloat(s.borderTopLeftRadius), padding: parseFloat(s.paddingTop) } })()')
+  assert.ok(columnCard.border > 0 && columnCard.radius > 0 && columnCard.padding > 0, 'each result column row uses card styling: ' + JSON.stringify(columnCard))
+  await ui(`(() => {
+    const rows = [...document.querySelectorAll('.dr-page-columns [data-column]')]
+    const from = rows.findIndex(row => row.dataset.column === 'metric')
+    const targetRow = rows.find(row => row.dataset.column === 'category')
+    const handle = rows[from].querySelector('.dr-block-grip')
+    const hr = handle.getBoundingClientRect()
+    const target = targetRow.getBoundingClientRect()
+    const opts = { bubbles: true, cancelable: true, pointerId: 8, isPrimary: true, button: 0, clientX: hr.left + hr.width / 2, clientY: hr.top + hr.height / 2 }
+    handle.dispatchEvent(new PointerEvent('pointerdown', opts))
+    handle.dispatchEvent(new PointerEvent('pointermove', { ...opts, clientX: target.left + 40, clientY: target.top + 2 }))
+    handle.dispatchEvent(new PointerEvent('pointerup', { ...opts, clientX: target.left + 40, clientY: target.top + 2 }))
+  })()`)
+  await until('result column dragged', () => ui('[...document.querySelectorAll(".dr-page-columns [data-column]")].map(row => row.dataset.column).slice(0, 3).join(",") === "title,metric,category"'))
+  await pageTab('filters')
   await shot('106-discovery-rule-page-editor')
   await click('.dr-workbench-side [data-kind=json] .dr-pick')
   await until('layout in JSON editor', () => ui('!!document.querySelector(".dr-json-input")'))
   const pageDraft = await ui('JSON.parse(document.querySelector(".dr-json-input").value).page')
   assert.equal('views' in pageDraft, false, 'page JSON no longer contains view tabs')
   assert.equal(pageDraft.categories, 'tabs')
+  assert.equal(pageDraft.blocks.find(block => block.filter?.widget === 'view')?.filter.control, 'select', 'view block control is persisted')
+  assert.deepEqual([...(pageDraft.blocks.find(block => block.filter?.widget === 'view')?.filter.when?.chartKeys ?? [])].sort(), ['recent', 'trending'], 'view chart conditions use stable chart keys')
   assert.deepEqual(pageDraft.toolbar, editedTools)
+  assert.equal(pageDraft.blocks.find(block => block.kind === 'utility' && block.tool === 'refresh').enabled, false, 'disabled block persists in saved blocks')
   assert.deepEqual(pageDraft.actions, ['configure'])
   await click('.dr-workbench-side [data-kind=page] .dr-pick')
-  await click('.dr-editor .dr-top-test')
-  await until('validate GitHub layout', () => ui('!!document.querySelector(".dr-editor [role=status].dr-success")'))
+  assert.equal(await ui('document.querySelectorAll(".dr-editor .dr-top-test").length'), 0, 'page layout has no run-test button after returning from JSON')
   await click('.dr-editor .dr-btn.primary')
   await until('close saved layout editor', () => ui('!document.querySelector(".dr-editor")'))
   assert.deepEqual((await state()).rules.find(r => r.id === 'github').page, pageDraft)
@@ -740,6 +861,7 @@ async function until(label, read, ms = 20000) {
   await until('GitHub browse on reopen', () => ui('document.querySelectorAll(".db-row:not(.db-row-head)").length === 2 && !!document.querySelector(".source-category-row .apple-categories")'))
   const githubPage = await sourcePage()
   assert.equal(await ui('!!document.querySelector(".source-views")'), false, 'a single network view hides the view switch')
+  assert.equal(await ui('!!document.querySelector(".source-tools .source-choice-menu")'), true, 'view block control=select renders a chart dropdown')
   assert.deepEqual(githubPage.actions, ['configure'])
   assert.ok(githubPage.tools.includes('search') && githubPage.tools.indexOf('search') < githubPage.tools.indexOf('charts'))
   assert.ok(!githubPage.tools.includes('refresh'))
@@ -751,10 +873,13 @@ async function until(label, read, ms = 20000) {
   assert.equal(await text('.db-row .db-open'), 'octocat/Hello-World')
   await shot('105-discovery-rule-page-github')
   await openPageEditor()
+  await pageTab('list')
   assert.equal(await ui(`document.querySelector('${columnLabel}').value`), '开源项目')
-  await click('.dr-page-pane [data-action=reset-page]')
+  await click('.dr-workbench-topline [data-action=reset-page]')
+  await pageTab('filters')
   await until('restore page defaults in draft', async () => (await toolOrder()).includes('refresh'))
   assert.deepEqual(await toolOrder(), defaultTools)
+  await pageTab('list')
   assert.notEqual(await ui(`document.querySelector('${columnLabel}').value`), '开源项目')
   await clickText('.dr-editor .dr-btn', '取消')
   await until('discard reset', () => ui('!document.querySelector(".dr-editor")'))
@@ -796,6 +921,8 @@ async function until(label, read, ms = 20000) {
     { name: 'rating', label: '最低评分', type: 'number', default: '3.5' },
   ]
   parameterized.charts[0].request.query = { market: '{market}', topics: '{topics}', edition: '{edition}', rating: '{rating}' }
+  parameterized.page.blocks = [...parameterized.page.blocks,
+    ...parameterized.params.map(param => ({ kind: 'filter', filter: { id: 'param:' + param.name, widget: 'param', ref: param.name } }))]
   await mutate({ type: 'saveRule', rule: parameterized })
   const openParams = async () => {
     await click('.db-nav[title="示例站点"]')
@@ -871,9 +998,9 @@ async function until(label, read, ms = 20000) {
   assert.deepEqual(await sourcePage(), originalDemo)
   console.log('PASS 自定义页面布局：旧视图清理 / 网络卡片字段与顺序 / 隐藏参数 / 列表回退')
 
-  // Xiaohongshu is a signed online source: missing login fails before network; a local login page exercises the built-in browser cookie capture.
-  const xhsMissing = await ui("window.desktopApi.discovery.query({source:'red',kind:'list',chart:'推荐'}).then(() => '', (error) => error.message)")
-  assert.match(xhsMissing, /需要登录账号/)
+  // Xiaohongshu guest recommendation/search works without login; account modules still need one. A local login page exercises the built-in browser cookie capture.
+  const xhsMissing = await ui("window.desktopApi.discovery.query({source:'red',kind:'list',chart:'我的收藏'}).then(() => '', (error) => error.message)")
+  assert.match(xhsMissing, /需要先登录账号/)
   assert.equal(requests.some((u) => u.includes('xiaohongshu')), false)
   const loginServer = http.createServer((_request, response) => {
     setTimeout(() => {
@@ -884,10 +1011,61 @@ async function until(label, read, ms = 20000) {
   await new Promise(resolve => loginServer.listen(0, '127.0.0.1', resolve))
   const loginPort = loginServer.address().port
   const xhsOriginalRule = (await state()).rules.find(r => r.id === 'red')
+  assert.equal(xhsOriginalRule.recipeVersion, 4)
+  assert.equal(xhsOriginalRule.auth.required, undefined, 'Xiaohongshu rule no longer requires login')
+  assert.equal('requiresAccount' in xhsOriginalRule.charts.find(chart => chart.label === '推荐'), false, 'anonymous exploration makes the recommendation chart guest-capable')
   await mutate({ type: 'saveRule', rule: { ...xhsOriginalRule, auth: { ...xhsOriginalRule.auth, loginUrl: `http://127.0.0.1:${loginPort}/login` } } })
   await wait(600) // let the discovery:changed reload settle before opening the account dialog
   await click('.db-nav[title="小红书"]')
-  await until('xhs no-account error', () => ui('document.querySelector(".db-error")?.innerText.includes("需要登录账号")'), 15000)
+  await until('xhs guest recommendation cards', () => ui('document.querySelectorAll(".db-xhs-card").length === 2 && [...document.querySelectorAll(".db-xhs-card .db-xhs-title")].some(n => n.innerText.includes("匿名推荐：设计灵感")) && [...document.querySelectorAll(".db-xhs-card .db-xhs-title")].some(n => n.innerText.includes("匿名推荐：视频灵感"))'), 15000)
+  assert.equal(await ui('!!document.querySelector(".db-error")'), false, 'signed-out source page no longer shows a login error')
+  assert.equal(await ui('document.querySelector(".source-categories button[aria-pressed=true]")?.innerText.trim()'), '推荐', 'anonymous recommendation tab lives in the category row')
+  assert.equal(await ui('document.querySelectorAll(".sa-chart-tab").length'), 0, 'no separate recommendation chart tab above categories')
+  assert.equal(await ui('!!document.querySelector(".db-more")'), true, 'anonymous recommendation exposes the next-page button')
+  assert.equal(await ui('document.querySelector(".db-search input")?.placeholder'), '搜索小红书公开笔记')
+  assert.equal(await ui('!!document.querySelector(".db-param[data-param=sort]")'), false, 'guest recommendation/search hides the signed-only sort control')
+  assert.equal(await ui('!!document.querySelector(".db-param[data-param=noteType]")'), false, 'type filter is search-only, not shown on recommendation')
+  await shot('08d0-discovery-xhs-guest-recommendation')
+  assert.deepEqual(await ui('[...document.querySelectorAll(".source-categories button")].map(n => n.innerText.trim())'), ['推荐', '穿搭', '美食', '彩妆', '影视', '职场', '情感', '家居', '游戏', '旅行', '健身', '视频'], '推荐 and official explore channels share one tab row')
+  await clickText('.source-categories button', '穿搭')
+  await until('xhs channel feed loaded', () => ui('document.querySelectorAll(".db-xhs-card").length === 2 && [...document.querySelectorAll(".db-xhs-card .db-xhs-title")].some(n => n.innerText.includes("穿搭频道：设计灵感"))'), 15000)
+  assert.equal(await ui('document.querySelector(".source-categories button[aria-pressed=true]")?.innerText.trim()'), '穿搭')
+  assert.ok(requests.some(u => u.includes('/explore?channel_id=homefeed.fashion_v3')), 'channel category reads the official channel_id feed')
+  await clickText('.source-categories button', '推荐')
+  await until('xhs recommendation channel reset', () => ui('document.querySelectorAll(".db-xhs-card").length === 2 && [...document.querySelectorAll(".db-xhs-card .db-xhs-title")].some(n => n.innerText.includes("匿名推荐：设计灵感"))'), 15000)
+  assert.equal(await ui('document.querySelector(".source-categories button[aria-pressed=true]")?.innerText.trim()'), '推荐')
+  await setInput('.db-search input', '设计公开')
+  await click('.db-search button[type=submit]')
+  await until('xhs guest search cards', () => ui('document.querySelectorAll(".db-xhs-card").length === 2 && [...document.querySelectorAll(".db-xhs-card .db-xhs-title")].some(n => n.innerText.includes("公开搜索：设计素材库")) && [...document.querySelectorAll(".db-xhs-card .db-xhs-title")].some(n => n.innerText.includes("公开搜索：视频素材库"))'), 15000)
+  await until('xhs guest cover', () => ui('(() => { const img=document.querySelector(".db-xhs-cover img"); return !!img && img.complete && img.naturalWidth > 0 })()'), 15000)
+  const guestSearch = xhsRequests.find(r => r.url === 'https://bws.xiaohongshu.com/api/growth/browser/search/result')
+  assert.ok(guestSearch && JSON.parse(guestSearch.body).keyword === '设计公开' && JSON.parse(guestSearch.body).xhsBrowserChannel === 'default' && JSON.parse(guestSearch.body).note_type === '0', 'guest search uses the anonymous browser gateway body with the default type')
+  assert.equal(guestSearch.headers.Cookie, undefined, 'guest search does not send account cookies')
+  assert.equal('sort' in JSON.parse(guestSearch.body), false, 'hidden sort filter is stripped from the guest search request')
+  assert.equal(xhsRequests.some(r => r.url.endsWith('/api/sns/web/v1/search/notes')), false, 'guest search does not call the signed search API')
+  const chooseGuestType = async (label, expectedTitles) => {
+    await click('.db-param[data-param=noteType] .set-select')
+    await until('xhs note type menu', () => ui('!!document.querySelector(".set-select-popover")'))
+    await clickText('.set-select-popover .menu-item', label)
+    await until('xhs note type ' + label, () => ui(`document.querySelectorAll(".db-xhs-card").length === ${expectedTitles.length} && ${JSON.stringify(expectedTitles)}.every(title => [...document.querySelectorAll(".db-xhs-card .db-xhs-title")].some(node => node.innerText.includes(title)))`), 15000)
+  }
+  await chooseGuestType('视频', ['公开搜索：视频素材库'])
+  assert.equal(JSON.parse(xhsRequests.filter(r => r.url === 'https://bws.xiaohongshu.com/api/growth/browser/search/result').at(-1).body).note_type, '1')
+  await chooseGuestType('图文', ['公开搜索：设计素材库'])
+  assert.equal(JSON.parse(xhsRequests.filter(r => r.url === 'https://bws.xiaohongshu.com/api/growth/browser/search/result').at(-1).body).note_type, '2')
+  await chooseGuestType('全部', ['公开搜索：设计素材库', '公开搜索：视频素材库'])
+  assert.equal(JSON.parse(xhsRequests.filter(r => r.url === 'https://bws.xiaohongshu.com/api/growth/browser/search/result').at(-1).body).note_type, '0')
+  await click('.db-xhs-card .db-open')
+  await until('xhs guest detail summary', () => ui('document.querySelector(".dd-drawer .dd-guest-note")?.innerText.includes("未登录") && document.querySelector(".dd-drawer .dd-prose")?.innerText.includes("公开搜索摘要：素材库整理方法。")'), 15000)
+  await until('xhs guest detail cover', () => ui('(() => { const img=document.querySelector(".dd-image-tile img"); return !!img && img.complete && img.naturalWidth > 0 })()'), 15000)
+  assert.deepEqual(await ui('[...document.querySelectorAll(".dd-drawer .dd-tabs button")].map(n => n.innerText.trim())'), ['内容'], 'guest detail is a search summary instead of signed-only tabs')
+  assert.equal(xhsRequests.some(r => r.url.endsWith('/api/sns/web/v1/feed')), false, 'guest detail does not call the signed feed API')
+  await shot('08d-discovery-xhs-guest-search')
+  await click('.dd-head button[aria-label="关闭详情"]')
+  await until('xhs guest drawer closed', () => ui('!document.querySelector(".dd-drawer")'), 15000)
+  await click('.task-search-clear')
+  await until('xhs guest search cleared', () => ui('document.querySelector(".db-search input")?.value === "" && document.querySelectorAll(".db-xhs-card").length === 2 && [...document.querySelectorAll(".db-xhs-card .db-xhs-title")].some(n => n.innerText.includes("匿名推荐：设计灵感"))'), 15000)
+  assert.equal(await ui('!!document.querySelector(".db-param[data-param=noteType]")'), false, 'type filter returns to search-only after clearing')
   await click('.source-page-head .source-account-btn')
   await until('xhs account modal', () => ui('!!document.querySelector(".dd-account-modal")'))
   assert.ok(await ui('!!document.querySelector(".dd-account-modal [data-account-login=browser]")'), 'cookie sources offer built-in browser login')
@@ -1030,6 +1208,8 @@ async function until(label, read, ms = 20000) {
   await until('xhs search cover', () => ui('(() => { const img = document.querySelector(".db-xhs-cover img"); return !!img && img.complete && img.naturalWidth > 0 })()'), 15000)
   const searchCall = xhsRequests.find(r => r.url.endsWith('/api/sns/web/v1/search/notes'))
   assert.ok(searchCall && JSON.parse(searchCall.body).keyword === '设计', 'search request carries keyword')
+  assert.equal(JSON.parse(searchCall.body).note_type, '0', 'signed search carries the default type')
+  assert.equal(await ui('document.querySelector(".db-param[data-param=noteType] .set-select-label")?.innerText.trim()'), '全部', 'signed search exposes the type filter')
   await shot('08a-discovery-xhs-search')
   // The search note is a video; the same article block switches to a native player.
   await click('.db-xhs-card .db-open')
@@ -1067,7 +1247,7 @@ async function until(label, read, ms = 20000) {
   assert.ok(xhsRequests.every(r => !r.url.includes('api/open/pgy')), 'old placeholder endpoint is never called')
   await click('.dd-head button[aria-label="关闭详情"]')
   await until('xhs drawer closed', () => ui('!document.querySelector(".dd-drawer")'), 15000)
-  assert.deepEqual([...new Set(requests.map((u) => new URL(u).hostname))].sort(), ['api.github.com', 'edith.xiaohongshu.com', 'example.org'])
+  assert.deepEqual([...new Set(requests.map((u) => new URL(u).hostname))].sort(), ['api.github.com', 'bws.xiaohongshu.com', 'edith.xiaohongshu.com', 'example.org', 'www.xiaohongshu.com'])
   // Detail blocks can also be stacked in configured tab order instead of switched by tabs.
   const redForStack = (await state()).rules.find(r => r.id === 'red')
   await mutate({ type: 'saveRule', rule: { ...redForStack, page: { ...redForStack.page, detailLayout: 'stack' } } })

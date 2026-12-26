@@ -204,6 +204,7 @@ test('Xiaohongshu search signs the POST request, filters non-note cards and carr
   assert.equal(calls[0].body.page, 1)
   assert.equal(calls[0].body.page_size, 20)
   assert.equal(calls[0].body.sort, 'popularity_descending')
+  assert.equal(calls[0].body.note_type, '0', 'default search asks for every note type')
   assert.match(calls[0].body.search_id, /^[a-z0-9]{21}$/)
   assert.deepEqual(calls[0].body.image_formats, ['jpg', 'webp', 'avif'])
   assert.equal(calls[0].init.headers['x-s'].startsWith('XYS_'), true)
@@ -234,6 +235,11 @@ test('Xiaohongshu search signs the POST request, filters non-note cards and carr
   assert.equal(calls[1].body.keyword, '设计')
   assert.equal(calls[1].body.search_id, calls[0].body.search_id, 'search_id is reused across pagination')
   assert.equal(page2.next, undefined)
+  await xhsQuery({ kind: 'search', keyword: '设计', params: { sort: 'popularity_descending', noteType: '1' } }, async (input, init) => {
+    calls.push({ url: new URL(input), init, body: JSON.parse(init.body) })
+    return Response.json({ code: 0, success: true, data: { items: [xhsNote()], has_more: false } })
+  })
+  assert.equal(calls[2].body.note_type, '1', 'signed search carries the selected type filter')
 })
 
 test('Xiaohongshu homefeed paginates by cursor and switches refresh_type', async () => {
@@ -253,6 +259,143 @@ test('Xiaohongshu homefeed paginates by cursor and switches refresh_type', async
   await xhsQuery({ kind: 'list', chart: '推荐', cursor: first.next, page: 2 }, fake)
   assert.equal(calls[1].body.cursor_score, 'next-cursor')
   assert.equal(calls[1].body.refresh_type, 3)
+})
+
+test('Xiaohongshu guest search uses the anonymous browser gateway and decrypts note IDs', async () => {
+  const calls = []
+  const plainId = i => i.toString(16).padStart(24, '0')
+  const encrypted = i => 'ENC-' + i
+  const guestNote = i => ({
+    modelType: 'note', note: {
+      id: encrypted(i), title: '公开搜索：鱼骨裙撑 ' + i, desc: '公开搜索摘要正文', type: i === 3 ? 'video' : 'normal',
+      likedCount: '321', collectedCount: '9', commentsCount: '4', sharedCount: '2', timestamp: 1767225600,
+      tagList: [{ name: '设计' }],
+      imagesList: [{ url: 'http://sns-webpic-qc.xhscdn.com/2026/guest-cover.png', urlSizeLarge: 'http://sns-webpic-qc.xhscdn.com/2026/guest-cover-big.png', width: 360, height: 480 }],
+      user: { userid: 'encrypted-user', nickname: '公开作者', images: 'https://sns-avatar-qc.xhscdn.com/2026/guest-avatar.png' },
+    },
+  })
+  const page1 = Array.from({ length: 20 }, (_, i) => i === 2 ? { modelType: 'ads', ads: { adTag: '广告' } } : guestNote(i))
+  const searchBodies = []
+  const fetchImpl = async (input, init) => {
+    const url = new URL(input); const body = JSON.parse(init.body); calls.push({ url, init, body })
+    if (url.pathname === '/api/growth/browser/search/result') {
+      searchBodies.push(body)
+      return Response.json({ code: 0, success: true, data: { items: body.page === 2 ? [page1[0]] : page1 } })
+    }
+    if (url.pathname === '/api/growth/resource/decrypt') {
+      const index = Number(body.resourceId.replace('ENC-', ''))
+      return Response.json({ code: 0, success: true, data: { resourceId: plainId(index) } })
+    }
+    throw new Error('unexpected guest request ' + url.pathname)
+  }
+  const first = await xhsQuery({ kind: 'search', keyword: '鱼骨' }, fetchImpl, null)
+  const searchCall = calls.find(call => call.url.pathname === '/api/growth/browser/search/result')
+  assert.equal(searchCall.url.href, 'https://bws.xiaohongshu.com/api/growth/browser/search/result')
+  assert.equal(searchCall.init.method, 'POST')
+  assert.equal(searchCall.body.keyword, '鱼骨')
+  assert.equal(searchCall.body.page, 1)
+  assert.equal(searchCall.body.pageSize, 20)
+  assert.equal(searchCall.body.pagePos, 0)
+  assert.equal(searchCall.body.scene, 'ecology')
+  assert.equal(searchCall.body.source, 'ecology')
+  assert.equal(searchCall.body.xhsBrowserChannel, 'default')
+  assert.equal('sort' in searchCall.body, false, 'hidden sort filter is not forwarded to the anonymous gateway')
+  assert.equal(searchCall.body.note_type, '0')
+  assert.equal(searchCall.init.headers.Cookie, undefined, 'guest search sends no account cookie')
+  assert.equal(searchCall.init.headers['x-s'], undefined, 'guest search does not need a signature')
+  assert.match(searchCall.init.headers['User-Agent'], /Chrome\//)
+  assert.equal(searchCall.init.headers['Content-Type'], 'application/json;charset=UTF-8')
+  assert.equal(searchCall.init.headers.uuid, '000000')
+  const decryptCalls = calls.filter(call => call.url.pathname === '/api/growth/resource/decrypt')
+  assert.equal(decryptCalls.length, 19, 'every note ID is decrypted once; ads are skipped')
+  assert.deepEqual(decryptCalls[0].body, { resourceId: 'ENC-0', resourceType: 1 })
+  assert.equal(first.items.length, 19)
+  assert.equal(first.filtered, 1, 'ads are filtered out')
+  assert.equal(first.next, '2')
+  const item = first.items[0]
+  assert.equal(item.id, plainId(0))
+  assert.equal(item.uid, 'red:note:' + plainId(0))
+  assert.equal(item.title, '公开搜索：鱼骨裙撑 0')
+  assert.equal(item.author, '公开作者')
+  assert.equal(item.metric, '321')
+  assert.equal(item.category, '图文')
+  assert.equal(item.description, '公开搜索摘要正文')
+  assert.equal(item.iconUrl, 'https://sns-webpic-qc.xhscdn.com/2026/guest-cover-big.png')
+  assert.equal(item.authorAvatar, 'https://sns-avatar-qc.xhscdn.com/2026/guest-avatar.png')
+  assert.equal(item.url, 'https://www.xiaohongshu.com/explore/' + plainId(0))
+  assert.equal(item.extra.find(field => field.key === 'collected').value, '9')
+  assert.equal(item.extra.find(field => field.key === 'comments').value, '4')
+  assert.equal(item.raw.guest, true)
+  assert.equal(item.raw.note_card.type, 'normal')
+  assert.equal(item.raw.note_card.image_list[0].url_default, 'http://sns-webpic-qc.xhscdn.com/2026/guest-cover-big.png')
+  const second = await xhsQuery({ kind: 'search', keyword: '鱼骨', cursor: first.next }, fetchImpl, null)
+  assert.equal(searchBodies.length, 2)
+  assert.equal(searchBodies[1].page, 2)
+  assert.equal(searchBodies[1].pagePos, 20)
+  assert.equal(searchBodies[1].searchId, searchBodies[0].searchId, 'searchId is reused across pages')
+  assert.equal(second.items.length, 1)
+  assert.equal(second.next, undefined)
+  const videoOnly = await xhsQuery({ kind: 'search', keyword: '鱼骨', params: { noteType: '1' } }, fetchImpl, null)
+  assert.equal(searchBodies.at(-1).note_type, '1')
+  assert.deepEqual(videoOnly.items.map(x => x.title), ['公开搜索：鱼骨裙撑 3'], 'guest type 1 keeps video notes only')
+  assert.equal(videoOnly.items[0].category, '视频')
+  assert.equal(videoOnly.next, '2', 'a filtered page still offers the next page')
+  const imageOnly = await xhsQuery({ kind: 'search', keyword: '鱼骨', params: { noteType: '2' } }, fetchImpl, null)
+  assert.equal(searchBodies.at(-1).note_type, '2')
+  assert.equal(imageOnly.items.length, 18, 'guest type 2 keeps image notes only')
+  assert.ok(imageOnly.items.every(x => x.category === '图文'))
+  const before = calls.length
+  await assert.rejects(xhsQuery({ kind: 'list', chart: '我的收藏' }, fetchImpl, null), /未登录时只能查看小红书匿名推荐或搜索/)
+  await assert.rejects(xhsQuery({ kind: 'tab', item, tab: '内容' }, fetchImpl, null), /未登录搜索结果|详情凭证/)
+  assert.equal(calls.length, before, 'unsupported guest queries fail before the network')
+  await assert.rejects(xhsQuery({ kind: 'search', keyword: '鱼骨' }, async () => Response.json({ code: -1, success: false, msg: '内部错误' }), null), /公开搜索失败：内部错误/)
+})
+
+test('Xiaohongshu guest recommendation reads the explore SSR feed without login', async () => {
+  const feed = [
+    { id: '6aeeaa370000000006021a58', modelType: 'note', xsecToken: 'explore-tok-1', noteCard: { type: 'normal', displayTitle: '探索推荐：设计素材', user: { nickname: '推荐作者', nickName: '推荐作者', avatar: 'https://sns-avatar-qc.xhscdn.com/2026/rec-avatar.png' }, interactInfo: { likedCount: '123' }, cover: { width: 360, height: 480, urlDefault: 'http://sns-webpic-qc.xhscdn.com/2026/rec-1.png', infoList: [] } } },
+    { id: '6aeeaa370000000006021a59', modelType: 'note', xsecToken: 'explore-tok-2', noteCard: { type: 'video', displayTitle: '探索推荐：视频灵感', user: { nickname: '视频作者', nickName: '视频作者', avatar: 'https://sns-avatar-qc.xhscdn.com/2026/rec-avatar.png' }, interactInfo: { likedCount: '456' }, cover: { width: 360, height: 480, urlDefault: 'http://sns-webpic-qc.xhscdn.com/2026/rec-2.png', infoList: [] } } },
+    { id: 'skip-ad', modelType: 'ads', noteCard: null },
+  ]
+  const state = JSON.stringify({ feed: { feeds: feed }, other: null }).replace('"other":null', '"other":undefined')
+  const html = '<!doctype html><script>window.__INITIAL_STATE__=' + state + ';</script>'
+  const calls = []
+  const fetchImpl = async (input, init) => {
+    calls.push({ url: String(input), init })
+    return new Response(html, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } })
+  }
+  const result = await xhsQuery({ kind: 'list', chart: '推荐' }, fetchImpl, null)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].url, 'https://www.xiaohongshu.com/explore')
+  assert.equal(calls[0].init.method, 'GET')
+  assert.equal(calls[0].init.credentials, 'omit')
+  assert.equal(result.items.length, 2)
+  const [normal, video] = result.items
+  assert.equal(normal.id, '6aeeaa370000000006021a58')
+  assert.equal(normal.title, '探索推荐：设计素材')
+  assert.equal(normal.author, '推荐作者')
+  assert.equal(normal.metric, '123')
+  assert.equal(normal.category, '图文')
+  assert.equal(normal.iconUrl, 'https://sns-webpic-qc.xhscdn.com/2026/rec-1.png')
+  assert.match(normal.url, /\/explore\/6aeeaa370000000006021a58\?xsec_token=explore-tok-1&xsec_source=pc_feed$/)
+  assert.equal(normal.raw.guest, true)
+  assert.equal(normal.raw.xsec_token, 'explore-tok-1')
+  assert.equal(normal.raw.note_card.image_list.length, 1)
+  assert.equal(video.category, '视频')
+  assert.equal(video.title, '探索推荐：视频灵感')
+  assert.equal(result.next, '2', 'anonymous explore advertises the next cursor page')
+  const channel = await xhsQuery({ kind: 'list', chart: '推荐', category: '穿搭' }, fetchImpl, null)
+  assert.equal(calls.at(-1).url, 'https://www.xiaohongshu.com/explore?channel_id=homefeed.fashion_v3')
+  assert.equal(channel.items.length, 2, 'channel category reloads the matching anonymous explore feed')
+  const signedBodies = []
+  await xhsQuery({ kind: 'list', chart: '推荐', category: '穿搭' }, async (input, init) => {
+    signedBodies.push(JSON.parse(init.body))
+    return Response.json({ code: 0, success: true, data: { items: [], cursor_score: '' } })
+  })
+  assert.equal(signedBodies[0].category, 'homefeed.fashion_v3', 'signed homefeed carries the channel id')
+  const before = calls.length
+  await assert.rejects(xhsQuery({ kind: 'tab', item: normal, tab: '内容' }, fetchImpl, null), /未登录时只能查看/)
+  assert.equal(calls.length, before, 'guest recommendation details still require sign-in')
 })
 
 test('Xiaohongshu lookup, article media, and comments use signed per-note requests', async () => {
@@ -383,7 +526,7 @@ test('Xiaohongshu login verification requires a non-guest session and returns th
 test('Xiaohongshu enforces account cookies, read-only endpoints and friendly API errors', async () => {
   let calls = 0
   const fetchImpl = async () => { calls++; return Response.json({ code: 0, success: true, data: { items: [] } }) }
-  await assert.rejects(xhsQuery({ kind: 'search', keyword: '设计' }, fetchImpl, null), /登录账号/)
+  await assert.rejects(xhsQuery({ kind: 'list', chart: '我的收藏' }, fetchImpl, null), /未登录时只能查看小红书匿名推荐或搜索/)
   await assert.rejects(xhsQuery({ kind: 'search', keyword: '设计' }, fetchImpl, { ...xhsAccount, credential: 'web_session=session-1' }), /账号凭据无效或已过期/)
   await assert.rejects(xhsQuery({ kind: 'search', keyword: '设计' }, async () => { calls++; return Response.json({ code: -101, success: false, msg: '无登录信息' }) }), /账号凭据无效或已过期/)
   await assert.rejects(xhsQuery({ kind: 'search', keyword: '设计' }, async () => { calls++; return Response.json({ code: -1, success: false }) }), /请求校验失败/)

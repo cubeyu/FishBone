@@ -135,8 +135,12 @@ function layout(raw: Dict) {
     const path = block.request?.path
     if (!path) throw Error('请填写榜单请求路径')
     if (row.requiresAccount !== undefined && typeof row.requiresAccount !== 'boolean') throw Error('登录要求无效')
-    return { ...block, mode, limit, path, ...(row.requiresAccount === true ? { requiresAccount: true } : {}) }
+    const chartKey = row.chartKey === undefined ? '' : text(row.chartKey, '榜单标识', 40)
+    if (chartKey && !/^[a-z][a-z0-9_-]{0,39}$/.test(chartKey)) throw Error('榜单标识无效')
+    return { ...block, ...(chartKey ? { chartKey } : {}), mode, limit, path, ...(row.requiresAccount === true ? { requiresAccount: true } : {}) }
   })
+  const chartKeys = charts.flatMap(chart => chart.chartKey ? [chart.chartKey] : [])
+  if (new Set(chartKeys).size !== chartKeys.length) throw Error('榜单标识不能重复')
   const chartLabels = new Set(charts.map(c => c.label))
   let categories = blocks<DiscoveryCategory>(raw.categories === undefined ? [] : raw.categories, 'categories', (block, row) => {
     const chart = typeof row.chart === 'string' ? text(row.chart, '所属榜单', 40) : ''
@@ -277,7 +281,8 @@ function cleanAuth(raw: unknown, domain: string, apiDomain: string): DiscoveryRu
   if (market && (market.type !== 'select' || market.options?.some(o => storefrontOf(o.value)?.code !== o.value))) {
     throw Error('App Store 的 country 参数须为单选，选项值须为有效的小写地区代码')
   }
-  const rule: DiscoveryRule = { id, name, ...(icon ? { icon } : {}), type, domain, version, interval, enabled: enabled(r.enabled), recipeVersion: (id === 'apple' || id === 'github' || id === 'red') && r.recipeVersion === 3 ? 3 : 2,
+  const recipeVersion = id === 'red' && r.recipeVersion === 4 ? 4 : (id === 'apple' || id === 'github' || id === 'red') && r.recipeVersion === 3 ? 3 : 2
+  const rule: DiscoveryRule = { id, name, ...(icon ? { icon } : {}), type, domain, version, interval, enabled: enabled(r.enabled), recipeVersion,
     ...endpoints(r, id, domain), ...layout(r), ...(params && { params }), map, sample: structuredClone(sample), ...(parser && { parser }) }
   rule.page = cleanDiscoveryPage(r.page, rule)
   const endpointsHosts = { domain: rule.domain, apiDomain: rule.apiDomain }

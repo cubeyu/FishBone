@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
-  discoveryUid, type DiscoveryBrowserProps, type DiscoveryChart, type DiscoveryItem, type DiscoveryParamValues,
+  discoveryUid, type DiscoveryBrowserProps, type DiscoveryChart, type DiscoveryFilterWidget, type DiscoveryItem, type DiscoveryParamValues,
   type DiscoveryMutate, type DiscoveryPage, type DiscoveryQueryFn, type DiscoveryRule, type DiscoveryRuleFocus, type DiscoveryState,
 } from '../../../shared/discovery'
 import { discoveryPageRequest } from '../../../shared/discovery-page'
@@ -87,13 +87,14 @@ function drawerTabs(
   }
 }
 
-export function AppleWorkspace(props: DiscoveryBrowserProps & { rule: DiscoveryRule; page: DiscoveryPage; paramControls?: ReactNode; accountControl?: ReactNode; accountVersion?: string }) {
+export function AppleWorkspace(props: DiscoveryBrowserProps & { rule: DiscoveryRule; page: DiscoveryPage; paramControls?: ReactNode; accountControl?: ReactNode; accountVersion?: string; accountActive?: boolean }) {
   useLocale()
-  const { rule, page, onRule, onView, query, paramValues, paramControls, accountControl } = props
+  const { rule, page, onRule, onView, query, paramValues, paramControls, accountControl, accountActive } = props
   const { chart: preferred } = useSavedAppsStore()
   const [chartKey, setChartKey] = useState('')
   const [categoryKey, setCategoryKey] = useState('')
-  const chartDefs = page.toolbar.includes('charts')
+  const hasWidget = (widget: DiscoveryFilterWidget) => (page.blocks ?? []).some(block => block.kind === 'filter' && block.filter.widget === widget)
+  const chartDefs = hasWidget('view')
     ? rule.charts.filter(row => row.enabled && discoveryPageRequest(rule, row.request)) : []
   const charts = chartDefs.map(definition => {
     const chart = nativeCharts[definition.mode]
@@ -101,11 +102,14 @@ export function AppleWorkspace(props: DiscoveryBrowserProps & { rule: DiscoveryR
     return { key: definition.label, chart, definition, label }
   })
   const active = charts.find(row => row.key === chartKey) ?? charts.find(row => row.chart === preferred) ?? charts[0]
-  const categories = active && page.toolbar.includes('categories') ? rule.categories.filter(row =>
+  const categories = active && hasWidget('category') ? rule.categories.filter(row =>
     row.enabled && (!row.chart || row.chart === active.key) && (row.kind !== 'list' || discoveryPageRequest(rule, row.request)),
   ) : []
   const category = categories.find(row => row.label === categoryKey)
-  const showParams = page.toolbar.includes('params')
+  const showParams = hasWidget('param')
+  const categoryBlock = (page.blocks ?? []).find(block => block.kind === 'filter' && block.filter.widget === 'category')
+  const categoryStyle = categoryBlock?.kind === 'filter' && categoryBlock.filter.control
+    ? (categoryBlock.filter.control === 'tabs' ? 'tabs' : 'menu') : page.categories
   const countryParam = savedAppsCountryParam(rule)
   const persist = countryParam?.persist === true
   // 只记本次主动选择，规则重读不重置；选项被删或记忆开关改变时立即重新取值。
@@ -137,12 +141,12 @@ export function AppleWorkspace(props: DiscoveryBrowserProps & { rule: DiscoveryR
       <SavedAppsPanel
         key={rule.id}
         ranking={{
-          rule, page, query, params, paramControls, accountControl, charts, active, select, category, country, countryParam, selectCountry,
+          rule, page, query, params, paramControls, accountControl, charts, active, select, category, country, countryParam, selectCountry, signedIn: !!accountActive,
           edit: () => onRule(rule),
           showLibrary: () => onView({ kind: 'library' }),
           clearCategory: category ? () => setCategoryKey('') : undefined,
           categories: categories.length > 0 && (
-            <SourceCategoryControl page={page} value={category?.label ?? ''} onChange={setCategoryKey}
+            <SourceCategoryControl page={{ ...page, categories: categoryStyle }} value={category?.label ?? ''} onChange={setCategoryKey}
               items={categories.map(row => ({
                 value: row.label, label: row.label === savedAppGenreLabel(row.value, 'zh-CN') ? genreLabel(row.value) : row.label,
               }))} />

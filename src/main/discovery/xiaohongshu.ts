@@ -215,6 +215,121 @@ export function xhsImageUrl(value: unknown): string {
   } catch { return '' }
 }
 
+
+// The browser-search H5 gateway is a separate anonymous entry point for public search
+// lists. It needs no Cookie or signature; signed-in search, homefeed and details still
+// use edith. Only call the two read-only endpoints below.
+export const XHS_BWS_HOST = 'bws.xiaohongshu.com'
+const XHS_BWS_SEARCH_PATH = '/api/growth/browser/search/result'
+const XHS_BWS_DECRYPT_PATH = '/api/growth/resource/decrypt'
+const xhsGuestIds = new Map<string, string>()
+
+function xhsBwsHeaders(): Record<string, string> {
+  return {
+    Accept: 'application/json, text/plain, */*',
+    'Content-Type': 'application/json;charset=UTF-8',
+    uuid: '000000',
+    'User-Agent': XHS_USER_AGENT,
+    Origin: 'https://www.xiaohongshu.com',
+    Referer: 'https://www.xiaohongshu.com/',
+  }
+}
+
+async function xhsBwsPost(path: string, body: unknown, signal: AbortSignal, fetchImpl?: typeof fetch): Promise<Row> {
+  const target = new URL('https://' + XHS_BWS_HOST + path)
+  const { data } = await publicJson(target, signal, fetchImpl, xhsBwsHeaders(), { method: 'POST', body: JSON.stringify(body), site: '小红书' })
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('小红书公开搜索返回的数据格式不符')
+  const envelope = data as Row
+  if (envelope.success !== true || Number(envelope.code) !== 0) {
+    const message = typeof envelope.msg === 'string' ? envelope.msg.trim().slice(0, 120) : ''
+    throw new Error('小红书公开搜索失败：' + (message || '未知错误'))
+  }
+  if (!envelope.data || typeof envelope.data !== 'object' || Array.isArray(envelope.data)) throw new Error('小红书公开搜索返回的数据格式不符')
+  return envelope.data as Row
+}
+
+async function xhsDecryptGuestId(encrypted: string, signal: AbortSignal, fetchImpl?: typeof fetch): Promise<string> {
+  const cached = xhsGuestIds.get(encrypted)
+  if (cached) return cached
+  const data = await xhsBwsPost(XHS_BWS_DECRYPT_PATH, { resourceId: encrypted, resourceType: 1 }, signal, fetchImpl)
+  const id = typeof data.resourceId === 'string' ? data.resourceId.trim() : ''
+  if (!/^[a-f0-9]{24}$/i.test(id)) throw new Error('小红书公开搜索返回的笔记 ID 无效')
+  if (xhsGuestIds.size >= 2000) xhsGuestIds.delete(xhsGuestIds.keys().next().value!)
+  xhsGuestIds.set(encrypted, id)
+  return id
+}
+
+function xhsGuestText(value: unknown): string { return typeof value === 'string' ? value.trim() : '' }
+function xhsGuestCount(value: unknown): string { return value == null ? '' : String(value) }
+
+function xhsGuestRow(note: Row, id: string): Row {
+  const user = note.user && typeof note.user === 'object' && !Array.isArray(note.user) ? note.user as Row : {}
+  const images = (Array.isArray(note.imagesList) ? note.imagesList : []).flatMap(value => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return []
+    const image = value as Row
+    const url = xhsGuestText(image.urlSizeLarge) || xhsGuestText(image.url)
+    if (!url) return []
+    return [{ url_default: url, url: xhsGuestText(image.url), width: Number(image.width) || 0, height: Number(image.height) || 0 }]
+  })
+  const title = xhsGuestText(note.title) || xhsGuestText(note.desc).split(/\r?\n/)[0].slice(0, 80) || '未命名笔记'
+  const first = images[0]
+  const timestamp = Number(note.timestamp)
+  return {
+    id, model_type: 'note', guest: true,
+    note_card: {
+      type: note.type === 'video' ? 'video' : 'normal', title, display_title: title,
+      desc: typeof note.desc === 'string' ? note.desc : '',
+      user: { nickname: xhsGuestText(user.nickname), avatar: xhsGuestText(user.images), user_id: xhsGuestText(user.userid) },
+      interact_info: {
+        liked_count: xhsGuestCount(note.likedCount), collected_count: xhsGuestCount(note.collectedCount),
+        comment_count: xhsGuestCount(note.commentsCount), share_count: xhsGuestCount(note.sharedCount),
+      },
+      cover: first ? { url_default: first.url_default, width: first.width, height: first.height } : {},
+      image_list: images,
+      tag_list: Array.isArray(note.tagList) ? note.tagList : [],
+      ...(Number.isFinite(timestamp) && timestamp > 0 ? { time: timestamp } : {}),
+    },
+  }
+}
+
+/**
+ * Anonymous search list via Xiaohongshu's browser-search gateway. Results are converted
+ * to the same note shape as the signed API; no xsec_token exists on this path.
+ */
+export async function xhsGuestSearch(input: { keyword: string; page: number; pageSize: number; searchId: string; sort?: string; noteType?: string }, signal: AbortSignal, fetchImpl?: typeof fetch): Promise<Row> {
+  const page = Math.max(1, Math.floor(input.page))
+  const pageSize = Math.min(20, Math.max(1, Math.floor(input.pageSize)))
+  // The browser gateway ignores note_type, so filter the returned notes locally.
+  const wantedType = input.noteType === '1' ? 'video' : input.noteType === '2' ? 'normal' : ''
+  const body = {
+    keyword: input.keyword, page, pageSize, scene: 'ecology', source: 'ecology',
+    searchId: input.searchId, requestId: input.searchId, pagePos: (page - 1) * pageSize,
+    sessionId: Math.random().toString(36).slice(2, 4), xhsBrowserChannel: 'default',
+    ...(input.sort ? { sort: input.sort } : {}), ...(input.noteType ? { note_type: input.noteType } : {}),
+  }
+  const data = await xhsBwsPost(XHS_BWS_SEARCH_PATH, body, signal, fetchImpl)
+  if (!Array.isArray(data.items)) throw new Error('小红书公开搜索返回的数据格式不符')
+  const rawItems = data.items as Row[]
+  const notes = rawItems.filter(item => item.modelType === 'note' && item.note && typeof item.note === 'object' && !Array.isArray(item.note))
+    .map(item => item.note as Row).filter(note => !wantedType || note.type === wantedType)
+  const encrypted = [...new Set(notes.map(note => xhsGuestText(note.id)).filter(Boolean))]
+  for (let i = 0; i < encrypted.length; i += 4) {
+    const group = encrypted.slice(i, i + 4)
+    await Promise.all(group.map(async id => { await xhsDecryptGuestId(id, signal, fetchImpl) }))
+  }
+  const items = rawItems.flatMap(item => {
+    if (item.modelType !== 'note' || !item.note || typeof item.note !== 'object' || Array.isArray(item.note)) {
+      return [{ model_type: typeof item.modelType === 'string' ? item.modelType : 'other' }]
+    }
+    const note = item.note as Row
+    if (wantedType && note.type !== wantedType) return []
+    const id = xhsGuestIds.get(xhsGuestText(note.id))
+    if (!id) throw new Error('小红书公开搜索缺少笔记 ID，请刷新重试')
+    return [xhsGuestRow(note, id)]
+  })
+  return { code: 0, success: true, data: { items, has_more: rawItems.length >= pageSize } }
+}
+
 /** Append the per-note security token to the public link so reopening and refresh keep working. */
 export function xhsShareUrl(base: string, raw: Row): string {
   const token = typeof raw.xsec_token === 'string' ? raw.xsec_token : ''

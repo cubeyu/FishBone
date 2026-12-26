@@ -3,6 +3,7 @@ import { getLocale, messages } from '../i18n'
 export const discoveryDetailT = messages({
   details: ['详情', 'Details'],
   overview: ['概览', 'Overview'],
+  guestContent: ['内容', 'Content'],
   configure: ['自定义详情标签', 'Configure detail tabs'],
   close: ['关闭详情', 'Close details'],
   open: ['打开原链接', 'Open original'],
@@ -44,6 +45,7 @@ export const discoveryDetailT = messages({
   notFound: ['未找到字段 {field}', 'Field not found: {field}'],
   paused: ['此站点已停用', 'This site is disabled'],
   linkOnly: ['仅保存原始链接，暂无站点数据。', 'Only the link is saved. No site data is available.'],
+  guestDetailNote: ['未登录：显示公开搜索摘要；评论、作者资料等完整详情请登录后查看。', 'Not signed in: showing the public search summary. Sign in for comments, author details and the full note.'],
   id: ['对象 ID', 'Item ID'],
   repository: ['仓库信息', 'Repository'],
   repositoryId: ['仓库 ID', 'Repository ID'],

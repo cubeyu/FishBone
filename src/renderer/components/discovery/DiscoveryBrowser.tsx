@@ -6,14 +6,15 @@ import {
   IconRefresh, IconSearch, IconStar, IconStarFilled, IconTrash, IconX,
 } from '@tabler/icons-react'
 import type {
-  DiscoveryBrowserProps, DiscoveryEvent, DiscoveryGroup, DiscoveryItem, DiscoveryQuery, DiscoveryQueryFn,
-  DiscoveryParam, DiscoveryParamValues, DiscoveryPage, DiscoveryPageColumn, DiscoveryResult, DiscoveryRule, DiscoveryType,
+  DiscoveryBrowserProps, DiscoveryChart, DiscoveryEvent, DiscoveryGroup, DiscoveryItem, DiscoveryQuery, DiscoveryQueryFn,
+  DiscoveryParam, DiscoveryParamValues, DiscoveryPage, DiscoveryPageBlock, DiscoveryPageColumn, DiscoveryResult, DiscoveryRule, DiscoveryType,
 } from '../../../shared/discovery'
 import { getLocale } from '../../i18n'
 import { discoveryParamValue } from '../../../shared/discovery-params'
 import { discoveryPage, discoveryPageRequest } from '../../../shared/discovery-page'
 import { fieldLabel } from '../../messages/discoveryRules'
-import { SourcePageHeader, SourcePageToolbar, SourceCategoryControl, SourceChartControl, SourceLayoutControl } from './SourcePage'
+import { SourcePageHeader, SourceCategoryControl, SourceChartControl, SourceLayoutControl } from './SourcePage'
+import { blockTool, chartKeyOf, resolveDiscoveryBlocks } from '../../../shared/discovery-filters'
 import { AppleWorkspace } from './AppleWorkspace'
 import { ParamChoice } from './ParamChoice'
 import { useLocale } from '../../use-locale'
@@ -94,7 +95,7 @@ function ItemActions({ item, saved, enabled, groups, onOpen, onRefresh, mutate }
     { key: 'toggle', label, icon: <Primary size={15} />, hidden: noSubscription, disabled: busy, onSelect: toggle },
   ]
   if (saved) {
-    if (enabled && !saved.linkOnly) items.push({ key: 'refresh', label: t('refresh'), icon: <IconRefresh size={15} />, disabled: busy,
+    if (enabled && !saved.linkOnly && saved.raw?.guest !== true) items.push({ key: 'refresh', label: t('refresh'), icon: <IconRefresh size={15} />, disabled: busy,
       onSelect: () => run(() => onRefresh(saved)) })
     groups.forEach((group, index) => {
       const checked = groupIds.includes(group.id)
@@ -385,8 +386,8 @@ export function ParamControl({ param, value, onChange }: {
 // An adapter can supply native data operations, but it receives the same resolved page as every other source.
 const sourceAdapters = new Map([['apple', AppleWorkspace]])
 
-function sourceParams(rule: DiscoveryRule, values: DiscoveryParamValues, onChange: (name: string, value: string | string[]) => void, except?: string) {
-  const params = rule.params?.filter(param => param.name !== except)
+function sourceParams(rule: DiscoveryRule, values: DiscoveryParamValues, onChange: (name: string, value: string | string[]) => void, except?: string, hide?: string[]) {
+  const params = rule.params?.filter(param => param.name !== except && !hide?.includes(param.name))
   if (!params?.length) return null
   return <div className="db-params">
     {params.map(param => <ParamControl key={param.name} param={param} value={values[param.name]}
@@ -406,14 +407,15 @@ export function DiscoveryBrowser(props: DiscoveryBrowserProps & ParamProps & Acc
       paramControls={page.toolbar.includes('params') && sourceParams(source, paramValues, selectParam, 'country')} />
   }
   const key = JSON.stringify([view.kind, view.id, source?.version, source?.apiDomain, source?.charts, source?.categories,
-    source?.parser, source?.searchRequest, source?.params,
+    source?.parser, source?.searchRequest, source?.params, page?.blocks, page?.categories,
     page?.toolbar.filter(tool => ['params','search','charts','categories','filter','sort'].includes(tool)).sort()])
   return <BrowserPage key={key} {...props} source={source} page={page} />
 }
 
 function BrowserPage({ state, view, source, page, onView, onRefresh, onRule, onAdd, mutate, query, onOpen, paramValues, selectParam, accountControl, accountVersion, accountActive }: DiscoveryBrowserProps & ParamProps & AccountProps & { source?: DiscoveryRule; page?: DiscoveryPage }) {
+  const pageBlocks = page?.blocks ?? []
   const [layoutChoice, setLayout] = useState<Layout>()
-  const layout = (page && !page.toolbar.includes('layout') ? undefined : layoutChoice) ?? page?.layout ?? 'list'
+  const layout = (page && !pageBlocks.some(block => block.kind === 'utility' && block.tool === 'layout') ? undefined : layoutChoice) ?? page?.layout ?? 'list'
   const [sort, setSort] = useState<Sort>('newest')
   const [kind, setKind] = useState<DiscoveryType | 'all'>('all')
   const [filter, setFilter] = useState('')
@@ -427,20 +429,45 @@ function BrowserPage({ state, view, source, page, onView, onRefresh, onRule, onA
     if (accountVersionRef.current === accountVersion) return
     accountVersionRef.current = accountVersion
     if (request && (!request.chart || charts.some(c => c.label === request.chart))) {
-      void load({ ...request, page: 1, cursor: undefined })
+      const context = request.kind === 'search' ? 'search' : request.kind === 'tab' ? 'tab' : 'list'
+      void load({ ...request, page: 1, cursor: undefined, params: visibleParamValues(context, request.chart || activeChart) })
+    } else if (!request && charts.length) {
+      // Signing in on a guest-search view restores the default logged-in chart.
+      setText(''); setChartChoice(charts[0].label)
+      void load({ source: source!.id, kind: 'list', chart: charts[0].label, params: visibleParamValues('list', charts[0].label) })
     }
   }, [accountVersion])
   const scroller = useRef<HTMLDivElement>(null)
+  const xhsGuest = !!source && source.id === 'red' && !accountActive
   const group = state.groups.find(g => view.kind === 'group' && g.id === view.id)
   const updates = view.kind === 'updates'
   const watching = view.kind === 'watching'
-  const charts = source && page?.toolbar.includes('charts') ? source.charts.filter(c => c.enabled && discoveryPageRequest(source, c.request) && (!c.requiresAccount || accountActive)) : []
+  const hasViewBlock = pageBlocks.some(block => block.kind === 'filter' && block.filter.widget === 'view')
+  const charts = source && hasViewBlock
+    ? source.charts.filter(c => c.enabled && discoveryPageRequest(source, c.request) && (!c.requiresAccount || accountActive))
+    : []
   const tabCharts = charts.filter(c => !c.requiresAccount)
-  const canSearch = !!source && !!page?.toolbar.includes('search') && discoveryPageRequest(source, source.searchRequest)
-  const linkOnly = !!source && !discoveryPageRequest(source, source.request) && charts.length === 0 && !canSearch
   const activeChart = request?.chart || chartChoice || charts[0]?.label || ''
-  const categories = source && page?.toolbar.includes('categories') ? source.categories.filter(c => c.enabled && (!c.chart || c.chart === activeChart)
-    && (c.kind !== 'list' || discoveryPageRequest(source, c.request))) : []
+  const activeChartDef = source?.charts.find(chart => chart.label === activeChart)
+  const resolvedBlocks = resolveDiscoveryBlocks(pageBlocks, {
+    context: request?.kind === 'search' ? 'search' : request?.kind === 'tab' ? 'tab' : 'list',
+    chartKey: activeChartDef ? chartKeyOf(activeChartDef) : activeChart, chartLabel: activeChart, signedIn: !!accountActive,
+  })
+  const hasFilterBlock = (widget: 'view' | 'category' | 'search' | 'param' | 'local') =>
+    resolvedBlocks.some(block => block.kind === 'filter' && block.filter.widget === widget)
+  // Only currently visible param filters may affect the next request. Visibility is evaluated for the
+  // target context (e.g. search filters before the search request exists).
+  const visibleParamValues = (context: 'list' | 'search' | 'tab', chart = activeChart, values = paramValues): DiscoveryParamValues => {
+    const chartDef = source?.charts.find(item => item.label === chart)
+    const shown = resolveDiscoveryBlocks(pageBlocks, { context, chartKey: chartDef ? chartKeyOf(chartDef) : chart, chartLabel: chart, signedIn: !!accountActive })
+    const names = new Set(shown.flatMap(block => block.kind === 'filter' && block.filter.widget === 'param' ? [block.filter.ref] : []))
+    return Object.fromEntries(Object.entries(values).filter(([name]) => names.has(name))) as DiscoveryParamValues
+  }
+  const canSearch = !!source && hasFilterBlock('search') && discoveryPageRequest(source, source.searchRequest)
+  const linkOnly = !!source && !discoveryPageRequest(source, source.request) && charts.length === 0 && !canSearch
+  const categories = source && hasFilterBlock('category')
+    ? source.categories.filter(c => c.enabled && (!c.chart || c.chart === activeChart)
+      && (c.kind !== 'list' || discoveryPageRequest(source, c.request))) : []
   const byUid = useMemo(() => new Map(state.items.map(item => [item.uid, item])), [state.items])
   const names = new Map(state.rules.map(rule => [rule.id, discoveryLabel(rule.id, rule.name)]))
   const icons = new Map(state.rules.map(rule => [rule.id, rule.icon]))
@@ -484,7 +511,7 @@ function BrowserPage({ state, view, source, page, onView, onRefresh, onRule, onA
     if (!source || !charts.some(c => c.label === chart)) return
     setText('')
     setChartChoice(chart)
-    void load({ source: source.id, kind: 'list', chart, category: nextCategory || undefined, params: paramValues })
+    void load({ source: source.id, kind: 'list', chart, category: nextCategory || undefined, params: visibleParamValues('list', chart) })
   }
   const requestUnavailable = !!request?.chart && !charts.some(c => c.label === request.chart)
   useEffect(() => {
@@ -524,7 +551,7 @@ function BrowserPage({ state, view, source, page, onView, onRefresh, onRule, onA
   }
   const runSearch = () => {
     if (!keyword || !source || !canSearch) return
-    void load({ source: source.id, kind: 'search', chart: activeChart || undefined, keyword, category: category || undefined, params: paramValues })
+    void load({ source: source.id, kind: 'search', chart: activeChart || undefined, keyword, category: category || undefined, params: visibleParamValues('search', activeChart) })
   }
   const clearSearch = () => {
     setText('')
@@ -534,7 +561,8 @@ function BrowserPage({ state, view, source, page, onView, onRefresh, onRule, onA
   }
   const changeParam = (name: string, value: string | string[]) => {
     const next = selectParam(name, value)
-    if (request) void load({ ...request, page: 1, cursor: undefined, params: next })
+    const context = request?.kind === 'search' ? 'search' : request?.kind === 'tab' ? 'tab' : 'list'
+    if (request) void load({ ...request, page: 1, cursor: undefined, params: visibleParamValues(context, request.chart || activeChart, next) })
   }
   const selectCategory = (label: string) => {
     setCategory(label)
@@ -560,7 +588,7 @@ function BrowserPage({ state, view, source, page, onView, onRefresh, onRule, onA
     }))
   }
   const filterName = filters.find(f => f.key === filter)?.label
-  const searchHint = updates ? t('searchUpdates') : source ? !canSearch ? t('searchLocal') : source.type === 'repo' ? t('searchRepos') : t('searchSource') : t('search')
+  const searchHint = updates ? t('searchUpdates') : xhsGuest ? t('searchXhsGuest') : source ? !canSearch ? t('searchLocal') : source.type === 'repo' ? t('searchRepos') : t('searchSource') : t('search')
   const search = (
     <form className="db-search" role="search" onSubmit={e => { e.preventDefault(); runSearch() }}>
       <div className="task-search">
@@ -592,10 +620,45 @@ function BrowserPage({ state, view, source, page, onView, onRefresh, onRule, onA
   </div>
   const filtered = !!(needle || filter || kind !== 'all' || request)
   const noItems = !loading && !error && !(updates ? events.length : items.length)
-  const emptyTitle = filtered ? t('noMatch') : updates ? t('noUpdates') : watching ? t('noSubscriptions') : t('empty')
+  const guestSearchOnly = xhsGuest && !request
+  const emptyTitle = filtered ? t('noMatch') : updates ? t('noUpdates') : watching ? t('noSubscriptions') : guestSearchOnly ? t('xhsGuestTitle') : t('empty')
   const addLabel = linkOnly ? t('addLink') : t('add')
   const last = result?.fetchedAt || state.logs.find(entry => entry.ok && (!source || entry.source === source.id))?.at
-  const headerTools = page?.toolbar.filter(tool => tool === 'status' || tool === 'refresh') ?? []
+  const headerTools = resolvedBlocks.filter(block => block.kind === 'utility' && (block.tool === 'status' || block.tool === 'refresh'))
+    .map(block => (block as { kind: 'utility'; tool: 'status' | 'refresh' }).tool)
+  const isRowBlock = (block: DiscoveryPageBlock) => block.kind === 'filter' && (block.filter.zone === 'row'
+    || (block.filter.widget === 'category' && (block.filter.control ?? page?.categories) === 'tabs'))
+  const blockNode = (block: DiscoveryPageBlock): ReactNode => {
+    if (block.kind === 'utility') {
+      if (block.tool === 'status' || block.tool === 'refresh') return null
+      if (block.tool === 'layout') return layoutButton
+      if (block.tool === 'sort') return sortButton
+      return null
+    }
+    const filter = block.filter
+    if (filter.widget === 'view') return tabCharts.length ? <SourceChartControl value={request?.chart ?? ''} onChange={chooseChart} control={filter.control}
+      items={tabCharts.map(c => ({ value: c.label, label: discoveryLabel(source!.id, c.label) }))} /> : null
+    if (filter.widget === 'category') {
+      const style = filter.control === 'tabs' ? 'tabs' : filter.control && filter.control !== 'auto' ? 'menu' : page!.categories
+      return categories.length ? <SourceCategoryControl page={{ ...page!, categories: style }} value={category} onChange={selectCategory} allLabel={filter.allLabel}
+        items={categories.map(c => ({ value: c.label, label: c.label }))} /> : null
+    }
+    if (filter.widget === 'search') return search
+    if (filter.widget === 'local') return filterButton
+    if (filter.widget === 'param') {
+      const current = source?.params?.find(param => param.name === filter.ref)
+      if (!current) return null
+      const param = filter.label || filter.labelEn ? { ...current, ...(filter.label ? { label: filter.label } : {}), ...(filter.labelEn ? { labelEn: filter.labelEn } : {}) } : current
+      return <ParamControl key={param.name} param={param} value={paramValues[param.name]} onChange={value => changeParam(param.name, value)} />
+    }
+    return null
+  }
+  const renderedBlocks = resolvedBlocks.flatMap((block, index) => {
+    const node = blockNode(block)
+    return node ? [{ block, node, key: (block.kind === 'filter' ? block.filter.id : block.tool) + ':' + index }] : []
+  })
+  const rowBlocks = renderedBlocks.filter(({ block }) => isRowBlock(block))
+  const inlineBlocks = renderedBlocks.filter(({ block }) => !isRowBlock(block))
   const headerControls = headerTools.length
     ? headerTools.map(tool => <Fragment key={tool}>{tool === 'status' ? status : refreshButton}</Fragment>)
     : undefined
@@ -604,14 +667,12 @@ function BrowserPage({ state, view, source, page, onView, onRefresh, onRule, onA
       {source && page ? <>
         <SourcePageHeader rule={source} page={page}
           onEdit={() => onRule(source)} onAdd={onAdd} addLabel={addLabel} accountControl={accountMenu} controls={headerControls} />
-        <SourcePageToolbar page={page} className="db-tools" slots={{
-          params: sourceParams(source, paramValues, changeParam),
-          charts: tabCharts.length > 0 && <SourceChartControl value={request?.chart ?? ''} onChange={chooseChart}
-            items={tabCharts.map(c => ({ value: c.label, label: discoveryLabel(source.id, c.label) }))} />,
-          categories: categories.length > 0 && <SourceCategoryControl page={page} value={category} onChange={selectCategory}
-            items={categories.map(c => ({ value: c.label, label: c.label }))} />,
-          search, filter: filterButton, sort: sortButton, layout: layoutButton,
-        }} />
+        {inlineBlocks.length > 0 && <div className="source-tools db-tools">
+          {inlineBlocks.map(({ block, node, key }) => <div key={key} data-page-tool={blockTool(block)}>{node}</div>)}
+        </div>}
+        {rowBlocks.length > 0 && <div className="source-category-row" data-page-tool="categories">
+          {rowBlocks.map(({ node, key }) => <Fragment key={key}>{node}</Fragment>)}
+        </div>}
       </> : <>
         <header className="db-header">
           <h1 className="db-title"><span className="db-clip" title={title}>{title}</span><span className="db-count">{updates ? unread : items.length}</span></h1>
@@ -643,8 +704,10 @@ function BrowserPage({ state, view, source, page, onView, onRefresh, onRule, onA
         </div>}
         {noItems && <div className="db-empty">
           {source ? <span className="db-empty-source-icon" aria-hidden="true"><DiscoveryIcon source={source.id} icon={source.icon} size={40} /></span> : <IconInbox size={32} stroke={1.5} />}<strong>{emptyTitle}</strong>
+          {guestSearchOnly && <p className="db-empty-hint">{t('xhsGuestHint')}</p>}
           {filtered ? <button type="button" className="db-btn" onClick={clear}>{t('reset')}</button>
             : updates || watching || group ? <button type="button" className="db-btn" onClick={() => onView({ kind: 'library' })}>{t('browse')}</button>
+            : guestSearchOnly ? null
             : (!page || page.actions.includes('add')) && <button type="button" className="db-btn" onClick={onAdd}><IconPlus size={15} />{addLabel}</button>}
         </div>}
         {result?.next && !error && <button type="button" className="db-btn db-more" disabled={loading} onClick={more}>{loading ? t('loading') : t('next')}</button>}

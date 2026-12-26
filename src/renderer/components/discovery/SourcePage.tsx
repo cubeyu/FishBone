@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { IconAdjustmentsHorizontal, IconChevronDown, IconLayoutGrid, IconLayoutList, IconPlus } from '@tabler/icons-react'
-import type { DiscoveryPage, DiscoveryPageTool, DiscoveryRule } from '../../../shared/discovery'
+import type { DiscoveryFilterControl, DiscoveryPage, DiscoveryPageTool, DiscoveryRule } from '../../../shared/discovery'
 import { discoveryBrowserT as t, discoveryLabel } from '../../messages/discoveryBrowser'
 import { Dropdown } from '../common/Dropdown'
 import { DiscoveryIcon } from './DiscoveryIcon'
@@ -34,15 +34,21 @@ export function SourcePageHeader({ rule, page, onEdit, onAdd, addLabel, accountC
 
 type PageSlots = Partial<Record<DiscoveryPageTool, ReactNode>>
 
-export function SourcePageToolbar({ page, slots, className = '' }: { page: DiscoveryPage; slots: PageSlots; className?: string }) {
+export function SourcePageToolbar({ page, slots, className = '', zones }: {
+  page: DiscoveryPage; slots: PageSlots; className?: string; zones?: Partial<Record<DiscoveryPageTool, 'toolbar' | 'row'>>
+}) {
   const active = page.toolbar.filter(tool => slots[tool] != null && slots[tool] !== false)
-  const separate = page.categories === 'tabs' && active.includes('categories')
-  const inline = active.filter(tool => !separate || tool !== 'categories')
+  const rowTools = zones
+    ? active.filter(tool => zones[tool] === 'row')
+    : page.categories === 'tabs' && active.includes('categories') ? ['categories' as DiscoveryPageTool] : []
+  const inline = active.filter(tool => !rowTools.includes(tool))
   return <>
     {!!inline.length && <div className={`source-tools ${className}`}>
       {inline.map(tool => <div key={tool} data-page-tool={tool}>{slots[tool]}</div>)}
     </div>}
-    {separate && <div className="source-category-row" data-page-tool="categories">{slots.categories}</div>}
+    {!!rowTools.length && <div className="source-category-row">
+      {rowTools.map(tool => <div key={tool} data-page-tool={tool}>{slots[tool]}</div>)}
+    </div>}
   </>
 }
 
@@ -71,8 +77,8 @@ function ChoiceMenu({ items, value, onChange, categories }: ChoiceProps & { cate
   </button>} />
 }
 
-export function SourceCategoryControl({ page, items, value, onChange }: ChoiceProps & { page: DiscoveryPage }) {
-  const choices = [{ value: '', label: t('categories') }, ...items]
+export function SourceCategoryControl({ page, items, value, onChange, allLabel }: ChoiceProps & { page: DiscoveryPage; allLabel?: string }) {
+  const choices = [{ value: '', label: allLabel ?? t('categories') }, ...items]
   if (page.categories === 'menu') return <ChoiceMenu categories items={choices} value={value} onChange={onChange} />
   return <div className="apple-categories source-categories" role="group" aria-label={t('category')}>
     {choices.map(item => <button type="button" key={item.value} aria-pressed={value === item.value} onClick={() => onChange(item.value)}>
@@ -81,8 +87,8 @@ export function SourceCategoryControl({ page, items, value, onChange }: ChoicePr
   </div>
 }
 
-export function SourceChartControl({ items, value, onChange }: ChoiceProps) {
-  if (items.length > 4) return <ChoiceMenu items={items} value={value} onChange={onChange} />
+export function SourceChartControl({ items, value, onChange, control = 'auto' }: ChoiceProps & { control?: DiscoveryFilterControl }) {
+  if (control === 'select' || (control !== 'tabs' && items.length > 4)) return <ChoiceMenu items={items} value={value} onChange={onChange} />
   return <div className="sa-chart-tabs db-types" role="tablist" aria-label={t('charts')}>
     {items.map(item => <button key={item.value} type="button" role="tab" aria-selected={item.value === value} title={item.label}
       className={`sa-chart-tab${item.value === value ? ' active' : ''}`} onClick={() => onChange(item.value)}>

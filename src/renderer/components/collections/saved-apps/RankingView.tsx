@@ -8,9 +8,10 @@ import type {
   SavedAppChartEntry, SavedAppChartType, SavedAppImportItem, SavedAppSource, SavedAppSummary,
 } from '../../../../shared/saved-apps'
 import type {
-  DiscoveryCategory, DiscoveryChart, DiscoveryPage, DiscoveryParam, DiscoveryParamValues, DiscoveryQueryFn, DiscoveryRule,
+  DiscoveryCategory, DiscoveryChart, DiscoveryPage, DiscoveryPageTool, DiscoveryParam, DiscoveryParamValues, DiscoveryQueryFn, DiscoveryRule,
 } from '../../../../shared/discovery'
 import { SourceChartControl, SourcePageToolbar } from '../../discovery/SourcePage'
+import { blockTool, chartKeyOf, resolveDiscoveryBlocks } from '../../../../shared/discovery-filters'
 import { AppIcon } from './AppIcon'
 import { AppResults, RuleChartColumns, appColumns } from './RuleChartColumns'
 import { CountryPicker } from './CountryPicker'
@@ -50,6 +51,7 @@ export interface RankingOptions {
   country: string
   countryParam?: DiscoveryParam
   selectCountry: (code: string) => void
+  signedIn?: boolean
 }
 
 const emptyEntries: SavedAppChartEntry[] = []
@@ -73,6 +75,27 @@ export function RankingView({ header, options, layout, layoutControl, saved, onO
   const { input, setInput, composing, setComposing, submit, keyword, canSearch, enabled, key,
     result, error, loading, refreshing, refresh } = useRuleSearch(options, country, storedChart)
   const searching = !!keyword
+  const toolbarLayout = useMemo(() => {
+    if (!options?.page.blocks?.length) return { page: options?.page, zones: undefined as Partial<Record<DiscoveryPageTool, 'toolbar' | 'row'>> | undefined }
+    const shown = resolveDiscoveryBlocks(options.page.blocks, {
+      context: searching ? 'search' : 'list',
+      chartKey: options.active?.definition ? chartKeyOf(options.active.definition) : '', chartLabel: options.active?.label ?? '',
+      signedIn: options.signedIn,
+    })
+    const category = shown.find(block => block.kind === 'filter' && block.filter.widget === 'category')
+    const categories = category?.kind === 'filter' && category.filter.control
+      ? (category.filter.control === 'tabs' ? 'tabs' : 'menu') : options.page.categories
+    const zones: Partial<Record<DiscoveryPageTool, 'toolbar' | 'row'>> = {}
+    for (const block of shown) {
+      const tool = blockTool(block)
+      if (tool in zones) continue
+      const fallback = block.kind === 'filter' && block.filter.widget === 'category' && options.page.categories === 'tabs' ? 'row' : 'toolbar'
+      zones[tool] = block.kind === 'filter' ? block.filter.zone ?? fallback : 'toolbar'
+    }
+    return { page: { ...options.page, toolbar: [...new Set(shown.map(blockTool))], categories }, zones }
+  }, [options, searching])
+  const viewBlock = options?.page.blocks?.find(block => block.kind === 'filter' && block.filter.widget === 'view')
+  const viewControl = viewBlock?.kind === 'filter' ? viewBlock.filter.control : undefined
   const chart = options ? options.active?.chart : storedChart
   const ranked = !searching && !!chart && options?.category?.kind !== 'list'
   const chartKey = searching ? undefined : options ? options.active?.key : storedChart
@@ -269,7 +292,7 @@ export function RankingView({ header, options, layout, layoutControl, saved, onO
     </div>
   )
   const chartControl = charts.length > 0 && (
-    <SourceChartControl value={chartKey ?? ''}
+    <SourceChartControl value={chartKey ?? ''} control={viewControl}
       items={charts.map(row => ({ value: row.key, label: row.label, badge: row.chart === 'top-grossing' ? t('experiment') : undefined }))}
       onChange={key => {
         setInput('')
@@ -378,9 +401,9 @@ export function RankingView({ header, options, layout, layoutControl, saved, onO
         {header}
 
         {options ? (
-          <SourcePageToolbar page={options.page} className="sa-controls" slots={{
+          <SourcePageToolbar page={toolbarLayout.page ?? options.page} zones={toolbarLayout.zones} className="sa-controls" slots={{
             params: (countryControl || options.paramControls) && <>{countryControl}{options.paramControls}</>,
-            charts: chartControl, categories: enabled && !searching && options.categories, search: searchControl,
+            charts: chartControl, categories: enabled && options.categories, search: searchControl,
             status: statusControl, refresh: refreshControl, bulk: bulkControl, layout: layoutControl,
           }} />
         ) : (

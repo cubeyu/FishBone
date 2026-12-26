@@ -7,7 +7,8 @@ import { planRuleRequest, ruleOperation } from '../../shared/discovery-runtime'
 import { paramVariables, resolveDiscoveryParams } from '../../shared/discovery-params'
 import { checkGithubRequest, githubDetail, githubItem, githubPayload } from './github'
 import { publicJson, publicTarget } from './public-http'
-import { assertXhsPayload, checkXhsRequest, signXhsRequest, xhsImageUrl, xhsLinkToken, xhsNeedsSelfUserId, xhsRequestId, xhsSearchId, xhsSearchSource, xhsSelfUserId, xhsShareUrl } from './xiaohongshu'
+import { assertXhsPayload, checkXhsRequest, signXhsRequest, xhsGuestSearch, xhsImageUrl, xhsLinkToken, xhsNeedsSelfUserId, xhsRequestId, xhsSearchId, xhsSearchSource, xhsSelfUserId, xhsShareUrl } from './xiaohongshu'
+import { xhsGuestExplore } from './xiaohongshu-explore'
 import type { ResolvedDiscoveryAccount } from './accounts'
 
 type Row = Record<string, unknown>
@@ -121,7 +122,9 @@ function plan(rule: DiscoveryRule, q: DiscoveryQuery, authenticated = false): On
     if (!item || item.linkOnly || item.src !== rule.id || item.type !== rule.type || !item.id ||
         item.uid !== discoveryUid(rule.id, rule.type, item.id)) throw new Error('详情对象与来源不匹配')
     if (xhs && (typeof item.raw?.xsec_token !== 'string' || !item.raw.xsec_token)) {
-      throw new Error('该笔记缺少 xsec_token，请在搜索结果中重新打开它')
+      throw new Error(item.raw?.guest === true
+        ? '该笔记来自未登录搜索结果，缺少详情凭证；请登录后在搜索中重新打开它'
+        : '该笔记缺少 xsec_token，请在搜索结果中重新打开它')
     }
     Object.assign(vars, github ? githubDetail(item) : publicDetail(item))
   }
@@ -258,21 +261,42 @@ export async function queryDiscovery(rule: DiscoveryRule, q: DiscoveryQuery, sig
   if (!('target' in request)) return { items: [request] }
   let data: unknown, headers: Headers
   if (request.xhs) {
-    if (!account) throw new Error('该来源需要登录账号，请先在来源页添加账号')
-    if (xhsNeedsSelfUserId(request.target.pathname)) {
-      const userId = await xhsSelfUserId(account.credential, fetchImpl, signal)
-      request.target.searchParams.set('user_id', userId)
+    if (account && q.kind === 'list' && request.category?.value && request.request.path === '/api/sns/web/v1/homefeed') {
+      request.body = { ...(request.body ?? {}), category: request.category.value }
     }
-    const signed = signXhsRequest(request.target, request.request.method, request.body, account.credential)
-    const result = await publicJson(request.target, signal, fetchImpl, signed.headers, { method: signed.method, body: signed.body, site: '小红书' })
-    data = result.data; headers = result.headers
-    assertXhsPayload(data)
-    const envelope = data as Row
-    const inner = envelope.data
-    if (inner && typeof inner === 'object' && !Array.isArray(inner)) {
-      const body = inner as Row
-      if ((q.kind === 'list' || q.kind === 'search') && !Array.isArray(body.items)) body.items = []
-      if (q.kind === 'tab' && request.tab?.kind === 'comments' && !Array.isArray(body.comments)) body.comments = []
+    if (!account) {
+      if (q.kind === 'search') {
+        const body = request.body ?? {}
+        data = await xhsGuestSearch({
+          keyword: q.keyword?.trim() ?? '',
+          page: request.page,
+          pageSize: request.size,
+          searchId: typeof body.search_id === 'string' ? body.search_id : xhsSearchId(),
+          // The anonymous browser gateway ignores sort; do not forward a hidden default.
+          noteType: body.note_type == null ? undefined : String(body.note_type),
+        }, signal, fetchImpl)
+      } else if (q.kind === 'list' && request.target.pathname === '/api/sns/web/v1/homefeed') {
+        data = await xhsGuestExplore(signal, fetchImpl, request.category?.value, q.page ?? 1)
+      } else {
+        throw new Error('未登录时只能查看小红书匿名推荐或搜索公开笔记；详情和账号模块请先登录小红书账号')
+      }
+      headers = new Headers()
+    } else {
+      if (xhsNeedsSelfUserId(request.target.pathname)) {
+        const userId = await xhsSelfUserId(account.credential, fetchImpl, signal)
+        request.target.searchParams.set('user_id', userId)
+      }
+      const signed = signXhsRequest(request.target, request.request.method, request.body, account.credential)
+      const result = await publicJson(request.target, signal, fetchImpl, signed.headers, { method: signed.method, body: signed.body, site: '小红书' })
+      data = result.data; headers = result.headers
+      assertXhsPayload(data)
+      const envelope = data as Row
+      const inner = envelope.data
+      if (inner && typeof inner === 'object' && !Array.isArray(inner)) {
+        const body = inner as Row
+        if ((q.kind === 'list' || q.kind === 'search') && !Array.isArray(body.items)) body.items = []
+        if (q.kind === 'tab' && request.tab?.kind === 'comments' && !Array.isArray(body.comments)) body.comments = []
+      }
     }
   } else {
     const accountHeaders = accountRequestHeaders(rule, request.target, account)
@@ -302,6 +326,8 @@ export async function queryDiscovery(rule: DiscoveryRule, q: DiscoveryQuery, sig
 }
 
 export function filterCategory(rule: DiscoveryRule, result: DiscoveryItem[], request: DiscoveryRequest, category?: DiscoveryCategory) {
+  // Xiaohongshu channel categories select a server-side feed; their label must not be applied as a field filter.
+  if (rule.id === 'red' && category) return result
   const serverFilter = (rule.id === 'github' && category?.field === 'lang') ||
     JSON.stringify([request.path, request.query]).includes('{category}')
   if (category && (!serverFilter || category.parser)) {

@@ -37,6 +37,20 @@ function present(value: unknown) {
   return value !== undefined && value !== null && value !== '' && (!Array.isArray(value) || value.length > 0)
 }
 
+function guestArticleRow(item: DiscoveryItem): Row {
+  const card = item.raw?.note_card && typeof item.raw.note_card === 'object' ? item.raw.note_card as Row : {}
+  const user = card.user && typeof card.user === 'object' ? card.user as Row : {}
+  const info = card.interact_info && typeof card.interact_info === 'object' ? card.interact_info as Row : {}
+  const cover = card.cover && typeof card.cover === 'object' ? card.cover as Row : {}
+  const time = Number(card.time)
+  return {
+    title: card.title, content: card.desc, author: user.nickname, authorAvatar: user.avatar,
+    tags: card.tag_list, images: card.image_list, poster: cover.url_default, type: card.type,
+    likes: info.liked_count, collects: info.collected_count, comments: info.comment_count, shares: info.share_count,
+    ...(Number.isFinite(time) && time > 0 ? { date: new Date(time * 1000).toLocaleString() } : {}),
+  }
+}
+
 function text(value: unknown): string {
   if (value == null) return ''
   return typeof value === 'object' ? JSON.stringify(value, null, 2) : String(value)
@@ -256,6 +270,10 @@ function localContent(item: DiscoveryItem, tab: DiscoveryTab) {
 export function DiscoveryTabContent({ item, tab, query }: TabProps) {
   useLocale()
   if (!visibleDiscoveryTab(tab, item)) return null
+  if (item.raw?.guest === true) return <div className="dd-content">
+    <p className="dd-guest-note">{t('guestDetailNote')}</p>
+    {tab.kind === 'article' && <DiscoveryArticle item={item} row={guestArticleRow(item)} />}
+  </div>
   const key = JSON.stringify([item.uid, item.country, tab.label, tab.kind, tab.path, tab.request, { ...tab.parser, sample: undefined }])
   return <div className="dd-content">
     {item.linkOnly ? <p className="dd-meta">{t('linkOnly')}</p>
@@ -308,7 +326,10 @@ function ItemDrawer({ item: preview, rule, state, mutate, query, onClose, onRule
   const item = saved ?? preview
   const { width, resizing, startResize } = useDrawerResize({ storageKey: 'fb.discoveryDrawerWidth', defaultWidth: 580 })
   const sourceName = discoveryLabel(rule.id, rule.name)
-  const tabs = rule.tabs.filter(tab => visibleDiscoveryTab(tab, item))
+  const guest = item.raw?.guest === true
+  const tabs: DiscoveryTab[] = guest
+    ? [{ label: t('guestContent'), kind: 'article', path: '', field: '', enabled: true }]
+    : rule.tabs.filter(tab => visibleDiscoveryTab(tab, item))
   if (!tabs.length) tabs.push({ kind: 'overview', label: t('overview'), path: '', field: '', enabled: true })
   const stacked = rule.page?.detailLayout === 'stack'
   const articleDetail = tabs.some(tab => tab.kind === 'article')
@@ -318,7 +339,7 @@ function ItemDrawer({ item: preview, rule, state, mutate, query, onClose, onRule
   const [draft, setDraft] = useState<{ note?: string; tags?: string }>({})
   const tags = item.tags?.join(', ') ?? ''
   const dirty = (draft.tags ?? tags) !== tags || (draft.note ?? item.note ?? '') !== (item.note ?? '')
-  const href = webLink(item.url)
+  const href = guest ? '' : webLink(item.url)
   const groupIds = item.groupIds ?? []
   const scroll = useRef<HTMLDivElement>(null)
   const [cacheView, setCacheView] = useState<DiscoveryCacheView | null>(null)
@@ -433,7 +454,7 @@ function ItemDrawer({ item: preview, rule, state, mutate, query, onClose, onRule
     </div>
     <footer className="dd-line dd-foot">
       {href && <Link url={href}>{t('open')}</Link>}
-      {rule.enabled && !item.linkOnly && <button className="dd-tool" title={t('refresh')} aria-label={t('refresh')} disabled={busy}
+      {rule.enabled && !item.linkOnly && !guest && <button className="dd-tool" title={t('refresh')} aria-label={t('refresh')} disabled={busy}
         onClick={() => void run(() => onRefresh(item))}><IconRefresh size={17} /></button>}
       <span className="dd-grow" />
       {cacheView && <CacheFooterButton view={cacheView} actions={cacheActions} />}

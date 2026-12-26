@@ -206,6 +206,48 @@ test('service: requiresAccount chart is blocked without login and uses the activ
   } finally { service.close(); db.close?.() }
 })
 
+test('service: XHS guest search stays anonymous, then signed search uses the active account', async () => {
+  const ctx = fixture()
+  const db = new ProjectDatabase(':memory:')
+  const accounts = ctx.newStore()
+  const calls = []
+  const guest = { modelType: 'note', note: { id: 'enc-guest', title: '免登录公开搜索', desc: '公开摘要', type: 'normal', likedCount: '8', collectedCount: '2', commentsCount: '1', timestamp: 1767225600,
+    imagesList: [{ url: 'http://sns-webpic-qc.xhscdn.com/a.png', urlSizeLarge: 'http://sns-webpic-qc.xhscdn.com/a.png', width: 360, height: 480 }], user: { nickname: '公开作者', images: 'https://sns-avatar-qc.xhscdn.com/a.png' } } }
+  const signed = { id: '69df23e200000000230121a6', model_type: 'note', xsec_token: 'signed-token', xsec_source: 'pc_search', note_card: { title: '登录后搜索', display_title: '登录后搜索', desc: '签名摘要', type: 'normal', user: { nickname: '登录作者' }, interact_info: { liked_count: '9' }, cover: { url_default: 'http://sns-webpic-qc.xhscdn.com/b.png', width: 360, height: 480 } } }
+  const signedRec = { ...signed, id: '6aeeaa370000000006021a58', note_card: { ...signed.note_card, title: '登录后推荐', display_title: '登录后推荐' } }
+  const exploreHtml = '<!doctype html><script>window.__INITIAL_STATE__=' + JSON.stringify({ feed: { feeds: [{ id: '6aeeaa370000000006021a58', modelType: 'note', xsecToken: 'explore-token', noteCard: { type: 'normal', displayTitle: '匿名推荐', user: { nickname: '推荐作者' }, interactInfo: { likedCount: '77' }, cover: { width: 360, height: 480, urlDefault: 'http://sns-webpic-qc.xhscdn.com/r.png' } } }] } }) + ';</script>'
+  const fetchImpl = async (url, init) => {
+    const target = new URL(String(url)); calls.push(target.hostname + target.pathname)
+    if (target.hostname === 'www.xiaohongshu.com' && target.pathname === '/explore') return new Response(exploreHtml, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } })
+    if (target.hostname === 'edith.xiaohongshu.com' && target.pathname === '/api/sns/web/v1/homefeed') return jsonResponse({ code: 0, success: true, data: { items: [signedRec], cursor_score: '' } })
+    if (target.hostname === 'bws.xiaohongshu.com' && target.pathname === '/api/growth/browser/search/result') return jsonResponse({ code: 0, success: true, data: { items: [guest] } })
+    if (target.hostname === 'bws.xiaohongshu.com' && target.pathname === '/api/growth/resource/decrypt') return jsonResponse({ code: 0, success: true, data: { resourceId: '69df23e200000000230121a6' } })
+    if (target.hostname === 'edith.xiaohongshu.com' && target.pathname === '/api/sns/web/v1/search/notes') return jsonResponse({ code: 0, success: true, data: { items: [signed], has_more: false } })
+    throw new Error('unexpected ' + target.href)
+  }
+  const service = new DiscoveryService(db, { list: () => [] }, { accounts, fetchImpl, confirmHost: async () => true, now: ctx.now })
+  try {
+    const guestRec = await service.query({ source: 'red', kind: 'list', chart: '推荐' })
+    assert.equal(guestRec.items[0].title, '匿名推荐')
+    assert.equal(guestRec.items[0].raw.guest, true)
+    assert.ok(calls.includes('www.xiaohongshu.com/explore'), 'guest recommendation reads the anonymous explore page')
+    await assert.rejects(() => service.query({ source: 'red', kind: 'list', chart: '我的收藏' }), /需要先登录账号/)
+    const guestResult = await service.query({ source: 'red', kind: 'search', keyword: '设计' })
+    assert.equal(guestResult.items[0].title, '免登录公开搜索')
+    assert.equal(guestResult.items[0].raw.guest, true)
+    assert.ok(calls.includes('bws.xiaohongshu.com/api/growth/browser/search/result'))
+    await service.saveAccount({ channel: 'red', name: '小红书账号', kind: 'cookie', value: 'a1=abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqr; web_session=signed-session' })
+    const signedRec = await service.query({ source: 'red', kind: 'list', chart: '推荐' })
+    assert.equal(signedRec.items[0].title, '登录后推荐')
+    assert.equal(calls.filter(call => call === 'edith.xiaohongshu.com/api/sns/web/v1/homefeed').length, 1, 'active account switches recommendation back to the signed homefeed')
+    const signedResult = await service.query({ source: 'red', kind: 'search', keyword: '设计' })
+    assert.equal(signedResult.items[0].title, '登录后搜索')
+    assert.equal(signedResult.items[0].raw.xsec_token, 'signed-token')
+    assert.equal(calls.filter(call => call === 'edith.xiaohongshu.com/api/sns/web/v1/search/notes').length, 1)
+    assert.equal(calls.filter(call => call === 'bws.xiaohongshu.com/api/growth/browser/search/result').length, 1, 'active account switches search back to the signed API')
+  } finally { service.close(); db.close?.() }
+})
+
 test('service: XHS account module pages stay cached past TTL until manual refresh', async () => {
   const ctx = fixture()
   const db = new ProjectDatabase(':memory:')

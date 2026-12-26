@@ -1,5 +1,6 @@
-import type { DiscoveryPage, DiscoveryPageTool, DiscoveryRequest, DiscoveryRule } from './discovery'
+import type { DiscoveryPage, DiscoveryPageBlock, DiscoveryPageTool, DiscoveryRequest, DiscoveryRule } from './discovery'
 import { checkData, choice, object, reserved, text, type Dict } from './discovery-parser'
+import { applyDefaultXhsBlockLayout, blockTool, blocksFromToolbar, cleanDiscoveryBlocks, toolbarFromBlocks, withMissingParamBlocks } from './discovery-filters'
 
 const actionKinds = ['configure', 'add'] as const
 const tools = ['params', 'charts', 'categories', 'search', 'status', 'refresh', 'bulk', 'filter', 'sort', 'layout'] as const
@@ -20,10 +21,10 @@ export function defaultDiscoveryPage(rule: DiscoveryRule): DiscoveryPage {
     ? ['rank', 'title', 'category', 'rating', 'price', 'actions']
     : rule.id === 'red' ? ['title', 'author', 'metric', 'category', 'actions']
       : ['title', 'category', 'metric', 'tags', 'updatedAt', 'actions']
-  return {
+  const page: DiscoveryPage = {
     actions: [...actionKinds],
     toolbar: linkOnly(rule) ? ['search', 'sort', 'layout'] : tools.filter(tool => tool !== (apple ? 'layout' : 'bulk')),
-    categories: apple ? 'tabs' : 'menu',
+    categories: apple || rule.id === 'red' ? 'tabs' : 'menu',
     layout: rule.id === 'red' ? 'grid' : 'list',
     detailLayout: 'tabs',
     columns: fields.map(field => {
@@ -34,6 +35,9 @@ export function defaultDiscoveryPage(rule: DiscoveryRule): DiscoveryPage {
       return { field }
     }),
   }
+  page.blocks = blocksFromToolbar(rule, page)
+  page.toolbar = toolbarFromBlocks(page.blocks)
+  return page
 }
 
 function labels(row: Dict) {
@@ -76,10 +80,21 @@ export function cleanDiscoveryPage(value: unknown, rule: DiscoveryRule): Discove
     return { field, ...labels(row) }
   })
   if (!columns.some(col => col.field === 'title')) throw Error('结果列必须包含标题')
+  const categories = choice(page.categories, ['tabs', 'menu'], '分类展示方式')
+  const legacyToolbar = selection(page.toolbar, tools, '工具栏项目')
+  let blocks: DiscoveryPageBlock[], toolbar: DiscoveryPageTool[]
+  if (stored.blocks !== undefined) {
+    blocks = applyDefaultXhsBlockLayout(rule, cleanDiscoveryBlocks(stored.blocks, rule))
+    toolbar = toolbarFromBlocks(blocks)
+  } else {
+    blocks = applyDefaultXhsBlockLayout(rule, blocksFromToolbar(rule, { toolbar: legacyToolbar, categories }))
+    toolbar = toolbarFromBlocks(blocks)
+  }
   return {
     actions: selection(page.actions, actionKinds, '页面操作'),
-    toolbar: selection(page.toolbar, tools, '工具栏项目'),
-    categories: choice(page.categories, ['tabs', 'menu'], '分类展示方式'),
+    toolbar,
+    blocks,
+    categories,
     layout: choice(page.layout, ['list', 'grid'], '结果布局'),
     detailLayout: choice(page.detailLayout, ['tabs', 'stack'], '详情布局'),
     columns: distinct(columns, row => row.field, '结果列'),
@@ -135,9 +150,11 @@ export function discoveryPage(rule: DiscoveryRule): DiscoveryPage {
   }
   const fields = new Set(discoveryPageFields(rule))
   if (!supported.charts) fields.delete('rank')
+  const blocks = (page.blocks ?? []).filter(block => block.enabled !== false && (block.kind === 'utility' ? supported[block.tool as DiscoveryPageTool] : supported[blockTool(block)]))
   return {
     ...page,
     toolbar: page.toolbar.filter(tool => supported[tool]),
+    blocks,
     columns: page.columns.filter(column => fields.has(column.field)),
   }
 }

@@ -267,9 +267,14 @@ export class DiscoveryService {
       // XHS account modules (saved / liked / albums) are manually paged and should not refetch on re-entry.
       // Keep their page results cached until the user explicitly refreshes (force), then invalidate old pages.
       const accountModule = rule.id === 'red' && q.kind === 'list' && operation?.chart?.requiresAccount === true
-      // Credentials belong only to account-scoped requests. Public charts, search and public details stay anonymous.
+        && operation.chart.request?.path !== '/api/sns/web/v1/homefeed'
+      // Credentials belong only to account-scoped requests. Xiaohongshu still uses an
+      // active account for every signed request (search tokens, details, homefeed and
+      // account modules); without one, public search falls back to the anonymous gateway.
+      const xhsSigned = rule.id === 'red' && !!this.accounts?.activeFor(rule.id)
       const accountScoped = !native && (
         !!rule.auth?.required || operation?.chart?.requiresAccount === true
+        || xhsSigned
         || !!q.accountId || !!q.capability
         || (q.kind === 'tab' && rule.id === 'github' && q.item?.raw?.private === true)
       )

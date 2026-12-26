@@ -110,17 +110,55 @@ function upgradeGithubRule(rule: DiscoveryRule, preset: DiscoveryRule): Discover
   return { ...rule, recipeVersion: 3, charts: [...rule.charts, ...additions] }
 }
 
+function optionalAuth(auth: DiscoveryRule['auth']): DiscoveryRule['auth'] {
+  if (!auth || !auth.required) return auth
+  const { required: _required, ...rest } = auth
+  return rest
+}
+
+function withXhsNoteType(rule: DiscoveryRule, preset: DiscoveryRule): DiscoveryRule {
+  if (rule.params?.some(param => param.name === 'noteType')) return rule
+  const noteType = preset.params?.find(param => param.name === 'noteType')
+  if (!noteType) return rule
+  // v3/v4 rules saved before the type filter inherit the new first param, keeping a customized sort.
+  return { ...rule, params: rule.params ? [noteType, ...rule.params] : preset.params }
+}
+
+function withXhsChannels(rule: DiscoveryRule, preset: DiscoveryRule): DiscoveryRule {
+  const channels = preset.categories.filter(category => category.chart === '推荐')
+  if (!channels.length) return rule
+  const existing = new Set(rule.categories.map(category => `${category.chart ?? ''}\u0000${category.label}`))
+  const missing = channels.filter(category => !existing.has(`${category.chart ?? ''}\u0000${category.label}`))
+  return missing.length ? { ...rule, categories: [...rule.categories, ...missing] } : rule
+}
+
+function withoutXhsHomefeedLogin(rule: DiscoveryRule): DiscoveryRule {
+  let changed = false
+  const charts = rule.charts.map(chart => {
+    if (!chart.requiresAccount || chart.request?.path !== '/api/sns/web/v1/homefeed') return chart
+    changed = true
+    const { requiresAccount: _requiresAccount, ...rest } = chart
+    return rest as DiscoveryChart
+  })
+  return changed ? { ...rule, charts } : rule
+}
+
 // The old Xiaohongshu rule was a link-only placeholder backed by a fictional brand endpoint.
-// Replace only an untouched placeholder; an edited rule is left alone for the user to review.
+// Replace only an untouched placeholder; an edited rule is left alone apart from no longer making login mandatory.
 function upgradeRedRule(rule: DiscoveryRule, preset: DiscoveryRule): DiscoveryRule {
   if ((rule.recipeVersion ?? 0) < 3) {
     const placeholder = rule.apiDomain === 'adapi.xiaohongshu.com' || rule.request?.path === '/api/open/pgy/note/post/data'
-    if (!placeholder) return rule
+    if (!placeholder) {
+      const auth = optionalAuth(rule.auth)
+      const next = auth === rule.auth ? rule : { ...rule, ...(auth ? { auth } : {}) }
+      return withXhsChannels(withXhsNoteType(next, preset), preset)
+    }
     return { ...preset, enabled: rule.enabled, ...(rule.icon ? { icon: rule.icon } : {}) }
   }
+  if ((rule.recipeVersion ?? 0) >= 4) return withXhsChannels(withXhsNoteType(withoutXhsHomefeedLogin(rule), preset), preset)
   // Older saved Xiaohongshu rules predate the account modules. Normalize their paging
-  // defaults without bumping recipeVersion so existing page caches stay valid.
-  const charts = rule.charts.map(chart => {
+  // defaults without invalidating existing account-module caches.
+  let charts = rule.charts.map(chart => {
     if (!chart.requiresAccount) return chart
     let next = chart
     if (next.limit < 5000) next = { ...next, limit: 5000 }
@@ -133,7 +171,10 @@ function upgradeRedRule(rule: DiscoveryRule, preset: DiscoveryRule): DiscoveryRu
     }
     return next
   })
-  return charts.every((chart, index) => chart === rule.charts[index]) ? rule : { ...rule, charts }
+  // Recipe v4: ordinary browsing no longer requires an account. Both the recommendation
+  // list and search fall back to anonymous public entry points when signed out.
+  const auth = optionalAuth(rule.auth)
+  return withXhsChannels(withXhsNoteType(withoutXhsHomefeedLogin({ ...rule, recipeVersion: 4, charts, ...(auth ? { auth } : {}) }), preset), preset)
 }
 
 // V2 stored descriptive Apple examples that were never used online. Upgrade known defaults only.

@@ -19,6 +19,7 @@ const tab = (label: string, kind: DiscoveryTabKind, request?: DiscoveryRequest, 
 const chart = (label: string, mode: DiscoveryChart['mode'], request: DiscoveryRequest, mapping?: DiscoveryParser, apiDomain?: string): DiscoveryChart => ({
   label, mode, enabled: true, limit: 100, path: request.path, request, parser: mapping, apiDomain,
 })
+const keyedChart = (key: string, chart: DiscoveryChart): DiscoveryChart => ({ ...chart, chartKey: key })
 const category = (label: string, value = label, key = 'category', param = value): DiscoveryCategory => ({ label, field: key, value, param, enabled: true })
 const chartCategories = (charts: DiscoveryChart[], categories: DiscoveryCategory[]): DiscoveryCategory[] =>
   charts.flatMap(chart => categories.map(row => ({ ...row, chart: chart.label })))
@@ -47,7 +48,7 @@ const xhsHomefeedRequest = (): DiscoveryRequest => ({
 })
 const xhsSearchRequest = (): DiscoveryRequest => ({
   method: 'POST', path: '/api/sns/web/v1/search/notes',
-  body: { keyword: '{keyword}', page: '{page}', page_size: '{limit}', search_id: '{searchId}', sort: '{sort}', note_type: 0, ext_flags: [], geo: '', image_formats: ['jpg', 'webp', 'avif'] },
+  body: { keyword: '{keyword}', page: '{page}', page_size: '{limit}', search_id: '{searchId}', sort: '{sort}', note_type: '{noteType}', ext_flags: [], geo: '', image_formats: ['jpg', 'webp', 'avif'] },
   pagination: { kind: 'page', pageKey: 'page', sizeKey: 'page_size', size: 20, nextPath: 'data.has_more' },
 })
 const xhsCommentRequest = (): DiscoveryRequest => ({ method: 'GET', path: '/api/sns/web/v2/comment/page', query: { note_id: '{id}', cursor: '', top_comment_id: '', xsec_token: '{detail.xsec_token}' } })
@@ -135,7 +136,7 @@ export function discoveryPresets(): DiscoveryRule[] {
   const base = { version: '1.0.0', enabled: true, interval: 'manual', recipeVersion: 2 }
   const appleFeedParser = () => ({ ...parser('feed.results', field('id','id',true), field('title','name',true), field('author','artistName'), field('category','genres[0].name'), field('releaseDate','releaseDate'), field('url','url')), sample: { feed: { results: [{ id:'6448311069', name:'ChatGPT', artistName:'OpenAI', genres:[{ name:'Productivity' }], releaseDate:'2026-01-02', url:'https://apps.apple.com/us/app/chatgpt/id6448311069' }] } } })
   const appleLegacyParser = () => ({ ...parser('feed.entry', field('id','id.attributes.im:id',true), field('title','im:name.label',true), field('author','im:artist.label'), field('category','category.attributes.label'), field('releaseDate','im:releaseDate.label'), field('url','link[0].attributes.href')), sample: { feed: { entry: [{ 'im:name':{ label:'ChatGPT' }, 'im:artist':{ label:'OpenAI' }, id:{ attributes:{ 'im:id':'6448311069' } }, category:{ attributes:{ label:'Productivity' } }, 'im:releaseDate':{ label:'2026-01-02T00:00:00-07:00' }, link:[{ attributes:{ rel:'alternate', href:'https://apps.apple.com/us/app/chatgpt/id6448311069' } }] }] } } })
-  const appleCharts = [chart('免费榜','free',get('/api/v2/{country}/apps/top-free/100/apps.json'),appleFeedParser(),'rss.marketingtools.apple.com'),chart('付费榜','paid',get('/api/v2/{country}/apps/top-paid/100/apps.json'),appleFeedParser(),'rss.marketingtools.apple.com'),chart('畅销榜','count',get('/{country}/rss/topgrossingapplications/limit=100/json'),appleLegacyParser(),'itunes.apple.com')]
+  const appleCharts = [keyedChart('top-free', chart('免费榜','free',get('/api/v2/{country}/apps/top-free/100/apps.json'),appleFeedParser(),'rss.marketingtools.apple.com')),keyedChart('top-paid', chart('付费榜','paid',get('/api/v2/{country}/apps/top-paid/100/apps.json'),appleFeedParser(),'rss.marketingtools.apple.com')),keyedChart('top-grossing', chart('畅销榜','count',get('/{country}/rss/topgrossingapplications/limit=100/json'),appleLegacyParser(),'itunes.apple.com'))]
   const appleCategories = [['效率','Productivity','6007'],['工具','Utilities','6002'],['娱乐','Entertainment','6016'],['摄影与录像','Photo & Video','6008'],['教育','Education','6017'],['游戏','Games','6014'],['图形与设计','Graphics & Design','6027']].map(([label,value,param])=>category(label,value,'category',param))
   const applePinned = new Set<string>(APP_STORE_PINNED_COUNTRIES)
   const appleCountryParam = {
@@ -159,10 +160,10 @@ export function discoveryPresets(): DiscoveryRule[] {
     categories:chartCategories(appleCharts, appleCategories),
     tabs:[tab('概览','overview'),tab('多国对比','compare'),tab('榜单','ranking'),{ ...tab('评价','reviews',appleReviewsRequest,appleReviewsParser()), apiDomain:'apps.apple.com' },{ ...tab('版本','versions',appleVersionsRequest,appleVersionsParser()), apiDomain:'apps.apple.com' },tab('收入','revenue')],
   }
-  const githubCharts = [chart('热门仓库','metric',repoPage(ghSearch,{q:'stars:>10000',sort:'stars',order:'desc'}),{...parser('items',...repositoryFields()),dedupeKey:'id'}),chart('最近更新','recent',repoPage(ghSearch,{q:'stars:>100',sort:'updated',order:'desc'}),{...parser('items',...repositoryFields()),dedupeKey:'id'})]
+  const githubCharts = [keyedChart('trending', chart('热门仓库','metric',repoPage(ghSearch,{q:'stars:>10000',sort:'stars',order:'desc'}),{...parser('items',...repositoryFields()),dedupeKey:'id'})),keyedChart('recent', chart('最近更新','recent',repoPage(ghSearch,{q:'stars:>100',sort:'updated',order:'desc'}),{...parser('items',...repositoryFields()),dedupeKey:'id'}))]
   const githubAccountCharts = [
-    { ...chart('我的 Star','recent',repoPage('/user/starred',{sort:'updated',direction:'desc'}),{...parser('$',...repositoryFields()),dedupeKey:'id',sample:[repoSample]}), requiresAccount: true },
-    { ...chart('我的项目','recent',repoPage('/user/repos',{affiliation:'owner',visibility:'all',sort:'updated',direction:'desc'}),{...parser('$',...repositoryFields()),dedupeKey:'id',sample:[repoSample]}), requiresAccount: true },
+    { ...keyedChart('stars', chart('我的 Star','recent',repoPage('/user/starred',{sort:'updated',direction:'desc'}),{...parser('$',...repositoryFields()),dedupeKey:'id',sample:[repoSample]})), requiresAccount: true },
+    { ...keyedChart('repos', chart('我的项目','recent',repoPage('/user/repos',{affiliation:'owner',visibility:'all',sort:'updated',direction:'desc'}),{...parser('$',...repositoryFields()),dedupeKey:'id',sample:[repoSample]})), requiresAccount: true },
   ]
   const githubCategories = ['TypeScript','JavaScript','Swift','Rust','Python','Go'].map(lang=>category(lang,lang,'lang'))
   const github: DiscoveryRule = {
@@ -178,23 +179,32 @@ export function discoveryPresets(): DiscoveryRule[] {
     request:get('/store/apps/details',{id:'{id}'}),map:{title:'title',author:'author',metric:'rating'},sample:{id:'com.duolingo',title:'Duolingo',author:'Duolingo, Inc.',rating:4.7},
     charts:[],categories:[],tabs:[tab('概览','overview'),tab('评价','reviews'),tab('版本','versions')],
   }
+  const xhsChannelCategories: DiscoveryCategory[] = [
+    ['穿搭','homefeed.fashion_v3'], ['美食','homefeed.food_v3'], ['彩妆','homefeed.cosmetics_v3'], ['影视','homefeed.movie_and_tv_v3'],
+    ['职场','homefeed.career_v3'], ['情感','homefeed.love_v3'], ['家居','homefeed.household_product_v3'], ['游戏','homefeed.gaming_v3'],
+    ['旅行','homefeed.travel_v3'], ['健身','homefeed.fitness_v3'], ['视频','homefeed.video_v3'],
+  ].map(([label, value]) => ({ ...category(label, value, 'category', 'channel'), chart: '推荐' }))
   const red: DiscoveryRule = {
-    ...base, recipeVersion:3, id:'red', name:'小红书', type:'note', domain:'www.xiaohongshu.com', apiDomain:'edith.xiaohongshu.com', path:'/explore/{id}', linkPatterns:['/explore/{id}','/discovery/item/{id}'],
+    ...base, recipeVersion:4, id:'red', name:'小红书', type:'note', domain:'www.xiaohongshu.com', apiDomain:'edith.xiaohongshu.com', path:'/explore/{id}', linkPatterns:['/explore/{id}','/discovery/item/{id}'],
     request:xhsFeedRequest(), searchRequest:xhsSearchRequest(),
     map:{title:'note_card.title',author:'note_card.user.nickname',metric:'note_card.interact_info.liked_count'},
     sample:xhsNoteParser().sample, parser:xhsNoteParser(),
-    params:[{ name:'sort', label:'排序', labelEn:'Sort', type:'select', default:'general', options:[
+    params:[
+      { name:'noteType', label:'类型', labelEn:'Type', type:'select', default:'0', options:[
+        { value:'0', label:'全部', labelEn:'All' }, { value:'1', label:'视频', labelEn:'Video' }, { value:'2', label:'图文', labelEn:'Image & text' },
+      ] },
+      { name:'sort', label:'排序', labelEn:'Sort', type:'select', default:'general', options:[
       { value:'general', label:'综合', labelEn:'General' }, { value:'time_descending', label:'最新', labelEn:'Latest' },
       { value:'popularity_descending', label:'最多点赞', labelEn:'Most liked' }, { value:'comment_descending', label:'最多评论', labelEn:'Most commented' }, { value:'collect_descending', label:'最多收藏', labelEn:'Most saved' },
     ] }],
-    auth:{ type:'cookie', label:'小红书账号', labelEn:'Xiaohongshu account', loginUrl:'https://www.xiaohongshu.com/login', cookieDomains:['edith.xiaohongshu.com'], cookieNames:['a1','web_session'], capabilities:['search','feed','saved','liked','albums'], required:true },
+    auth:{ type:'cookie', label:'小红书账号', labelEn:'Xiaohongshu account', loginUrl:'https://www.xiaohongshu.com/login', cookieDomains:['edith.xiaohongshu.com'], cookieNames:['a1','web_session'], capabilities:['search','feed','saved','liked','albums'] },
     charts:[
-      chart('推荐','source',xhsHomefeedRequest(),xhsNoteParser()),
+      keyedChart('recommend', chart('推荐','source',xhsHomefeedRequest(),xhsNoteParser())),
       // 手动翻页：limit 只控制可继续加载的最大条数，不会自动发请求（避免触发风控）。
-      { ...chart('我的收藏','source',xhsOwnNotesRequest('/api/sns/web/v2/note/collect/page'),xhsAccountNoteParser()), requiresAccount:true, limit:5000 },
-      { ...chart('我的点赞','source',xhsOwnNotesRequest('/api/sns/web/v1/note/like/page'),xhsAccountNoteParser()), requiresAccount:true, limit:5000 },
-      { ...chart('我的专辑','source',xhsBoardsRequest(),xhsBoardParser()), requiresAccount:true, limit:5000 },
-    ], categories:[],
+      { ...keyedChart('saved', chart('我的收藏','source',xhsOwnNotesRequest('/api/sns/web/v2/note/collect/page'),xhsAccountNoteParser())), requiresAccount:true, limit:5000 },
+      { ...keyedChart('liked', chart('我的点赞','source',xhsOwnNotesRequest('/api/sns/web/v1/note/like/page'),xhsAccountNoteParser())), requiresAccount:true, limit:5000 },
+      { ...keyedChart('albums', chart('我的专辑','source',xhsBoardsRequest(),xhsBoardParser())), requiresAccount:true, limit:5000 },
+    ], categories:xhsChannelCategories,
     tabs:[tab('内容','article',xhsFeedRequest(),xhsArticleParser()), tab('评论','comments',xhsCommentRequest(),xhsCommentsParser()), tab('作者','author',undefined,xhsAuthorParser())],
   }
   return structuredClone([apple, github, play, red].map(withPage))

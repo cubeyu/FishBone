@@ -18,7 +18,7 @@ const preset = {
 }
 const presets = [preset]
 const customPage = {
-  ...defaultDiscoveryPage(preset), actions: [], toolbar: [], categories: 'tabs', layout: 'grid',
+  ...defaultDiscoveryPage(preset), actions: [], toolbar: [], blocks: [], categories: 'tabs', layout: 'grid',
   columns: [{ field: 'stars', label: '收藏数' }, { field: 'title' }],
 }
 const group = { id: 'saved', name: 'Research', color: '#ab3e01' }
@@ -183,14 +183,19 @@ function verify(db) {
   delete oldRed.auth
   repo.mutate({ type: 'saveRule', rule: oldRed }, builtins)
   const migratedRed = repo.rules(builtins).find(rule => rule.id === 'red')
-  assert.equal(migratedRed.recipeVersion, 3, 'old placeholder Xiaohongshu rule upgrades')
+  assert.equal(migratedRed.recipeVersion, 4, 'old placeholder Xiaohongshu rule upgrades')
   assert.equal(migratedRed.apiDomain, 'edith.xiaohongshu.com')
-  assert.equal(migratedRed.auth.required, true)
+  assert.equal(migratedRed.auth.required, undefined, 'upgraded rule no longer requires login')
   assert.equal(migratedRed.charts[0].label, '推荐')
+  assert.equal('requiresAccount' in migratedRed.charts[0], false, 'migrated homefeed is guest-capable')
   assert.ok(migratedRed.page.toolbar.includes('charts'))
   repo.mutate({ type: 'removeRule', id: 'red' }, builtins)
   const oldV3Red = structuredClone(builtins.find(rule => rule.id === 'red'))
   oldV3Red.recipeVersion = 3
+  oldV3Red.auth.required = true
+  oldV3Red.params = oldV3Red.params.filter(param => param.name !== 'noteType') // v3 predates the type filter
+  oldV3Red.categories = [] // v3 predates the official explore channels
+  delete oldV3Red.charts.find(chart => chart.label === '推荐').requiresAccount // v3 did not mark the signed homefeed as login-only
   for (const chart of oldV3Red.charts) {
     if (!chart.requiresAccount) continue
     chart.autoLoadAll = true
@@ -199,12 +204,35 @@ function verify(db) {
   }
   repo.mutate({ type: 'saveRule', rule: oldV3Red }, builtins)
   const upgradedV3Red = repo.rules(builtins).find(rule => rule.id === 'red')
-  assert.equal(upgradedV3Red.recipeVersion, 3, 'stored Xiaohongshu rule keeps recipe version for page-cache continuity')
-  for (const chart of upgradedV3Red.charts.filter(chart => chart.requiresAccount)) {
+  assert.equal(upgradedV3Red.recipeVersion, 4, 'stored Xiaohongshu rule upgrades to optional auth')
+  assert.equal(upgradedV3Red.auth.required, undefined, 'stored required flag is cleared by the recipe migration')
+  assert.equal('requiresAccount' in upgradedV3Red.charts.find(chart => chart.label === '推荐'), false, 'v3 homefeed becomes guest-capable')
+  for (const chart of upgradedV3Red.charts.filter(chart => chart.requiresAccount && chart.label !== '推荐')) {
     assert.equal('autoLoadAll' in chart, false, chart.label + ' stays manual-only')
     assert.equal(chart.limit, 5000, chart.label + ' keeps enough pages for manual loading')
   }
   assert.equal(upgradedV3Red.charts.find(chart => chart.label === '我的收藏').request.pagination.size, 10)
+  assert.equal(upgradedV3Red.charts.find(chart => chart.label === '推荐').limit, 100, 'homefeed is not treated as an account module')
+  assert.equal(upgradedV3Red.charts.find(chart => chart.label === '推荐').request.pagination.size, 20)
+  assert.deepEqual(upgradedV3Red.params.map(param => param.name), ['noteType', 'sort'], 'v3 rules inherit the type filter before their old sort param')
+  assert.equal(upgradedV3Red.categories.length, 11, 'v3 rules inherit the official explore channels')
+  assert.equal(upgradedV3Red.categories.find(category => category.label === '穿搭').value, 'homefeed.fashion_v3')
+  repo.mutate({ type: 'removeRule', id: 'red' }, builtins)
+  const v4Red = structuredClone(builtins.find(rule => rule.id === 'red'))
+  repo.mutate({ type: 'saveRule', rule: v4Red }, builtins)
+  const stableV4Red = repo.rules(builtins).find(rule => rule.id === 'red')
+  assert.deepEqual(JSON.parse(JSON.stringify(stableV4Red)), JSON.parse(JSON.stringify(v4Red)), 'v4 Xiaohongshu rules round-trip without changing homefeed defaults')
+  assert.equal(stableV4Red.charts.find(chart => chart.label === '推荐').limit, 100)
+  assert.equal(stableV4Red.charts.find(chart => chart.label === '推荐').request.pagination.size, 20)
+  const staleV4 = structuredClone(v4Red)
+  staleV4.charts.find(chart => chart.label === '推荐').requiresAccount = true
+  repo.mutate({ type: 'saveRule', rule: staleV4 }, builtins)
+  assert.equal('requiresAccount' in repo.rules(builtins).find(rule => rule.id === 'red').charts.find(chart => chart.label === '推荐'), false, 'v4 rules clear the old homefeed login-only flag')
+  repo.mutate({ type: 'removeRule', id: 'red' }, builtins)
+  const noTypeV4 = structuredClone(v4Red)
+  noTypeV4.params = noTypeV4.params.filter(param => param.name !== 'noteType')
+  repo.mutate({ type: 'saveRule', rule: noTypeV4 }, builtins)
+  assert.deepEqual(repo.rules(builtins).find(rule => rule.id === 'red').params.map(param => param.name), ['noteType', 'sort'], 'v4 rules saved before the filter also inherit it')
   repo.mutate({ type: 'removeRule', id: 'red' }, builtins)
   mutate({ type: 'read', uid: item.uid })
   assert.deepEqual(state().events.map(e => e.read), [false, true])

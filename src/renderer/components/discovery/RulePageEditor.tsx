@@ -1,9 +1,12 @@
 import { useRef } from 'react'
-import { IconArrowBackUp, IconArrowDown, IconArrowUp, IconTrash } from '@tabler/icons-react'
-import type { DiscoveryPage, DiscoveryPageColumn, DiscoveryPageTool, DiscoveryRule } from '../../../shared/discovery'
+import { IconArrowBackUp, IconArrowDown, IconArrowUp, IconChevronDown, IconGripVertical, IconTrash } from '@tabler/icons-react'
+import type { DiscoveryFilterControl, DiscoveryFilterWhen, DiscoveryFilterWidget, DiscoveryPage, DiscoveryPageBlock, DiscoveryPageColumn, DiscoveryPageTool, DiscoveryRule } from '../../../shared/discovery'
 import { defaultDiscoveryPage, discoveryPage, discoveryPageFields } from '../../../shared/discovery-page'
+import { blockTool, blocksFromToolbar, chartKeyOf, toolbarFromBlocks } from '../../../shared/discovery-filters'
 import { fieldLabel, fieldTitles, ruleT as t } from '../../messages/discoveryRules'
 import { Select } from '../common/Select'
+import { Dropdown, type DropdownItem } from '../common/Dropdown'
+import { useBlockRowDrag } from './useBlockRowDrag'
 import './rule-page.css'
 
 type Labels = Pick<DiscoveryPageColumn, 'label' | 'labelEn'>
@@ -13,7 +16,10 @@ const toolNames = {
   params: 'paramsTitle', charts: 'chartList', categories: 'pageCategory', search: 'pageSearch', status: 'pageStatus',
   refresh: 'pageRefresh', bulk: 'pageBulk', filter: 'kindFilterShort', sort: 'pageSort', layout: 'pageSwitch',
 } as const satisfies Record<DiscoveryPageTool, Parameters<typeof t>[0]>
-const tools = Object.keys(toolNames) as DiscoveryPageTool[]
+const filterWidgetNames = {
+  view: 'filterWidgetView', category: 'filterWidgetCategory', search: 'filterWidgetSearch', param: 'filterWidgetParam', local: 'filterWidgetLocal',
+} as const satisfies Record<DiscoveryFilterWidget, Parameters<typeof t>[0]>
+const contextNames = [['list', 'filterSceneList'], ['search', 'filterSceneSearch'], ['tab', 'filterSceneTab']] as const
 
 function toggle<T>(items: T[], item: T) {
   return items.includes(item) ? items.filter(value => value !== item) : [...items, item]
@@ -50,6 +56,11 @@ function Columns({ rule, page, effective, update }: {
   rule: DiscoveryRule; page: DiscoveryPage; effective: DiscoveryPage; update: Update
 }) {
   const list = useRef<HTMLDivElement>(null)
+  const drag = useBlockRowDrag(page.columns, columns => update({ columns }), {
+    rowSelector: '[data-column]',
+    editorSelector: '.dr-page-columns',
+    scrollerSelector: '.dr-workbench-body',
+  })
   const used = new Set(page.columns.map(c => c.field))
   const choices = discoveryPageFields(rule).filter(field => !used.has(field)).map(field => {
     const label = fieldLabel(field)
@@ -68,44 +79,41 @@ function Columns({ rule, page, effective, update }: {
       </div>
     </div>
     <div className="dr-page-row dr-page-headings">
+      <span aria-hidden="true" />
       <span>{t('dataField')}</span><span>{t('pageTitleZh')}</span><span>{t('pageTitleEn')}</span>
+      <span aria-hidden="true" />
     </div>
     {page.columns.map((column, i) => {
       const name = fieldLabel(column.field)
       const required = column.field === 'title'
       const title = required ? t('pageKeepTitle') : t('remove', { name })
       return <div key={column.field} data-column={column.field} className="dr-page-row">
+        <button type="button" className="dr-block-grip" title={`${t('filterMoveBlock')} · ${name}`}
+          aria-label={`${t('filterMoveBlock')} · ${name}`} aria-keyshortcuts="ArrowUp ArrowDown"
+          onPointerDown={event => drag.begin(event, i)}
+          onKeyDown={event => {
+            if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+            event.preventDefault()
+            drag.step(i, event.key === 'ArrowUp' ? -1 : 1)
+          }}>
+          <IconGripVertical size={14} stroke={1.8} aria-hidden="true" />
+        </button>
         <div className="dr-page-field" title={column.field}>
           <span>{name}</span>
           {!effective.columns.some(c => c.field === column.field) && <small>{t('pageInactive')}</small>}
         </div>
         <Titles name={name} row={column} hints={fieldTitles(column.field)}
           edit={patch => update({ columns: page.columns.map(c => c === column ? { ...c, ...patch } : c) })} />
-        <div className="dr-page-order">
-          <OrderButtons name={name} items={page.columns} index={i} onChange={columns => update({ columns })} />
-          <button type="button" className="dr-icon danger" data-action="remove-column" title={title} aria-label={title} disabled={required}
-            onClick={() => update({ columns: page.columns.filter(c => c !== column) })}><IconTrash size={14} /></button>
-        </div>
+        <button type="button" className="dr-icon danger" data-action="remove-column" title={title} aria-label={title} disabled={required}
+          onClick={() => update({ columns: page.columns.filter(c => c !== column) })}><IconTrash size={14} /></button>
       </div>
     })}
   </div>
 }
 
 function Toolbar({ page, effective, update }: { page: DiscoveryPage; effective: DiscoveryPage; update: Update }) {
-  const rows = [...new Set([...page.toolbar, ...tools])]
   return <div className="dr-page-toolbar">
-    <strong>{t('pageToolbar')}</strong>
-    {rows.map((tool, i) => {
-      const checked = i < page.toolbar.length
-      const name = t(toolNames[tool])
-      return <div className="dr-page-tool" data-tool={tool} key={tool}>
-        <label className="dr-page-check">
-          <input type="checkbox" checked={checked} onChange={() => update({ toolbar: toggle(page.toolbar, tool) })} />{name}
-          {checked && !effective.toolbar.includes(tool) && <small>{t('pageInactive')}</small>}
-        </label>
-        <OrderButtons name={name} items={page.toolbar} index={checked ? i : -1} onChange={toolbar => update({ toolbar })} />
-      </div>
-    })}
+    <strong>{t('pageStyleOptions')}</strong>
     <div className="dr-page-style">
       <span>{t('pageStyle')}</span>
       <div className="task-tabs" role="group" aria-label={t('pageStyle')}>
@@ -143,22 +151,181 @@ function Toolbar({ page, effective, update }: { page: DiscoveryPage; effective: 
   </div>
 }
 
-export function RulePageEditor({ rule, onChange }: { rule: DiscoveryRule; onChange: (page?: DiscoveryPage) => void }) {
+function blockKey(block: DiscoveryPageBlock) {
+  return block.kind === 'filter' ? `filter:${block.filter.id}` : `utility:${block.tool}`
+}
+
+function blockName(rule: DiscoveryRule, block: DiscoveryPageBlock) {
+  if (block.kind === 'utility') return t(toolNames[block.tool])
+  const filter = block.filter
+  if (filter.widget === 'param') {
+    const param = rule.params?.find(item => item.name === filter.ref)
+    return `${t('filterWidgetParam')} · ${param?.label ?? filter.ref ?? filter.id}`
+  }
+  return t(filterWidgetNames[filter.widget])
+}
+
+function FilterLayoutEditor({ rule, page, update }: { rule: DiscoveryRule; page: DiscoveryPage; update: Update }) {
+  const blocks = page.blocks ?? []
+  const chartOptions = rule.charts.filter(chart => chart.enabled).map(chart => ({ key: chartKeyOf(chart), label: chart.label }))
+  const drag = useBlockRowDrag(blocks, next => update({ blocks: next }))
+
+  function grip(index: number, name: string) {
+    return <button type="button" className="dr-block-grip" title={`${t('filterMoveBlock')} · ${name}`}
+      aria-label={`${t('filterMoveBlock')} · ${name}`} aria-keyshortcuts="ArrowUp ArrowDown"
+      onPointerDown={event => drag.begin(event, index)}
+      onKeyDown={event => {
+        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+        event.preventDefault()
+        drag.step(index, event.key === 'ArrowUp' ? -1 : 1)
+      }}>
+      <IconGripVertical size={14} stroke={1.8} aria-hidden="true" />
+    </button>
+  }
+
+  function setBlockEnabled(index: number, enabled: boolean) {
+    update({ blocks: blocks.map((block, i) => i === index ? { ...block, ...(enabled ? { enabled: undefined } : { enabled: false }) } : block) })
+  }
+  function patchFilter(index: number, patch: Partial<DiscoveryPageBlock extends infer B ? B extends { kind: 'filter'; filter: infer F } ? F : never : never>) {
+    const block = blocks[index]
+    if (block.kind !== 'filter') return
+    update({ blocks: blocks.map((item, i) => i === index ? { kind: 'filter' as const, filter: { ...block.filter, ...patch } } : item) })
+  }
+  function setWhen(index: number, patch: Partial<DiscoveryFilterWhen>) {
+    const block = blocks[index]
+    if (block.kind !== 'filter') return
+    const when: DiscoveryFilterWhen = { ...(block.filter.when ?? {}), ...patch }
+    if (!when.context?.length) delete when.context
+    if (!when.chartKeys?.length) delete when.chartKeys
+    if (when.account === 'any') delete when.account
+    const next = blocks.map((item, i) => i === index ? { kind: 'filter' as const, filter: { ...block.filter, ...(Object.keys(when).length ? { when } : { when: undefined }) } } : item)
+    update({ blocks: next })
+  }
+
+  return <div className="dr-filter-conditions dr-block-editor">
+    <div className="dr-block-table-head" aria-hidden="true">
+      <span />
+      <span>{t('filterBlockColumn')}</span>
+      <span>{t('filterControl')}</span>
+      <span>{t('filterZone')}</span>
+      <span>{t('filterScene')}</span>
+      <span>{t('filterAccount')}</span>
+      <span>{t('filterCharts')}</span>
+    </div>
+    {blocks.map((block, index) => {
+      const name = blockName(rule, block)
+      const dragHandle = grip(index, name)
+      const checked = block.enabled !== false
+      if (block.kind === 'utility') return <div className={`dr-filter-condition dr-block-row dr-block-utility${checked ? '' : ' dr-block-disabled'}`}
+        data-tool={blockTool(block)} data-block-id={blockKey(block)} data-block-enabled={checked} key={blockKey(block) + ':' + index}>
+        {dragHandle}
+        <div className="dr-filter-condition-head">
+          <label className="dr-page-check"><input type="checkbox" checked={checked} onChange={() => setBlockEnabled(index, !checked)} />{name}</label>
+        </div>
+      </div>
+      const filter = block.filter
+      const when = filter.when ?? {}
+      const account = when.account ?? 'any'
+      const control = filter.control ?? (filter.widget === 'category' ? (page.categories === 'tabs' ? 'tabs' : 'select') : 'auto')
+      const controlOptions = filter.widget === 'view'
+        ? [{ value: 'auto', label: t('filterControlAuto') }, { value: 'tabs', label: t('pageTabs') }, { value: 'select', label: t('pageMenu') }]
+        : [{ value: 'tabs', label: t('pageTabs') }, { value: 'select', label: t('pageMenu') }]
+      const selectedChartKeys = new Set((when.chartKeys ?? []).map(value => chartOptions.find(option => option.key === value || option.label === value)?.key ?? value))
+      const chartSummary = selectedChartKeys.size
+        ? chartOptions.filter(option => selectedChartKeys.has(option.key)).map(option => option.label).join('、')
+        : t('filterChartsAny')
+      const chartItems: DropdownItem[] = chartOptions.map(option => ({
+        key: option.key,
+        label: <span className="dropdown-item-label" data-filter-chart={option.key}>{option.label}</span>,
+        checked: selectedChartKeys.has(option.key), checkRight: true, keepOpen: true,
+        onSelect: () => {
+          const next = new Set(selectedChartKeys)
+          if (next.has(option.key)) next.delete(option.key); else next.add(option.key)
+          setWhen(index, { chartKeys: next.size ? [...next] : undefined })
+        },
+      }))
+      if (selectedChartKeys.size) chartItems.push({ key: '__clear', label: t('filterChartsClear'), dividerBefore: true, onSelect: () => setWhen(index, { chartKeys: undefined }) })
+      const selectedContexts = new Set(when.context ?? [])
+      const sceneSummary = selectedContexts.size
+        ? contextNames.filter(([value]) => selectedContexts.has(value)).map(([, label]) => t(label)).join('、')
+        : t('filterSceneAll')
+      const contextItems: DropdownItem[] = contextNames.map(([value, label]) => ({
+        key: value,
+        label: <span className="dropdown-item-label" data-filter-scene={value}>{t(label)}</span>,
+        checked: selectedContexts.has(value), checkRight: true, keepOpen: true,
+        onSelect: () => {
+          const next = new Set(selectedContexts)
+          if (next.has(value)) next.delete(value); else next.add(value)
+          setWhen(index, { context: next.size ? [...next] : undefined })
+        },
+      }))
+      if (selectedContexts.size) contextItems.push({ key: '__clear', label: t('filterSceneClear'), dividerBefore: true, onSelect: () => setWhen(index, { context: undefined }) })
+      return <div className={`dr-filter-condition dr-block-row${checked ? '' : ' dr-block-disabled'}`} data-tool={blockTool(block)} data-block-id={blockKey(block)}
+        data-block-enabled={checked} data-filter-id={filter.id} key={blockKey(block) + ':' + index}>
+        {dragHandle}
+        <div className="dr-filter-condition-head">
+          <label className="dr-page-check"><input type="checkbox" checked={checked} onChange={() => setBlockEnabled(index, !checked)} /><strong>{name}</strong></label>
+          <code>{filter.id}</code>
+        </div>
+        <div className="dr-block-cell" data-filter-control>
+          {(filter.widget === 'view' || filter.widget === 'category') && <Select aria-label={`${name} ${t('filterControl')}`} value={control} options={controlOptions}
+            onChange={value => patchFilter(index, { control: value === 'auto' ? undefined : value as DiscoveryFilterControl })} menuWidth={140} menuClassName="project-modal-menu" />}
+        </div>
+        <div className="dr-block-cell" data-filter-zone>
+          <Select aria-label={`${name} ${t('filterZone')}`} value={filter.zone ?? 'toolbar'}
+            options={[{ value: 'toolbar', label: t('filterZoneToolbar') }, { value: 'row', label: t('filterZoneRow') }]}
+            onChange={value => patchFilter(index, { zone: value as 'toolbar' | 'row' })} menuWidth={150} menuClassName="project-modal-menu" />
+        </div>
+        <div className="dr-block-cell" data-filter-scenes>
+          <Dropdown width={180} align="left" maxHeight={260} menuClassName="project-modal-menu" triggerClassName="dr-chart-dropdown"
+            trigger={<button type="button" className="dr-chart-trigger" data-filter-scenes-toggle title={sceneSummary} aria-label={`${name} ${t('filterScene')}`}><span className="db-clip">{sceneSummary}</span><IconChevronDown size={13} aria-hidden="true" /></button>}
+            items={contextItems} />
+        </div>
+        <div className="dr-block-cell">
+          <Select aria-label={`${name} ${t('filterAccount')}`} value={account}
+            options={[['any', 'filterAccountAny'], ['signedIn', 'filterAccountSignedIn'], ['signedOut', 'filterAccountSignedOut']].map(([value, label]) => ({ value, label: t(label as Parameters<typeof t>[0]) }))}
+            onChange={value => setWhen(index, { account: value === 'any' ? undefined : value as DiscoveryFilterWhen['account'] })} menuWidth={150} menuClassName="project-modal-menu" />
+        </div>
+        <div className="dr-block-cell" data-filter-charts>
+          {chartOptions.length > 0 && <Dropdown width={220} align="left" maxHeight={320} menuClassName="project-modal-menu" triggerClassName="dr-chart-dropdown"
+            trigger={<button type="button" className="dr-chart-trigger" data-filter-charts-toggle title={chartSummary} aria-label={`${name} ${t('filterCharts')}`}><span className="db-clip">{chartSummary}</span><IconChevronDown size={13} aria-hidden="true" /></button>}
+            items={chartItems} />}
+        </div>
+      </div>
+    })}
+  </div>
+}
+
+export function RulePageEditor({ rule, onChange, view = 'list' }: { rule: DiscoveryRule; onChange: (page?: DiscoveryPage) => void; view?: 'filters' | 'list' }) {
   const defaults = defaultDiscoveryPage(rule)
-  const page = rule.page ?? defaults
-  const update: Update = patch => onChange({ ...page, ...patch })
+  const page = rule.page ? { ...rule.page, blocks: rule.page.blocks ?? blocksFromToolbar(rule, rule.page) } : defaults
+  const update: Update = patch => {
+    const next = { ...page, ...patch }
+    if ('blocks' in patch) {
+      next.toolbar = toolbarFromBlocks(next.blocks ?? [])
+      const categoryBlocks = (next.blocks ?? []).filter(block => block.enabled !== false && block.kind === 'filter' && block.filter.widget === 'category')
+      const controls = new Set(categoryBlocks.map(block => block.kind === 'filter' ? block.filter.control ?? 'auto' : 'auto'))
+      if (controls.size === 1) {
+        const only = [...controls][0]
+        if (only === 'tabs') next.categories = 'tabs'
+        else if (only === 'select') next.categories = 'menu'
+      }
+    } else if ('categories' in patch) {
+      next.blocks = (next.blocks ?? []).map(block => block.kind === 'filter' && block.filter.widget === 'category'
+        ? { ...block, filter: { ...block.filter, control: next.categories === 'tabs' ? 'tabs' : 'select', zone: next.categories === 'tabs' ? 'row' : 'toolbar' } } : block)
+      next.toolbar = toolbarFromBlocks(next.blocks)
+    } else if ('toolbar' in patch) {
+      next.blocks = blocksFromToolbar(rule, { toolbar: next.toolbar, categories: next.categories }, page.blocks)
+      next.toolbar = toolbarFromBlocks(next.blocks)
+    }
+    onChange(next)
+  }
   // Determine availability without validating partially typed titles until Run test.
   const effective = discoveryPage({ ...rule, page: { ...page,
     columns: page.columns.map(({ field }) => ({ field })),
   } })
-  return <div className="dr-workbench-pane dr-page-pane">
-    <div className="dr-base-head dr-spread">
-      <strong>{t('pageLayout')}</strong>
-      <button type="button" className="dr-btn small" data-action="reset-page" onClick={() => onChange(undefined)}>
-        <IconArrowBackUp size={14} />{t('reset')}
-      </button>
-    </div>
-    <div className="dr-page-grid">
+  return <div className={`dr-workbench-pane dr-page-pane dr-page-${view}`}>
+    {view === 'filters' ? <FilterLayoutEditor rule={rule} page={page} update={update} /> : <div className="dr-page-grid">
       <div className="dr-page-content">
         <div className="dr-page-actions">
           <strong>{t('pageActions')}</strong>
@@ -172,6 +339,6 @@ export function RulePageEditor({ rule, onChange }: { rule: DiscoveryRule; onChan
         <Columns rule={rule} page={page} effective={effective} update={update} />
       </div>
       <Toolbar page={page} effective={effective} update={update} />
-    </div>
+    </div>}
   </div>
 }

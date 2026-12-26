@@ -130,7 +130,7 @@ export function useDiscovery(active: boolean) {
     }
     const enabled = new Set(state.rules.filter(r => r.enabled).map(r => r.id))
     const ids = view.kind === 'group' ? view.id : null
-    const list = state.items.filter(x => x.subscribed && !x.linkOnly && enabled.has(x.src) && (!ids || x.groupIds?.includes(ids)) && (view.kind !== 'source' || view.id === x.src))
+    const list = state.items.filter(x => x.subscribed && !x.linkOnly && x.raw?.guest !== true && enabled.has(x.src) && (!ids || x.groupIds?.includes(ids)) && (view.kind !== 'source' || view.id === x.src))
     if (!list.length) { await reload(); toast(t('empty')); return }
     let count = 0
     for (const x of list) {

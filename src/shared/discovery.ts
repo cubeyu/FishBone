@@ -21,7 +21,7 @@ export interface DiscoveryRequest {
   pagination?: {kind: 'none' | 'page' | 'offset' | 'cursor' | 'link'; pageKey?: string; sizeKey?: string; size?: number; nextPath?: string}
 }
 export interface DiscoveryBlock { label: string; enabled: boolean; parser?: DiscoveryParser; apiDomain?: string; request?: DiscoveryRequest }
-export interface DiscoveryChart extends DiscoveryBlock { mode: DiscoveryMode; limit: number; path: string; requiresAccount?: boolean }
+export interface DiscoveryChart extends DiscoveryBlock { chartKey?: string; mode: DiscoveryMode; limit: number; path: string; requiresAccount?: boolean }
 export interface DiscoveryCategory extends DiscoveryBlock { field: string; value: string; param: string; chart?: string; kind?: 'filter' | 'list'; limit?: number }
 export interface DiscoveryTab extends DiscoveryBlock { kind: DiscoveryTabKind; path: string; field: string; when?: string }
 export interface DiscoveryParamOption { value: string; label?: string; labelEn?: string; pinned?: boolean }
@@ -30,6 +30,24 @@ export interface DiscoveryParam {
   name: string; label: string; labelEn?: string; type: 'select' | 'multi-select' | 'text' | 'number'
   default?: string | string[]; options?: DiscoveryParamOption[]; persist?: boolean
 }
+export type DiscoveryFilterWidget = 'view' | 'category' | 'search' | 'param' | 'local'
+export type DiscoveryFilterControl = 'auto' | 'select' | 'segmented' | 'tabs' | 'chips' | 'multi-select' | 'text' | 'number' | 'toggle'
+export interface DiscoveryFilterWhen {
+  context?: Array<'list' | 'search' | 'tab'>
+  chartKeys?: string[]
+  account?: 'any' | 'signedIn' | 'signedOut'
+  capability?: string
+}
+export interface DiscoveryFilter {
+  id: string; widget: DiscoveryFilterWidget; ref?: string
+  label?: string; labelEn?: string; allLabel?: string; control?: DiscoveryFilterControl
+  zone?: 'toolbar' | 'row'; width?: 'auto' | 's' | 'm' | 'l' | 'fill'
+  when?: DiscoveryFilterWhen; clearable?: boolean
+}
+export type DiscoveryPageUtility = 'status' | 'refresh' | 'layout' | 'bulk' | 'sort'
+export type DiscoveryPageBlock =
+  | { kind: 'filter'; filter: DiscoveryFilter; enabled?: boolean }
+  | { kind: 'utility'; tool: DiscoveryPageUtility; enabled?: boolean }
 export type DiscoveryPageAction = 'configure' | 'add'
 export type DiscoveryPageTool = 'params' | 'charts' | 'categories' | 'search' | 'status' | 'refresh' | 'bulk' | 'filter' | 'sort' | 'layout'
 export interface DiscoveryPageColumn { field: string; label?: string; labelEn?: string }
@@ -37,6 +55,7 @@ export type DiscoveryDetailLayout = 'tabs' | 'stack'
 export interface DiscoveryPage {
   actions: DiscoveryPageAction[]
   toolbar: DiscoveryPageTool[]
+  blocks?: DiscoveryPageBlock[]
   categories: 'tabs' | 'menu'
   layout: 'list' | 'grid'
   detailLayout: DiscoveryDetailLayout

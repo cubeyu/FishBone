@@ -109,12 +109,64 @@ function exploreRow(feed: Row): Row | null {
   }
 }
 
-function electronFetch(): typeof fetch | undefined {
+const GUEST_PARTITION = 'xhs-guest-explore'
+const GUEST_HTML_HEADERS = { Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Accept-Language': 'zh-CN,zh;q=0.9' }
+let guestWarmed = false
+let guestWarm: Promise<void> | null = null
+
+function electronApi(): typeof import('electron') | undefined {
   if (!process.versions.electron) return undefined
-  try {
-    const { net } = require('electron') as typeof import('electron')
-    return net.fetch.bind(net) as unknown as typeof fetch
-  } catch { return undefined }
+  try { return require('electron') as typeof import('electron') } catch { return undefined }
+}
+
+function guestSession(electron: typeof import('electron')) {
+  return electron.session.fromPartition(GUEST_PARTITION)
+}
+
+async function guestCookiesReady(ses: ReturnType<typeof guestSession>): Promise<boolean> {
+  const cookies = await ses.cookies.get({})
+  return cookies.some(cookie => cookie.name === 'a1' && !!cookie.value) && cookies.some(cookie => cookie.name === 'web_session' && !!cookie.value)
+}
+
+/**
+ * Since late Dec 2026 /explore sends a feed-less SSR shell to completely cookie-less
+ * clients. One hidden anonymous window loads the login page JavaScript, which writes
+ * the ordinary guest cookies (a1, web_session) into an isolated in-memory session.
+ * Subsequent SSR fetches and scroll pagination then work without an account cookie.
+ */
+async function warmGuestSession(electron: typeof import('electron'), signal: AbortSignal) {
+  const ses = guestSession(electron)
+  if (guestWarmed || await guestCookiesReady(ses)) { guestWarmed = true; return ses }
+  if (!guestWarm) {
+    guestWarm = (async () => {
+      const win = new electron.BrowserWindow({
+        show: false, width: 1200, height: 900,
+        webPreferences: { session: ses, backgroundThrottling: false, sandbox: true, contextIsolation: true },
+      })
+      let timer: ReturnType<typeof setTimeout> | undefined
+      try {
+        await Promise.race([
+          win.loadURL(XHS_EXPLORE_URL),
+          new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), 20000) }),
+        ])
+        const deadline = Date.now() + 8000
+        while (Date.now() < deadline && !(await guestCookiesReady(ses))) await sleep(200)
+        if (!(await guestCookiesReady(ses))) throw new Error('小红书匿名会话初始化失败')
+        // Let the login page's JS finish writing its guest cookies before the first SSR fetch.
+        await sleep(1200)
+      } catch (error) {
+        if (error instanceof Error && (error.message === 'timeout' || error.message.startsWith('ERR_'))) throw new Error('无法加载小红书匿名推荐，请稍后重试')
+        throw error
+      } finally {
+        if (timer) clearTimeout(timer)
+        if (!win.isDestroyed()) win.destroy()
+      }
+      guestWarmed = true
+    })().finally(() => { guestWarm = null })
+  }
+  await guestWarm
+  if (signal.aborted) throw new DOMException('请求已取消', 'AbortError')
+  return ses
 }
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
@@ -123,13 +175,37 @@ function exploreRows(feeds: Row[]) {
   return feeds.flatMap(feed => { const row = exploreRow(feed); return row ? [row] : [] })
 }
 
-/** Official /explore loads more recommendations by scrolling; use a hidden anonymous window only for page 2+. */
-async function exploreWindowFeeds(url: string, signal: AbortSignal): Promise<Row[]> {
-  const electron = process.versions.electron ? require('electron') as typeof import('electron') : undefined
-  if (!electron?.BrowserWindow) throw new Error('当前环境无法加载小红书的匿名推荐')
+function parseExploreItems(html: string): Row[] {
+  const state = stateValue(html) as Row
+  const feed = state.feed && typeof state.feed === 'object' ? state.feed as Row : {}
+  if (!Array.isArray(feed.feeds)) throw new Error('小红书推荐页没有返回匿名列表数据')
+  return exploreRows(feed.feeds as Row[])
+}
+
+async function requestGuestHtml(url: string, signal: AbortSignal, fetchFn: typeof fetch, credentials: RequestCredentials): Promise<string> {
+  if (signal.aborted) throw new DOMException('请求已取消', 'AbortError')
+  const controller = new AbortController()
+  const abort = () => controller.abort()
+  const timer = setTimeout(abort, 15000)
+  signal.addEventListener('abort', abort, { once: true })
+  try {
+    const response = await fetchFn(url, {
+      method: 'GET', credentials, redirect: 'follow', signal: controller.signal, headers: GUEST_HTML_HEADERS,
+    } as RequestInit)
+    if (!response.ok) throw new Error('小红书推荐页请求失败（HTTP ' + response.status + '）')
+    return await response.text()
+  } catch (error) {
+    if (signal.aborted) throw new DOMException('请求已取消', 'AbortError')
+    if (error instanceof Error && error.message.startsWith('小红书推荐页请求失败')) throw error
+    throw new Error('无法加载小红书匿名推荐，请检查网络后重试')
+  } finally { clearTimeout(timer); signal.removeEventListener('abort', abort) }
+}
+
+/** Official /explore loads more recommendations by scrolling; use a hidden anonymous window for page 2+. */
+async function exploreWindowFeeds(url: string, signal: AbortSignal, electron: typeof import('electron'), ses: ReturnType<typeof guestSession>): Promise<Row[]> {
   const win = new electron.BrowserWindow({
     show: false, width: 1200, height: 900,
-    webPreferences: { session: electron.session.fromPartition('xhs-guest-explore-pager'), backgroundThrottling: false, sandbox: true, contextIsolation: true },
+    webPreferences: { session: ses, backgroundThrottling: false, sandbox: true, contextIsolation: true },
   })
   let aborted = false
   const onAbort = () => { aborted = true; if (!win.isDestroyed()) win.destroy() }
@@ -178,34 +254,26 @@ async function exploreWindowFeeds(url: string, signal: AbortSignal): Promise<Row
 export async function xhsGuestExplore(signal: AbortSignal, fetchImpl?: typeof fetch, channel?: string, page = 1): Promise<Row> {
   if (channel && !/^[A-Za-z0-9_.-]{1,80}$/.test(channel)) throw new Error('无效的小红书频道')
   const url = channel ? XHS_EXPLORE_URL + '?channel_id=' + encodeURIComponent(channel) : XHS_EXPLORE_URL
+  const electron = electronApi()
   if (page > 1) {
-    const feeds = await exploreWindowFeeds(url, signal)
+    if (!electron?.BrowserWindow) throw new Error('当前环境无法加载小红书的匿名推荐')
+    const ses = await warmGuestSession(electron, signal)
+    const feeds = await exploreWindowFeeds(url, signal, electron, ses)
     const items = exploreRows(feeds)
     return { code: 0, success: true, data: { items, ...(items.length ? { cursor_score: String(page + 1) } : {}) } }
   }
-  const fetchFn = fetchImpl ?? electronFetch()
-  if (!fetchFn) throw new Error('当前环境无法加载小红书的匿名推荐')
-  if (signal.aborted) throw new DOMException('请求已取消', 'AbortError')
-  const controller = new AbortController()
-  const abort = () => controller.abort()
-  const timer = setTimeout(abort, 15000)
-  signal.addEventListener('abort', abort, { once: true })
-  let html: string
-  try {
-    const response = await fetchFn(url, {
-      method: 'GET', credentials: 'omit', redirect: 'follow', signal: controller.signal,
-      headers: { Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Accept-Language': 'zh-CN,zh;q=0.9' },
-    } as RequestInit)
-    if (!response.ok) throw new Error('小红书推荐页请求失败（HTTP ' + response.status + '）')
-    html = await response.text()
-  } catch (error) {
-    if (signal.aborted) throw new DOMException('请求已取消', 'AbortError')
-    if (error instanceof Error && error.message.startsWith('小红书推荐页请求失败')) throw error
-    throw new Error('无法加载小红书匿名推荐，请检查网络后重试')
-  } finally { clearTimeout(timer); signal.removeEventListener('abort', abort) }
-  const state = stateValue(html) as Row
-  const feed = state.feed && typeof state.feed === 'object' ? state.feed as Row : {}
-  if (!Array.isArray(feed.feeds)) throw new Error('小红书推荐页没有返回匿名列表数据')
-  const items = exploreRows(feed.feeds as Row[])
+  if (fetchImpl) {
+    const items = parseExploreItems(await requestGuestHtml(url, signal, fetchImpl, 'omit'))
+    return { code: 0, success: true, data: { items, ...(items.length ? { cursor_score: String(page + 1) } : {}) } }
+  }
+  if (!electron) throw new Error('当前环境无法加载小红书的匿名推荐')
+  const ses = await warmGuestSession(electron, signal)
+  const fetchFn = ses.fetch.bind(ses) as unknown as typeof fetch
+  let items = parseExploreItems(await requestGuestHtml(url, signal, fetchFn, 'include'))
+  if (!items.length) {
+    // A freshly warmed session can briefly still get the empty SSR shell; retry once.
+    await sleep(800)
+    items = parseExploreItems(await requestGuestHtml(url, signal, fetchFn, 'include'))
+  }
   return { code: 0, success: true, data: { items, ...(items.length ? { cursor_score: String(page + 1) } : {}) } }
 }

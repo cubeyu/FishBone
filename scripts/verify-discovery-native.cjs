@@ -236,9 +236,7 @@ net.fetch = (input, init) => {
   const url = String(input)
   const target = new URL(url)
   if (target.origin === 'https://www.xiaohongshu.com' && target.pathname === '/explore') {
-    requests.push(url)
-    const html = target.searchParams.get('channel_id') === 'homefeed.fashion_v3' ? xhsExploreChannelHtml : xhsExploreHtml
-    return Promise.resolve(new Response(html, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }))
+    throw new Error('XHS guest explore must use the warmed anonymous session, not net.fetch')
   }
   return originalNetFetch.call(net, input, init)
 }
@@ -251,6 +249,23 @@ async function until(label, read, ms = 20000) {
 }
 ;(async () => {
   await app.whenReady()
+  // Guest explore now warms an isolated anonymous session first; seed its cookies and stub
+  // session.fetch so the native probe exercises the same session-bound SSR path as production.
+  const guestSession = session.fromPartition('xhs-guest-explore')
+  await guestSession.cookies.set({ url: 'https://www.xiaohongshu.com', name: 'a1', value: 'native-guest-a1' })
+  await guestSession.cookies.set({ url: 'https://www.xiaohongshu.com', name: 'web_session', value: 'native-guest-session' })
+  const originalGuestFetch = guestSession.fetch.bind(guestSession)
+  guestSession.fetch = (input, init) => {
+    const url = String(input)
+    const target = new URL(url)
+    if (target.origin === 'https://www.xiaohongshu.com' && target.pathname === '/explore') {
+      assert.equal(init?.credentials, 'include', 'guest explore SSR uses the anonymous guest session cookies')
+      requests.push(url)
+      const html = target.searchParams.get('channel_id') === 'homefeed.fashion_v3' ? xhsExploreChannelHtml : xhsExploreHtml
+      return Promise.resolve(new Response(html, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }))
+    }
+    return originalGuestFetch(input, init)
+  }
   await mediaServerReady
   const main = await until('main window', () => BrowserWindow.getAllWindows().find((win) => win.webContents.getURL().endsWith('/index.html') && !win.webContents.isLoading()))
   const ui = async (script) => { try { return await main.webContents.executeJavaScript(script) } catch (error) { console.error('UI SCRIPT FAILED:', script); throw error } }

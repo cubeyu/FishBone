@@ -53,6 +53,20 @@ import type {
 /** MCP 凭证可见的工具范围与写权限独立。 */
 export type McpToolProfile = 'core' | 'full'
 
+export interface MaterialImportResult {
+  ok: true
+  added: Material[]
+  folders?: number
+  skipped: Array<{ name: string; reason: string }>
+}
+
+/** File 留在 preload；只有主进程无法使用路径时才按本次拖放的序号请求数据。 */
+export type MaterialDropEntry = { name: string; path: string | null }
+export type MaterialDropMessage =
+  | { type: 'read'; index: number; offset: number; length: number }
+  | { type: 'done'; result: MaterialImportResult }
+  | { type: 'error'; reason: string }
+
 /** 新建/编辑需求与 BUG 的输入（字段按类型可选） */
 export interface TaskInput {
   title: string
@@ -338,14 +352,11 @@ export interface DesktopApi {
     /** 在 Finder 打开素材库根目录 */
     revealRoot(): Promise<{ ok: boolean; error?: string }>
     /** 文件选择器导入（多选）：拷贝进素材库后登记元数据 */
-    pickImport(tags?: string[], folderId?: string | null):
-      Promise<{ ok: true; added: Material[]; folders?: number; skipped: Array<{ name: string; reason: string }> }>
+    pickImport(tags?: string[], folderId?: string | null): Promise<MaterialImportResult>
     /** 侧栏树上传：pickFolder=true 选文件夹递归导入；否则文件多选 */
-    pickImportInto(pickFolder: boolean, folderId?: string | null):
-      Promise<{ ok: true; added: Material[]; folders?: number; skipped: Array<{ name: string; reason: string }> }>
-    /** 拖拽导入：渲染层用 webUtils 取到的文件路径列表 */
-    importPaths(paths: string[], tags?: string[], folderId?: string | null):
-      Promise<{ ok: true; added: Material[]; folders?: number; skipped: Array<{ name: string; reason: string }> }>
+    pickImportInto(pickFolder: boolean, folderId?: string | null): Promise<MaterialImportResult>
+    /** 拖入的文件和文件夹，优先走系统路径。 */
+    importDrop(files: File[], folderId: string | null): Promise<MaterialImportResult>
     /** 在 Finder 中显示素材文件 */
     reveal(id: string): Promise<{ ok: boolean; error?: string }>
     /** 素材文件的 fishbone-media URL（HEIC 由协议内转 JPEG）；missing = 文件已不在磁盘 */

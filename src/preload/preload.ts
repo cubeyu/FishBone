@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { DesktopApi } from '../shared/desktop-api'
+import type { DesktopApi, MaterialDropEntry, MaterialDropMessage } from '../shared/desktop-api'
 import type { LanguageBridge, LanguageState } from '../shared/i18n/locale'
 
 /** 只暴露快照，不把原始 IPC 事件传给渲染层。 */
@@ -37,6 +37,31 @@ let activityOpenPending = false
 ipcRenderer.on('activity:open-panel', () => {
   if (!activityOpenListeners.size) activityOpenPending = true
   else for (const listener of activityOpenListeners) listener()
+})
+
+function pathForFile(file: File): string | null {
+  try { return webUtils.getPathForFile(file) || null } catch { return null }
+}
+
+// 每次拖放单独持有 File 和端口，普通文件、目录不会经 IPC 传输内容。
+const importDrop: DesktopApi['materials']['importDrop'] = (files, folderId) => new Promise((resolve, reject) => {
+  const entries: MaterialDropEntry[] = files.map(file => ({ name: file.name, path: pathForFile(file) }))
+  const { port1, port2 } = new MessageChannel()
+  port1.onmessage = async ({ data }: MessageEvent<MaterialDropMessage>) => {
+    if (data.type === 'read') {
+      const { index, offset, length } = data
+      try {
+        const file = files[index]
+        const bytes = await file.slice(offset, offset + length).arrayBuffer()
+        port1.postMessage({ index, offset, size: file.size, bytes })
+      } catch { port1.postMessage({ index, offset, error: true }) }
+      return
+    }
+    port1.close()
+    if (data.type === 'done') resolve(data.result)
+    else reject(new Error(data.reason))
+  }
+  ipcRenderer.postMessage('materials:import-drop', { entries, folderId }, [port2])
 })
 
 const api: DesktopApi = {
@@ -114,7 +139,7 @@ const api: DesktopApi = {
   },
   /* 拖放到窗口的 File 对象拿系统路径：Electron 32+ File.path 已移除，只能走 webUtils */
   file: {
-    pathFor: (file: File) => { try { return webUtils.getPathForFile(file) || null } catch { return null } },
+    pathFor: pathForFile,
   },
   tasks: {
     page: (projectId, query) => ipcRenderer.invoke('tasks:page', projectId, query),
@@ -169,7 +194,7 @@ const api: DesktopApi = {
     revealRoot: () => ipcRenderer.invoke('materials:reveal-root'),
     pickImport: (tags, folderId) => ipcRenderer.invoke('materials:pick-import', tags, folderId),
     pickImportInto: (pickFolder, folderId) => ipcRenderer.invoke('materials:pick-import-into', pickFolder, folderId),
-    importPaths: (paths, tags, folderId) => ipcRenderer.invoke('materials:import-paths', paths, tags, folderId),
+    importDrop,
     reveal: (id) => ipcRenderer.invoke('materials:reveal', id),
     mediaUrl: (id) => ipcRenderer.invoke('materials:media-url', id),
     mediaUrls: (ids) => ipcRenderer.invoke('materials:media-urls', ids),

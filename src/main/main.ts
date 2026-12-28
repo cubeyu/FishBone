@@ -54,6 +54,7 @@ import { queryAiChannelUsage } from './ai-usage'
 import { ensureProjectFolder, moveProjectFolder, projectManifestContents } from './project-folder'
 import { expandMaterialImportPaths, isMaterialFileInRoot, migrateMaterialsToGlobal, materialLibraryRoot, materialLibraryDestination, materialAbsPath, materialMediaUrl } from './materials'
 import { MaterialTree, sinceDiskWrite } from './material-tree'
+import { receiveMaterialDrop, type DroppedMaterial } from './material-drop'
 import { watchMaterialLibrary } from './material-watch'
 import { getMaterialDetails } from './material-metadata'
 import { importProjectFolder, inspectProjectFolder, type ImportFolderInput } from './project-import'
@@ -693,7 +694,7 @@ function registerIpc(): void {
     shell.openPath(root)
     return { ok: true as const }
   })
-  const importPaths = (paths: string[], folderId?: string | null, tags?: string[]) =>
+  const importPaths = (paths: Array<string | DroppedMaterial>, folderId?: string | null, tags?: string[]) =>
     tracked({ domain: 'materials', subject: 'material', action: 'import' }, () => runMaterial(async (tree) => {
       const expanded = await expandMaterialImportPaths(paths, tree.root)
       const result = await tree.importFiles(expanded.files, { folderId, tags, preserveTree: true, directories: expanded.directories })
@@ -713,9 +714,18 @@ function registerIpc(): void {
     if (result.canceled || result.filePaths.length === 0) return { ok: true as const, added: [], skipped: [] }
     return importPaths(result.filePaths, folderId, tags)
   })
-  /* 渲染层拖拽导入：拖进来的文件路径由 webUtils 取得后传过来 */
-  ipcMain.handle('materials:import-paths', (_event, paths: string[], tags?: string[], folderId?: string | null) =>
-    importPaths(paths, folderId, tags))
+  ipcMain.on('materials:import-drop', (event, payload) => {
+    const [port] = event.ports
+    if (!port) return
+    if (event.sender !== mainWindow?.webContents || !event.senderFrame || event.senderFrame !== event.sender.mainFrame
+      || !trustedActivityPage(event.senderFrame.url) || !Array.isArray(payload?.entries)
+      || (payload.folderId !== null && typeof payload.folderId !== 'string')) {
+      port.postMessage({ type: 'error', reason: nativeT('invalidImport') })
+      port.close()
+      return
+    }
+    void receiveMaterialDrop(port, payload.entries, files => importPaths(files, payload.folderId))
+  })
   /* 侧栏树「上传文件 / 上传文件夹」：文件夹模式选目录后递归收集所有文件（跳过隐藏文件与 .git/node_modules） */
   ipcMain.handle('materials:pick-import-into', async (_event, pickFolder: boolean, folderId?: string | null) => {
     if (pickFolder) {

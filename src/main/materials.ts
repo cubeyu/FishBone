@@ -3,7 +3,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { ProjectDatabase } from './db/project-database'
 import type { Material } from '../shared/models'
-import { ignoreMaterialEntry, MaterialTree, type ImportOptions } from './material-tree'
+import { canRetryDrop, ignoreMaterialEntry, MaterialTree, type ImportOptions, type MaterialImportFile } from './material-tree'
+import type { DroppedMaterial } from './material-drop'
 
 export { materialKindFromName } from './material-tree'
 
@@ -95,21 +96,22 @@ export function materialMediaUrl(database: ProjectDatabase, userDataDir: string,
  * @param filePaths 用户选择或拖入的文件、目录路径
  * @returns 可导入文件列表（含相对目录段），以及无法读取或不支持的路径说明
  */
-export async function expandMaterialImportPaths(filePaths: string[], destinationRoot?: string): Promise<{
-  files: Array<{ path: string; dir: string[] }>
+export async function expandMaterialImportPaths(filePaths: Array<string | DroppedMaterial>, destinationRoot?: string): Promise<{
+  files: MaterialImportFile[]
   directories: string[][]
   skipped: Array<{ name: string; reason: string }>
 }> {
-  const files: Array<{ path: string; dir: string[] }> = []
+  const files: MaterialImportFile[] = []
   const directories: string[][] = []
   const skipped: Array<{ name: string; reason: string }> = []
 
   /** 递归读取一个文件或目录，并把异常保留在导入结果中。 */
-  const visit = async (candidate: string, dir: string[], isRoot: boolean): Promise<void> => {
+  const visit = async (candidate: string, dir: string[], isRoot: boolean, drop?: DroppedMaterial): Promise<void> => {
+    let stat
     try {
-      const stat = await fsp.lstat(candidate)
+      stat = await fsp.lstat(candidate)
       if (stat.isFile()) {
-        files.push({ path: candidate, dir })
+        files.push({ path: candidate, dir, read: drop?.read })
         return
       }
       if (!stat.isDirectory()) {
@@ -132,11 +134,20 @@ export async function expandMaterialImportPaths(filePaths: string[], destination
         await visit(path.join(candidate, entry.name), entry.isDirectory() ? [...nextDir, entry.name] : nextDir, false)
       }
     } catch (error) {
+      // 仅对拖放项本身的 lstat 失败回退；不将目录、软链或其子项当作拖入的文件。
+      if (drop && !stat && canRetryDrop(error)) {
+        files.push({ path: null, name: drop.name, dir, read: drop.read })
+        return
+      }
       skipped.push({ name: path.basename(candidate), reason: (error as Error).message })
     }
   }
 
-  for (const filePath of filePaths) await visit(filePath, [], true)
+  for (const entry of filePaths) {
+    if (typeof entry === 'string') await visit(entry, [], true)
+    else if (entry.path) await visit(entry.path, [], true, entry)
+    else files.push({ path: null, name: entry.name, dir: [], read: entry.read })
+  }
   return { files, directories, skipped }
 }
 

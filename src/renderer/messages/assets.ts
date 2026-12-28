@@ -18,6 +18,8 @@ export const assetsMessages = messages({
   importTreeSummary: ["导入 {count} 个素材、{folders} 个文件夹{skipped}", "Imported {count} assets and {folders} folders{skipped}"],
   importFailed: ["素材导入失败", "Unable to import assets"],
   dropPathFailed: ["无法读取拖入的文件或文件夹路径", "Unable to read the dropped file or folder path"],
+  dropReadFailed: ['无法读取拖入的文件，请先另存到本地再导入', 'Cannot read the dropped file. Save it locally, then import it.'],
+  dropWriteFailed: ['无法写入素材库，请检查目标文件夹权限', 'Cannot write to the asset library. Check the destination folder permissions.'],
   librarySyncFailed: ["素材库同步失败，请检查目录是否可访问", "Unable to sync the asset library. Check that the folder is accessible."],
   mediaLoadFailed: ["素材预览加载失败", "Unable to load asset previews"],
   metadataLoadFailed: ["素材元数据加载失败", "Unable to load asset metadata"],

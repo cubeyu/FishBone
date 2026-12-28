@@ -138,14 +138,9 @@ export async function importMaterials(folderId: string | null, source: 'assets' 
   try {
     let result
     if (typeof source !== 'string') {
-      const paths: string[] = []
-      for (const file of source) {
-        const path = api.file.pathFor(file)
-        if (!path) return toast(t('dropPathFailed'))
-        paths.push(path)
-      }
-      if (!paths.length) return toast(t('dropPathFailed'))
-      result = await api.materials.importPaths(paths, undefined, folderId)
+      // drop 事件结束后 DataTransfer 会清空，必须在第一次 await 前取出 File。
+      if (!source.length) return toast(t('dropPathFailed'))
+      result = await api.materials.importDrop(Array.from(source), folderId)
     } else if (source === 'assets') {
       result = await api.materials.pickImport(undefined, folderId)
     } else {
@@ -153,12 +148,17 @@ export async function importMaterials(folderId: string | null, source: 'assets' 
     }
     if (!result?.ok) return toast(t('importFailed'))
     const { added, folders = 0, skipped } = result
+    const dropError = skipped.find(({ reason }) => reason === 'EDROPREAD' || reason === 'EDROPWRITE')
+    const hint = dropError && t(dropError.reason === 'EDROPREAD' ? 'dropReadFailed' : 'dropWriteFailed')
     if (added.length || folders) {
       emitMaterialsChanged()
       const key = !folders ? 'importSummary' : added.length ? 'importTreeSummary' : 'importFoldersSummary'
       toast(t(key, { count: added.length || folders, folders, skipped: skipped.length ? t('skippedCount', { count: skipped.length }) : '' }))
+      if (hint) toast(hint)
+    } else if (hint) {
+      toast(hint)
     } else if (skipped.length) {
-      const names = skipped.slice(0, 3).map(({ name, reason }) => reason ? `${name} (${assetError(reason, reason)})` : name)
+      const names = skipped.slice(0, 3).map(({ name, reason }) => reason ? `${name} (${assetError(reason, t('importFailed'))})` : name)
       toast(t('skippedFiles', { names: names.join(', ') + (skipped.length > names.length ? '…' : '') }))
     } else if (typeof source !== 'string') {
       // 文件选择器取消也会返回空结果，不需要提示。

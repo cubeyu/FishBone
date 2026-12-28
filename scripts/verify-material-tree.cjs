@@ -138,6 +138,32 @@ async function verify(kind) {
     assert.equal((await expandMaterialImportPaths([root], root)).skipped.length, 1)
     console.log(`PASS ${kind}: physical create, rename, reparent, move, import and empty folders`)
 
+    const drop = { path: null, name: '聊天图片.jpg', dir: [], read: async function* () { yield Buffer.from('bytes') } }
+    const droppedPath = at('归档/二级/聊天图片.jpg')
+    const before = db.listMaterials().length
+    await rejectCommit(db, () => tree.importFiles([drop], { folderId: sub.id }))
+    assert.ok(!fs.existsSync(droppedPath))
+    const aborted = await tree.importFiles([{ ...drop, read: async function* () {
+      yield Buffer.from('partial')
+      throw new Error('EDROPREAD')
+    } }], { folderId: sub.id })
+    assert.deepEqual(aborted.skipped, [{ name: drop.name, reason: 'EDROPREAD' }])
+    assert.ok(!fs.existsSync(droppedPath))
+    const escape = await tree.importFiles([{ ...drop, name: '../escape.jpg' }], { folderId: sub.id })
+    assert.match(escape.skipped[0].reason, /EINVAL/)
+    const originalOpen = fs.promises.open
+    try {
+      fs.promises.open = async (name, ...args) => {
+        if (name === droppedPath) throw Object.assign(new Error('EPERM'), { code: 'EPERM' })
+        return originalOpen(name, ...args)
+      }
+      const denied = await tree.importFiles([drop], { folderId: sub.id })
+      assert.deepEqual(denied.skipped, [{ name: drop.name, reason: 'EDROPWRITE' }])
+    } finally { fs.promises.open = originalOpen }
+    assert.equal(db.listMaterials().length, before)
+    assert.ok(!fs.existsSync(droppedPath))
+    console.log(`PASS ${kind}: drop rollback, interrupted stream cleanup, name validation and write denial`)
+
     if (kind === 'sqlite') db.storage.db.close()
     // 关闭应用期间的重命名必须在重开后按磁盘身份识别，不能恢复旧目录。
     fs.renameSync(at('归档/二级'), at('改名'))

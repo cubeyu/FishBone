@@ -39,6 +39,70 @@ const mainReady = new Promise((resolve) => {
 })
 require('../dist/main/main.js')
 
+async function verifyExternalDrop(main, ui, until) {
+  // 让 Chromium 持有真实 File，只拒绝主进程按路径读取，模拟从微信等受保护目录拖入。
+  const inputs = ['普通', '受限', '复制失败'].map(dir => path.join(tmp, dir, '同名.jpg'))
+  const contents = [Buffer.from('normal'), Buffer.alloc(2 * 1024 * 1024 + 3, 0xab), Buffer.from('copy denied')]
+  for (const [i, file] of inputs.entries()) {
+    fs.mkdirSync(path.dirname(file))
+    fs.writeFileSync(file, contents[i])
+  }
+  const debug = main.webContents.debugger
+  const { lstat, copyFile } = fs.promises
+  debug.attach()
+  try {
+    await ui(`document.body.insertAdjacentHTML('beforeend', '<input type="file" multiple hidden id="drop-test">')`)
+    const { root: doc } = await debug.sendCommand('DOM.getDocument')
+    const { nodeId } = await debug.sendCommand('DOM.querySelector', { nodeId: doc.nodeId, selector: '#drop-test' })
+    await debug.sendCommand('DOM.setFileInputFiles', { nodeId, files: inputs })
+    assert.deepEqual(await ui(`Array.from(document.querySelector('#drop-test').files, f => window.desktopApi.file.pathFor(f))`), inputs)
+    fs.promises.lstat = async (file, ...args) => {
+      if (file === inputs[1]) throw Object.assign(new Error('EPERM: denied'), { code: 'EPERM' })
+      return lstat(file, ...args)
+    }
+    fs.promises.copyFile = async (file, ...args) => {
+      if (file === inputs[2]) throw Object.assign(new Error('EACCES: denied'), { code: 'EACCES' })
+      return copyFile(file, ...args)
+    }
+    await ui(`(() => {
+      const dataTransfer = new DataTransfer()
+      const input = document.querySelector('#drop-test')
+      for (const file of input.files) dataTransfer.items.add(file)
+      input.remove()
+      document.querySelector('.collections').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }))
+      dataTransfer.items.clear()
+    })()`)
+    await until(`[...document.querySelectorAll('.toast-item')].some(el => el.textContent.includes('导入'))`)
+    assert.deepEqual(fs.readdirSync(root).filter(name => name.endsWith('.jpg')).sort(), ['同名-2.jpg', '同名-3.jpg', '同名.jpg'])
+    for (const [i, name] of ['同名.jpg', '同名-2.jpg', '同名-3.jpg'].entries()) {
+      assert.deepEqual(fs.readFileSync(path.join(root, name)), contents[i])
+    }
+    await until(`document.querySelectorAll('[data-material-id]').length === 3`)
+    console.log('PASS Electron: mixed file drop, denied stat/copy, exact bytes and same-name collisions')
+
+    await ui(`window.desktopApi.materials.foldersCreate('微信拖入')`)
+    await ui(`window.dispatchEvent(new Event('fb:materials-changed'))`)
+    await until(`document.querySelector('.mat-tree .kb-dir-name') && [...document.querySelectorAll('.mat-tree .kb-dir-name')].some(el => el.textContent === '微信拖入')`)
+    await ui(`(() => {
+      const dataTransfer = new DataTransfer()
+      dataTransfer.items.add(new File([], '无法读取.jpg'))
+      dataTransfer.items.add(new File(['drop contents'], '没有路径.txt'))
+      const row = [...document.querySelectorAll('.mat-tree .kb-dir')].find(el => el.querySelector('.kb-dir-name')?.textContent === '微信拖入')
+      row.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }))
+    })()`)
+    await until(`[...document.querySelectorAll('.toast-item')].some(el => el.textContent.includes('另存到本地'))`)
+    const target = path.join(root, '微信拖入')
+    assert.deepEqual(fs.readdirSync(target), ['没有路径.txt'])
+    assert.equal(fs.readFileSync(path.join(target, '没有路径.txt'), 'utf8'), 'drop contents')
+    assert.equal((await ui(`window.desktopApi.materials.list()`)).length, 4)
+    console.log('PASS Electron: pathless file drop into sidebar, actionable read error, no empty placeholder')
+  } finally {
+    fs.promises.lstat = lstat
+    fs.promises.copyFile = copyFile
+    debug.detach()
+  }
+}
+
 async function exercise() {
   const main = await mainReady
   const ui = (script) => main.webContents.executeJavaScript(script)
@@ -342,6 +406,7 @@ async function exercise() {
   fs.renameSync(renamed, path.join(tmp, 'outside'))
   await until(`document.querySelector('.mat-tree-root.active') && !document.querySelector('.mat-tree .kb-dir-group') && !document.querySelector('[data-material-id]')`)
   console.log('PASS Electron: automatic external rename, file discovery, move and removal reflected in both panels')
+  await verifyExternalDrop(main, ui, until)
 }
 
 app.on('quit', () => {

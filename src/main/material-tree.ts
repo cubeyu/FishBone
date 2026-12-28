@@ -197,6 +197,39 @@ export interface ImportOptions {
   directories?: string[][]
 }
 
+type ReadDrop = () => AsyncIterable<Uint8Array>
+export type MaterialImportFile = { dir: string[] } & (
+  | { path: string; read?: ReadDrop }
+  | { path: null; name: string; read: ReadDrop }
+)
+
+export const canRetryDrop = (error: unknown) => ['EPERM', 'EACCES', 'ENOENT'].includes((error as NodeJS.ErrnoException).code ?? '')
+
+/** 微信等应用的临时路径可能受限或消失，回退到本次拖放授权的 File，不请求整个来源目录的权限。 */
+async function copyImportFile(file: MaterialImportFile, target: string) {
+  let source: BigIntStats | undefined
+  if (file.path !== null) {
+    try {
+      source = await statOf(file.path)
+      assertKind(source, false)
+      await fs.copyFile(file.path, target, constants.COPYFILE_EXCL)
+      return source
+    } catch (error) {
+      if (!file.read || !canRetryDrop(error)) throw error
+    }
+  }
+  if (!file.read) throw new Error('EDROPREAD')
+  // 必须先独占创建，冲突或目标无权写入时不读 File，也不清理已有文件。
+  const output = await fs.open(target, 'wx')
+  try {
+    try { await output.writeFile(file.read()) } finally { await output.close() }
+  } catch (error) {
+    await fs.unlink(target)
+    throw error
+  }
+  return source
+}
+
 export class MaterialTree {
   constructor(private readonly db: ProjectDatabase, readonly root: string) {}
 
@@ -321,7 +354,7 @@ export class MaterialTree {
     return (await this.destination(id)).absolute
   }
 
-  async importFiles(files: Array<{ path: string; dir: string[] }>, options: ImportOptions) {
+  async importFiles(files: MaterialImportFile[], options: ImportOptions) {
     await this.prepare()
     const base = await this.destination(options.folderId)
     const known = this.db.materialDiskFolders()
@@ -360,21 +393,22 @@ export class MaterialTree {
         try { await ensure(parts) } catch (error) { skipped.push({ name: parts.join('/'), reason: (error as Error).message }) }
       }
       for (const file of files) {
+        const originalName = file.path === null ? file.name : path.basename(file.path)
         try {
-          const source = await statOf(file.path)
-          assertKind(source, false)
           const parent = await ensure(options.preserveTree ? file.dir : [])
           const dir = await checkedDir(this.root, parent.rel)
-          const name = await uniqueName(dir, path.basename(file.path))
+          const name = await uniqueName(dir, originalName)
           const target = path.join(dir, name)
-          await fs.copyFile(file.path, target, constants.COPYFILE_EXCL)
+          const source = await copyImportFile(file, target)
           noteDiskWrite()
           undo.push(() => fs.unlink(target))
-          await fs.utimes(target, source.atime, source.mtime).catch(() => undefined)
+          if (source) await fs.utimes(target, source.atime, source.mtime).catch(() => undefined)
           const row = fileRow(randomUUID(), joinRel(parent.rel, name), parent.id, await statOf(target))
           imported.push({ ...row, tags: options.tags, source: options.source })
         } catch (error) {
-          skipped.push({ name: path.basename(file.path), reason: (error as Error).message })
+          const code = (error as NodeJS.ErrnoException).code
+          const writeDenied = file.read && (code === 'EACCES' || code === 'EPERM' || code === 'EROFS')
+          skipped.push({ name: originalName, reason: writeDenied ? 'EDROPWRITE' : (error as Error).message })
         }
       }
       this.db.applyMaterialDiskChanges({ folders, files: imported })

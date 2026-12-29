@@ -342,8 +342,27 @@ Obsidian 只在启动时读取库列表；FishBone 会把新库写入其配置�
 
 ## 联系我们
 
-| 小红书 | Telegram | 商业授权与合作 |
-| :---: | :---: | :---: |
-| [访问主页](https://xhslink.com/o/2Ndj7ntL98l) | [加入官方交流群](https://t.me/fishboneapp) | [83125654@qq.com](mailto:83125654@qq.com) |
+<table>
+  <tr>
+    <td align="center" valign="top" width="200">
+      <a href="https://xhslink.com/o/2Ndj7ntL98l">
+        <img src="docs/contact/xiaohongshu.png" width="36" height="36" alt=""><br>
+        <b>小红书</b><br><sub>访问主页</sub>
+      </a>
+    </td>
+    <td align="center" valign="top" width="200">
+      <a href="https://t.me/fishboneapp">
+        <img src="docs/contact/telegram.png" width="36" height="36" alt=""><br>
+        <b>Telegram</b><br><sub>官方交流群</sub>
+      </a>
+    </td>
+    <td align="center" valign="top" width="200">
+      <a href="mailto:83125654@qq.com" title="商业授权与合作">
+        <img src="docs/contact/email.png" width="36" height="36" alt=""><br>
+        <b>商务邮箱</b><br><sub>83125654<wbr>@qq.com</sub>
+      </a>
+    </td>
+  </tr>
+</table>
 
 **FishBone Rust 原生版（开发中）**：[taokoplay/fishbone-rust](https://github.com/taokoplay/fishbone-rust)

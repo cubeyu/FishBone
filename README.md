@@ -13,6 +13,7 @@
 
 <p align="center">
   <a href="https://github.com/taokoplay/FishBone/releases/latest"><b>下载安装</b></a> ·
+  <a href="https://t.me/fishboneapp">Telegram 交流群</a> ·
   <a href="#界面预览">界面预览</a> ·
   <a href="#功能特性">功能特性</a> ·
   <a href="#git-与调用记录">Git 与调用记录</a> ·

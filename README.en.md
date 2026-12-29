@@ -13,6 +13,7 @@
 
 <p align="center">
   <a href="https://github.com/taokoplay/FishBone/releases/latest"><b>Download</b></a> ·
+  <a href="https://t.me/fishboneapp">Telegram Group</a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="#features">Features</a> ·
   <a href="#git-and-call-records">Git and call records</a> ·

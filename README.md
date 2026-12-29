@@ -342,24 +342,26 @@ Obsidian 只在启动时读取库列表；FishBone 会把新库写入其配置�
 
 ## 联系我们
 
+如需洽谈商业合作、反馈问题或提出建议，欢迎通过以下方式联系我们。
+
 <table>
   <tr>
-    <td align="center" valign="top" width="200">
-      <a href="https://xhslink.com/o/2Ndj7ntL98l">
+    <td align="center" valign="top" width="245">
+      <a href="https://xhslink.com/o/2Ndj7ntL98l" title="访问小红书主页">
         <img src="docs/contact/xiaohongshu.png" width="36" height="36" alt=""><br>
-        <b>小红书</b><br><sub>访问主页</sub>
+        小红书
       </a>
     </td>
-    <td align="center" valign="top" width="200">
-      <a href="https://t.me/fishboneapp">
-        <img src="docs/contact/telegram.png" width="36" height="36" alt=""><br>
-        <b>Telegram</b><br><sub>官方交流群</sub>
-      </a>
-    </td>
-    <td align="center" valign="top" width="200">
-      <a href="mailto:83125654@qq.com" title="商业授权与合作">
+    <td align="center" valign="top" width="155">
+      <a href="mailto:83125654@qq.com" title="83125654@qq.com">
         <img src="docs/contact/email.png" width="36" height="36" alt=""><br>
-        <b>商务邮箱</b><br><sub>83125654<wbr>@qq.com</sub>
+        邮箱
+      </a>
+    </td>
+    <td align="center" valign="top" width="200">
+      <a href="https://t.me/fishboneapp" title="加入 FishBone 官方交流群">
+        <img src="docs/contact/telegram.png" width="36" height="36" alt=""><br>
+        Telegram
       </a>
     </td>
   </tr>

@@ -224,24 +224,26 @@ FishBone is **source-available**, not OSI-approved open source. The [FishBone No
 
 ## Contact us
 
+Get in touch about business partnerships, report a problem, or share a suggestion.
+
 <table>
   <tr>
     <td align="center" valign="top" width="200">
       <a href="https://xhslink.com/o/2Ndj7ntL98l" title="Xiaohongshu (RedNote)">
         <img src="docs/contact/xiaohongshu.png" width="36" height="36" alt=""><br>
-        <b>RedNote</b><br><sub>View profile</sub>
+        RedNote
       </a>
     </td>
     <td align="center" valign="top" width="200">
-      <a href="https://t.me/fishboneapp">
-        <img src="docs/contact/telegram.png" width="36" height="36" alt=""><br>
-        <b>Telegram</b><br><sub>Official group</sub>
-      </a>
-    </td>
-    <td align="center" valign="top" width="200">
-      <a href="mailto:83125654@qq.com" title="Licensing and partnerships">
+      <a href="mailto:83125654@qq.com" title="83125654@qq.com">
         <img src="docs/contact/email.png" width="36" height="36" alt=""><br>
-        <b>Email</b><br><sub>83125654<wbr>@qq.com</sub>
+        Email
+      </a>
+    </td>
+    <td align="center" valign="top" width="200">
+      <a href="https://t.me/fishboneapp" title="Join the official FishBone group">
+        <img src="docs/contact/telegram.png" width="36" height="36" alt=""><br>
+        Telegram
       </a>
     </td>
   </tr>

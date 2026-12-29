@@ -7,173 +7,314 @@
     "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cmVjdCB4PSIwIiB5PSIwIiB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHJ4PSI1IiBmaWxsPSIjMDg3ZjU1IiBzdHJva2U9Im5vbmUiLz48cGF0aCBkPSJNNCAzLjcxdjE2LjU4YS43IC43IDAgMCAwIDEuMDUgLjYwNmwxNC42MjIgLTguNDJhLjU1IC41NSAwIDAgMCAwIC0uOTUzbC0xNC42MjIgLTguNDE5YS43IC43IDAgMCAwIC0xLjA1IC42MDdsMCAtLjAwMSI+PC9wYXRoPjxwYXRoIGQ9Ik0xNSA5bC0xMC41IDExLjUiPjwvcGF0aD48cGF0aCBkPSJNNC41IDMuNWwxMC41IDExLjUiPjwvcGF0aD48L3N2Zz4=",
     "type": "app",
     "domain": "play.google.com",
-    "version": "1.0.0",
+    "provider": "google-play",
+    "brand": "google-play",
+    "version": "2.0.0",
     "interval": "manual",
     "enabled": true,
-    "recipeVersion": 2,
-    "path": "/store/apps/details?id={id}",
-    "apiDomain": "play.google.com",
-    "request": {
-      "method": "GET",
-      "path": "/store/apps/details",
-      "headers": {},
-      "query": {
-        "id": "{id}"
-      },
-      "body": {},
-      "auth": "none",
-      "credential": "",
-      "pagination": {
-        "kind": "none",
-        "pageKey": "page",
-        "sizeKey": "limit",
-        "size": 20,
-        "nextPath": ""
-      },
-      "dependsOn": ""
-    },
-    "linkPatterns": [
-      "/store/apps/details?id={id}"
-    ],
-    "charts": [],
-    "categories": [],
-    "tabs": [
+    "linkPatterns": ["/store/apps/details?id={id}"],
+    "params": [
       {
-        "label": "概览",
-        "enabled": true,
-        "request": {
-          "method": "GET",
-          "path": "",
-          "headers": {},
-          "query": {},
-          "body": {},
-          "auth": "none",
-          "credential": "",
-          "pagination": {
-            "kind": "none",
-            "pageKey": "page",
-            "sizeKey": "limit",
-            "size": 20,
-            "nextPath": ""
-          },
-          "dependsOn": ""
-        },
-        "kind": "overview",
-        "field": "",
-        "path": "",
-        "when": ""
+        "name": "country", "label": "地区", "labelEn": "Market", "type": "select", "default": "us", "persist": true,
+        "options": [
+          { "value": "us", "label": "美国", "labelEn": "United States", "pinned": true },
+          { "value": "jp", "label": "日本", "labelEn": "Japan", "pinned": true },
+          { "value": "tw", "label": "中国台湾", "labelEn": "Taiwan", "pinned": true },
+          { "value": "hk", "label": "中国香港", "labelEn": "Hong Kong", "pinned": true },
+          { "value": "kr", "label": "韩国", "labelEn": "South Korea", "pinned": true },
+          { "value": "gb", "label": "英国", "labelEn": "United Kingdom", "pinned": true },
+          { "value": "de", "label": "德国", "labelEn": "Germany" },
+          { "value": "in", "label": "印度", "labelEn": "India" },
+          { "value": "ca", "label": "加拿大", "labelEn": "Canada" },
+          { "value": "au", "label": "澳大利亚", "labelEn": "Australia" },
+          { "value": "nz", "label": "新西兰", "labelEn": "New Zealand" },
+          { "value": "sg", "label": "新加坡", "labelEn": "Singapore" },
+          { "value": "id", "label": "印度尼西亚", "labelEn": "Indonesia" },
+          { "value": "th", "label": "泰国", "labelEn": "Thailand" },
+          { "value": "vn", "label": "越南", "labelEn": "Vietnam" },
+          { "value": "ph", "label": "菲律宾", "labelEn": "Philippines" },
+          { "value": "my", "label": "马来西亚", "labelEn": "Malaysia" },
+          { "value": "fr", "label": "法国", "labelEn": "France" },
+          { "value": "it", "label": "意大利", "labelEn": "Italy" },
+          { "value": "es", "label": "西班牙", "labelEn": "Spain" },
+          { "value": "nl", "label": "荷兰", "labelEn": "Netherlands" },
+          { "value": "be", "label": "比利时", "labelEn": "Belgium" },
+          { "value": "ch", "label": "瑞士", "labelEn": "Switzerland" },
+          { "value": "at", "label": "奥地利", "labelEn": "Austria" },
+          { "value": "se", "label": "瑞典", "labelEn": "Sweden" },
+          { "value": "no", "label": "挪威", "labelEn": "Norway" },
+          { "value": "dk", "label": "丹麦", "labelEn": "Denmark" },
+          { "value": "fi", "label": "芬兰", "labelEn": "Finland" },
+          { "value": "pl", "label": "波兰", "labelEn": "Poland" },
+          { "value": "ie", "label": "爱尔兰", "labelEn": "Ireland" },
+          { "value": "pt", "label": "葡萄牙", "labelEn": "Portugal" },
+          { "value": "tr", "label": "土耳其", "labelEn": "Türkiye" },
+          { "value": "br", "label": "巴西", "labelEn": "Brazil" },
+          { "value": "mx", "label": "墨西哥", "labelEn": "Mexico" },
+          { "value": "ar", "label": "阿根廷", "labelEn": "Argentina" },
+          { "value": "cl", "label": "智利", "labelEn": "Chile" },
+          { "value": "co", "label": "哥伦比亚", "labelEn": "Colombia" },
+          { "value": "za", "label": "南非", "labelEn": "South Africa" },
+          { "value": "ae", "label": "阿联酋", "labelEn": "United Arab Emirates" },
+          { "value": "sa", "label": "沙特阿拉伯", "labelEn": "Saudi Arabia" },
+          { "value": "il", "label": "以色列", "labelEn": "Israel" }
+        ]
       },
       {
-        "label": "评价",
-        "enabled": true,
-        "request": {
-          "method": "GET",
-          "path": "",
-          "headers": {},
-          "query": {},
-          "body": {},
-          "auth": "none",
-          "credential": "",
-          "pagination": {
-            "kind": "none",
-            "pageKey": "page",
-            "sizeKey": "limit",
-            "size": 20,
-            "nextPath": ""
-          },
-          "dependsOn": ""
-        },
-        "kind": "reviews",
-        "field": "",
-        "path": "",
-        "when": ""
-      },
-      {
-        "label": "版本",
-        "enabled": true,
-        "request": {
-          "method": "GET",
-          "path": "",
-          "headers": {},
-          "query": {},
-          "body": {},
-          "auth": "none",
-          "credential": "",
-          "pagination": {
-            "kind": "none",
-            "pageKey": "page",
-            "sizeKey": "limit",
-            "size": 20,
-            "nextPath": ""
-          },
-          "dependsOn": ""
-        },
-        "kind": "versions",
-        "field": "",
-        "path": "",
-        "when": ""
+        "name": "lang", "label": "语言", "labelEn": "Language", "type": "select", "default": "en", "persist": true,
+        "options": [
+          { "value": "en", "label": "英语", "labelEn": "English" },
+          { "value": "zh-CN", "label": "简体中文", "labelEn": "Chinese (Simplified)" },
+          { "value": "zh-TW", "label": "繁体中文", "labelEn": "Chinese (Traditional)" },
+          { "value": "ja", "label": "日语", "labelEn": "Japanese" },
+          { "value": "ko", "label": "韩语", "labelEn": "Korean" },
+          { "value": "de", "label": "德语", "labelEn": "German" },
+          { "value": "fr", "label": "法语", "labelEn": "French" },
+          { "value": "es", "label": "西班牙语", "labelEn": "Spanish" },
+          { "value": "it", "label": "意大利语", "labelEn": "Italian" },
+          { "value": "pt-BR", "label": "葡萄牙语（巴西）", "labelEn": "Portuguese (Brazil)" },
+          { "value": "hi", "label": "印地语", "labelEn": "Hindi" },
+          { "value": "id", "label": "印度尼西亚语", "labelEn": "Indonesian" },
+          { "value": "th", "label": "泰语", "labelEn": "Thai" },
+          { "value": "vi", "label": "越南语", "labelEn": "Vietnamese" },
+          { "value": "ar", "label": "阿拉伯语", "labelEn": "Arabic" },
+          { "value": "tr", "label": "土耳其语", "labelEn": "Turkish" },
+          { "value": "ru", "label": "俄语", "labelEn": "Russian" },
+          { "value": "nl", "label": "荷兰语", "labelEn": "Dutch" },
+          { "value": "pl", "label": "波兰语", "labelEn": "Polish" },
+          { "value": "ms", "label": "马来语", "labelEn": "Malay" }
+        ]
       }
     ],
+    "request": {
+      "method": "GET", "path": "/store/apps/details",
+      "query": { "id": "{id}", "gl": "{country}", "hl": "{lang}" }
+    },
+    "searchRequest": {
+      "method": "GET", "path": "/store/search",
+      "query": { "q": "{keyword}", "c": "apps", "gl": "{country}", "hl": "{lang}" }
+    },
     "map": {
-      "title": "title",
-      "author": "author",
-      "metric": "rating"
+      "id": "id", "title": "title", "author": "author", "metric": "rating", "price": "price",
+      "iconUrl": "iconUrl", "category": "category", "description": "description", "version": "version"
     },
     "sample": {
-      "id": "com.duolingo",
-      "title": "Duolingo",
-      "author": "Duolingo, Inc.",
-      "rating": 4.7
+      "id": "org.example.notes", "title": "示例笔记", "author": "示例开发者", "rating": 4.6, "price": "Free",
+      "iconUrl": "https://play-lh.googleusercontent.com/example-notes", "category": "Productivity",
+      "description": "记录文字和清单。", "version": "1.2.0"
     },
-    "page": {
-      "actions": [
-        "configure",
-        "add"
-      ],
-      "toolbar": [
-        "search",
-        "sort",
-        "layout"
-      ],
-      "blocks": [
-        {
-          "kind": "filter",
-          "filter": {
-            "id": "search",
-            "widget": "search"
-          }
+    "charts": [
+      {
+        "chartKey": "free", "label": "免费榜", "labelEn": "Top free", "mode": "source", "limit": 50,
+        "defaultCategory": "APPLICATION",
+        "request": {
+          "method": "GET", "path": "/store/apps",
+          "query": { "collection": "topselling_free", "category": "{category}", "gl": "{country}", "hl": "{lang}" },
+          "pagination": { "size": 20 }
         },
-        {
-          "kind": "utility",
-          "tool": "sort"
-        },
-        {
-          "kind": "utility",
-          "tool": "layout"
+        "parser": {
+          "root": "items",
+          "fields": [
+            { "key": "id", "path": "id", "type": "string", "required": true },
+            { "key": "title", "path": "title", "type": "string", "required": true },
+            { "key": "author", "path": "author", "type": "string" },
+            { "key": "metric", "path": "rating", "type": "number" },
+            { "key": "price", "path": "price", "type": "string" },
+            { "key": "iconUrl", "path": "iconUrl", "type": "string" },
+            { "key": "category", "path": "category", "type": "string" },
+            { "key": "description", "path": "description", "type": "string" }
+          ],
+          "sample": { "items": [{
+            "id": "org.example.notes", "title": "示例笔记", "author": "示例开发者", "rating": 4.6, "price": "Free",
+            "iconUrl": "https://play-lh.googleusercontent.com/example-notes", "category": "Productivity", "description": "记录文字和清单。"
+          }] }
         }
+      },
+      {
+        "chartKey": "paid", "label": "付费榜", "labelEn": "Top paid", "mode": "source", "limit": 50,
+        "defaultCategory": "APPLICATION",
+        "request": {
+          "method": "GET", "path": "/store/apps",
+          "query": { "collection": "topselling_paid", "category": "{category}", "gl": "{country}", "hl": "{lang}" },
+          "pagination": { "size": 20 }
+        },
+        "parser": {
+          "root": "items",
+          "fields": [
+            { "key": "id", "path": "id", "type": "string", "required": true },
+            { "key": "title", "path": "title", "type": "string", "required": true },
+            { "key": "author", "path": "author", "type": "string" },
+            { "key": "metric", "path": "rating", "type": "number" },
+            { "key": "price", "path": "price", "type": "string" },
+            { "key": "iconUrl", "path": "iconUrl", "type": "string" },
+            { "key": "category", "path": "category", "type": "string" },
+            { "key": "description", "path": "description", "type": "string" }
+          ],
+          "sample": { "items": [{
+            "id": "org.example.sketch", "title": "示例画板", "author": "示例开发者", "rating": 4.8, "price": "$1.99",
+            "iconUrl": "https://play-lh.googleusercontent.com/example-sketch", "category": "Art & Design", "description": "用画笔绘制草图。"
+          }] }
+        }
+      },
+      {
+        "chartKey": "grossing", "label": "畅销榜", "labelEn": "Top grossing", "mode": "source", "limit": 50,
+        "defaultCategory": "APPLICATION",
+        "request": {
+          "method": "GET", "path": "/store/apps",
+          "query": { "collection": "topgrossing", "category": "{category}", "gl": "{country}", "hl": "{lang}" },
+          "pagination": { "size": 20 }
+        },
+        "parser": {
+          "root": "items",
+          "fields": [
+            { "key": "id", "path": "id", "type": "string", "required": true },
+            { "key": "title", "path": "title", "type": "string", "required": true },
+            { "key": "author", "path": "author", "type": "string" },
+            { "key": "metric", "path": "rating", "type": "number" },
+            { "key": "price", "path": "price", "type": "string" },
+            { "key": "iconUrl", "path": "iconUrl", "type": "string" },
+            { "key": "category", "path": "category", "type": "string" },
+            { "key": "description", "path": "description", "type": "string" }
+          ],
+          "sample": { "items": [{
+            "id": "org.example.music", "title": "示例音乐", "author": "示例开发者", "rating": 4.5, "price": "Free",
+            "iconUrl": "https://play-lh.googleusercontent.com/example-music", "category": "Music & Audio", "description": "创建和收听播放列表。"
+          }] }
+        }
+      }
+    ],
+    "categories": [
+      { "label": "游戏", "labelEn": "Games", "field": "category", "value": "GAME", "param": "GAME" },
+      { "label": "效率", "labelEn": "Productivity", "field": "category", "value": "PRODUCTIVITY", "param": "PRODUCTIVITY" },
+      { "label": "工具", "labelEn": "Tools", "field": "category", "value": "TOOLS", "param": "TOOLS" },
+      { "label": "教育", "labelEn": "Education", "field": "category", "value": "EDUCATION", "param": "EDUCATION" },
+      { "label": "商务", "labelEn": "Business", "field": "category", "value": "BUSINESS", "param": "BUSINESS" },
+      { "label": "财务", "labelEn": "Finance", "field": "category", "value": "FINANCE", "param": "FINANCE" },
+      { "label": "社交", "labelEn": "Social", "field": "category", "value": "SOCIAL", "param": "SOCIAL" },
+      { "label": "通信", "labelEn": "Communication", "field": "category", "value": "COMMUNICATION", "param": "COMMUNICATION" },
+      { "label": "娱乐", "labelEn": "Entertainment", "field": "category", "value": "ENTERTAINMENT", "param": "ENTERTAINMENT" },
+      { "label": "摄影", "labelEn": "Photography", "field": "category", "value": "PHOTOGRAPHY", "param": "PHOTOGRAPHY" },
+      { "label": "视频播放与编辑", "labelEn": "Video Players & Editors", "field": "category", "value": "VIDEO_PLAYERS", "param": "VIDEO_PLAYERS" },
+      { "label": "音乐与音频", "labelEn": "Music & Audio", "field": "category", "value": "MUSIC_AND_AUDIO", "param": "MUSIC_AND_AUDIO" },
+      { "label": "健康与健身", "labelEn": "Health & Fitness", "field": "category", "value": "HEALTH_AND_FITNESS", "param": "HEALTH_AND_FITNESS" },
+      { "label": "购物", "labelEn": "Shopping", "field": "category", "value": "SHOPPING", "param": "SHOPPING" },
+      { "label": "旅行与本地", "labelEn": "Travel & Local", "field": "category", "value": "TRAVEL_AND_LOCAL", "param": "TRAVEL_AND_LOCAL" },
+      { "label": "地图与导航", "labelEn": "Maps & Navigation", "field": "category", "value": "MAPS_AND_NAVIGATION", "param": "MAPS_AND_NAVIGATION" },
+      { "label": "生活时尚", "labelEn": "Lifestyle", "field": "category", "value": "LIFESTYLE", "param": "LIFESTYLE" },
+      { "label": "图书与工具书", "labelEn": "Books & Reference", "field": "category", "value": "BOOKS_AND_REFERENCE", "param": "BOOKS_AND_REFERENCE" },
+      { "label": "新闻与杂志", "labelEn": "News & Magazines", "field": "category", "value": "NEWS_AND_MAGAZINES", "param": "NEWS_AND_MAGAZINES" },
+      { "label": "个性化", "labelEn": "Personalization", "field": "category", "value": "PERSONALIZATION", "param": "PERSONALIZATION" }
+    ],
+    "tabs": [
+      {
+        "label": "概览", "labelEn": "Overview", "kind": "overview",
+        "request": {
+          "method": "GET", "path": "/store/apps/details",
+          "query": { "id": "{id}", "gl": "{country}", "hl": "{lang}" }
+        },
+        "parser": {
+          "root": "$",
+          "fields": [
+            { "key": "id", "path": "id", "type": "string", "label": "应用包名" },
+            { "key": "title", "path": "title", "type": "string" },
+            { "key": "author", "path": "author", "type": "string" },
+            { "key": "category", "path": "category", "type": "string", "label": "分类" },
+            { "key": "rating", "path": "rating", "type": "number", "label": "评分" },
+            { "key": "ratings", "path": "ratings", "type": "number", "label": "评分数" },
+            { "key": "installs", "path": "installs", "type": "string", "label": "下载量" },
+            { "key": "price", "path": "price", "type": "string", "label": "价格" },
+            { "key": "description", "path": "description", "type": "string" },
+            { "key": "version", "path": "version", "type": "string", "label": "版本" },
+            { "key": "androidVersion", "path": "androidVersion", "type": "string", "label": "Android 版本要求" },
+            { "key": "updatedAt", "path": "updatedAt", "type": "string", "label": "更新时间" },
+            { "key": "iconUrl", "path": "iconUrl", "type": "string", "label": "应用图标" },
+            { "key": "lang", "path": "lang", "type": "string", "label": "语言" },
+            { "key": "country", "path": "country", "type": "string", "label": "地区" }
+          ],
+          "sample": {
+            "id": "org.example.notes", "title": "示例笔记", "author": "示例开发者", "category": "Productivity",
+            "rating": 4.6, "ratings": 1200, "installs": "10,000+", "price": "Free", "description": "记录文字和清单。",
+            "version": "1.2.0", "androidVersion": "9.0+", "updatedAt": "2026-01-02",
+            "iconUrl": "https://play-lh.googleusercontent.com/example-notes", "lang": "en", "country": "us"
+          }
+        }
+      },
+      {
+        "label": "截图", "labelEn": "Screenshots", "kind": "gallery",
+        "request": {
+          "method": "GET", "path": "/store/apps/details",
+          "query": { "id": "{id}", "gl": "{country}", "hl": "{lang}" }
+        },
+        "parser": {
+          "root": "screens",
+          "fields": [{ "key": "image", "path": "image", "type": "string", "required": true }],
+          "sample": { "screens": [{ "image": "https://play-lh.googleusercontent.com/example-screen" }] }
+        }
+      },
+      {
+        "label": "评价", "labelEn": "Reviews", "kind": "reviews",
+        "request": {
+          "method": "GET", "path": "/store/apps/details",
+          "query": { "id": "{id}", "gl": "{country}", "hl": "{lang}" },
+          "pagination": { "kind": "cursor", "size": 20 }
+        },
+        "parser": {
+          "root": "reviews",
+          "fields": [
+            { "key": "id", "path": "id", "type": "string", "label": "评价编号" },
+            { "key": "author", "path": "author", "type": "string" },
+            { "key": "stars", "path": "stars", "type": "number" },
+            { "key": "date", "path": "date", "type": "string" },
+            { "key": "version", "path": "version", "type": "string", "label": "应用版本" },
+            { "key": "content", "path": "content", "type": "string" },
+            { "key": "thumbsUp", "path": "thumbsUp", "type": "number", "label": "有帮助" },
+            { "key": "reply", "path": "reply", "type": "string", "label": "开发者回复" }
+          ],
+          "sample": { "reviews": [{
+            "id": "example-review", "author": "示例用户", "stars": 4, "date": "2026-01-03", "version": "1.2.0",
+            "content": "希望支持导出清单。", "thumbsUp": 2, "reply": "感谢建议。"
+          }] }
+        }
+      },
+      {
+        "label": "版本", "labelEn": "Versions", "kind": "versions",
+        "request": {
+          "method": "GET", "path": "/store/apps/details",
+          "query": { "id": "{id}", "gl": "{country}", "hl": "{lang}" }
+        },
+        "parser": {
+          "root": "versions",
+          "fields": [
+            { "key": "version", "path": "version", "type": "string" },
+            { "key": "date", "path": "date", "type": "string" },
+            { "key": "notes", "path": "notes", "type": "string" },
+            { "key": "androidVersion", "path": "androidVersion", "type": "string", "label": "Android 版本要求" }
+          ],
+          "sample": { "versions": [{ "version": "1.2.0", "date": "2026-01-02", "notes": "支持清单排序。", "androidVersion": "9.0+" }] }
+        }
+      }
+    ],
+    "page": {
+      "blocks": [
+        { "kind": "filter", "filter": { "id": "param:country", "widget": "param", "ref": "country" } },
+        { "kind": "filter", "filter": { "id": "param:lang", "widget": "param", "ref": "lang" } },
+        { "kind": "filter", "filter": { "id": "view", "widget": "view", "control": "tabs", "zone": "row", "when": { "context": ["list"] } } },
+        { "kind": "filter", "filter": { "id": "category", "widget": "category", "control": "select", "zone": "row", "when": { "context": ["list"] } } },
+        { "kind": "filter", "filter": { "id": "search", "widget": "search" } },
+        { "kind": "utility", "tool": "status" },
+        { "kind": "utility", "tool": "refresh" },
+        { "kind": "filter", "filter": { "id": "local", "widget": "local" } },
+        { "kind": "utility", "tool": "layout" }
       ],
       "categories": "menu",
       "layout": "list",
       "detailLayout": "tabs",
       "columns": [
-        {
-          "field": "title"
-        },
-        {
-          "field": "category"
-        },
-        {
-          "field": "metric"
-        },
-        {
-          "field": "tags"
-        },
-        {
-          "field": "updatedAt"
-        },
-        {
-          "field": "actions"
-        }
+        { "field": "rank", "label": "排名", "labelEn": "Rank" },
+        { "field": "title", "label": "应用", "labelEn": "App" },
+        { "field": "metric", "label": "评分", "labelEn": "Rating" },
+        { "field": "price", "label": "价格", "labelEn": "Price" },
+        { "field": "actions" }
       ]
     }
   }

@@ -215,10 +215,12 @@ function upgradeAppleRule(rule: DiscoveryRule, preset: DiscoveryRule): Discovery
 
 function effectiveRule(stored: StoredRule | null, preset?: DiscoveryRule): DiscoveryRule | undefined {
   let rule = stored?.rule ?? preset
-  // A prior built-in may only have an on/off row. Never synthesize a missing external source.
-  if (rule && !preset && ((rule.id === 'red' && !rule.provider) || (rule.id === 'twitter' && !rule.browser && !rule.localLink))) {
+  // Old on/off preferences alone never install a retired preset.
+  if (!rule) return undefined
+  let enabled = stored?.enabled ?? rule.enabled
+  if (!preset && ((rule.id === 'red' && !rule.provider) || (rule.id === 'twitter' && !rule.browser && !rule.localLink))) {
     try { rule = normalizeRule(rule) }
-    catch { rule = { ...rule, enabled: false }; stored = { ...stored!, enabled: false } }
+    catch { enabled = false }
   }
   if (stored?.rule && preset && isAppStoreRule(preset)) {
     const upgraded = upgradeAppleRule(stored.rule, preset)
@@ -249,13 +251,12 @@ function effectiveRule(stored: StoredRule | null, preset?: DiscoveryRule): Disco
     }))
     rule = { ...old, recipeVersion: 4, auth: preset.auth, charts, page, browser: preset.browser, localLink: preset.localLink }
   }
-  if (!rule) return undefined
   // Older overrides predate params. An explicit [] is a deliberate removal.
   const params = rule.params ?? preset?.params
   const auth = rule.auth ?? (isXhsRule(stored?.rule) && (stored?.rule?.recipeVersion ?? 0) >= 4 ? undefined : preset?.auth)
   // Inherit the declaration, never a capability-filtered snapshot, including on rollback.
   const page = cleanDiscoveryPage(rule.page ?? preset?.page ?? defaultDiscoveryPage(rule), rule)
-  return categoryMigration({ ...rule, ...(params && { params }), ...(auth && { auth }), page, enabled: stored?.enabled ?? rule.enabled })
+  return categoryMigration({ ...rule, ...(params && { params }), ...(auth && { auth }), page, enabled })
 }
 
 function baseline({ country, version, metric }: DiscoveryItem): AppleBaseline {
@@ -290,7 +291,8 @@ export class DiscoveryRepository {
     const rollbackIds: string[] = []
     for (const row of this.rows.list('rule')) {
       const rule = effectiveRule(row, rules.get(row.id))
-      if (rule) rules.set(row.id, rule)
+      if (!rule) continue
+      rules.set(row.id, rule)
       if (row.previous) rollbackIds.push(row.id)
     }
     return { rules: [...rules.values()], rollbackIds }

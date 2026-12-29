@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DiscoveryAccountInput, DiscoveryAccountState, DiscoveryAction, DiscoveryItem, DiscoveryLoginInput, DiscoveryParamValues, DiscoveryQuery, DiscoveryState, DiscoveryView } from '../../../shared/discovery'
-import { isAppStoreRule } from '../../../shared/discovery'
+import { isAppStoreRule, isGooglePlayRule } from '../../../shared/discovery'
 import { discoveryParamDefaults } from '../../../shared/discovery-params'
 import { clearSavedAppsCountryPreference, savedAppsCountryParam, savedAppsRuleCountry } from '../collections/saved-apps/store'
 import { rememberedParams, saveParamPreferences } from './paramPreferences'
-import { isStoreApp, matchesSource, storeRule } from './sourceIdentity'
+import { isStoreApp, matchesSource, playMarketParams, storeRule } from './sourceIdentity'
 import { discoveryT as t } from '../../messages/discovery'
 import { toast } from '../common/Toast'
 
@@ -112,7 +112,8 @@ export function useDiscovery(active: boolean) {
   }, [state.rules, source, paramValues])
 
   async function refreshItem(item: DiscoveryItem) {
-    if (item.linkOnly || item.snapshot) throw new Error(t('skipped'))
+    const itemRule = state.rules.find(rule => rule.id === item.src)
+    if ((item.linkOnly && !isGooglePlayRule(itemRule)) || item.snapshot) throw new Error(t('skipped'))
     if (item.appleSavedId) {
       const rule = storeRule(state.rules, isAppStoreRule(source) ? source?.id : item.src)
       const params = rule && rule.page?.toolbar.includes('params') ? (source?.id === rule.id ? paramValues : rememberedParams(rule)) : undefined
@@ -120,7 +121,7 @@ export function useDiscovery(active: boolean) {
       if (!detail || detail.syncError) throw new Error(detail?.syncError || t('failed'))
       await reload(); return
     }
-    const result = await query({ source:item.src, kind:'lookup', url:item.url, force:true })
+    const result = await query({ source:item.src, kind:'lookup', url:item.url, force:true, params: playMarketParams(itemRule, item) })
     const next = result.items.find(x => x.uid === item.uid)
     if (!next || next.linkOnly || next.snapshot) throw new Error(t('incorrectItem'))
     const existing = await api().state()

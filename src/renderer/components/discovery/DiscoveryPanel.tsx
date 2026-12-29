@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { IconChevronRight, IconFileImport, IconPlus } from '@tabler/icons-react'
 import type { DiscoveryBrowserProps, DiscoveryItem, DiscoveryRule, DiscoveryRuleFocus, DiscoveryView } from '../../../shared/discovery'
-import { isAppStoreRule } from '../../../shared/discovery'
+import { isAppStoreRule, isGooglePlayRule } from '../../../shared/discovery'
 import { isDiscoveryPreset, newDiscoveryRule } from '../../../shared/discovery-presets'
 import { discoveryT as t } from '../../messages/discovery'
 import { discoveryName } from '../../messages/discoveryBrowser'
@@ -108,7 +108,7 @@ export function useDiscoveryWorkspace(active:boolean) {
   const accountVersion=sourceRule?accountVersionOf(sourceRule.id):`${view.kind}:${view.id??''}`
   const accountActive=!!sourceRule?.auth&&sourceAccounts.some(account=>account.id===activeAccountId&&account.status==='active')
   const accountControl=sourceRule?.auth?<AccountControl rule={sourceRule} accounts={sourceAccounts} activeId={activeAccountId} onSelect={selectAccount} onSave={saveAccount} onLogin={loginAccount} onRemove={removeAccount}/>:undefined
-  const item=detail&&(isStoreApp(detail)?detail:state.items.find(x=>x.uid===detail.uid)??detail)
+  const item=detail&&(isStoreApp(detail)||isGooglePlayRule(currentRule)?detail:state.items.find(x=>x.uid===detail.uid)??detail)
   const browserProps:DiscoveryBrowserProps={state,view,onView,query,mutate,onOpen,onAdd:()=>setPopup('add'),onRule,onRefresh:refresh}
   const close=()=>setDetail(null)
   const sidebar=<DiscoverySidebar {...{state,view,onView,onNewRule,mutate}} />

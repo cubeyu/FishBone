@@ -75,7 +75,7 @@ function sourceSchema() {
   const selector = { ...text, maxLength: 240, description: '受限静态选择器，例如 article.card 或 h3 a；不支持脚本、表单或伪类' }
   const card = { item: selector, link: selector, title: selector, author: selector, description: selector, date: selector, image: selector }
   const block = { label: text, apiDomain: domain, path, request: ref('request'), parser: ref('parser') }
-  const provider = oneOf('app-store', 'xiaohongshu')
+  const provider = oneOf('app-store', 'google-play', 'xiaohongshu')
   const schema = {
     $schema: 'http://json-schema.org/draft-07/schema#', title: `FishBone Source v${discoveryEnvelope.schemaVersion}`,
     ...object({ format: { const: discoveryEnvelope.format }, schemaVersion: { const: discoveryEnvelope.schemaVersion }, rule: ref('rule') },

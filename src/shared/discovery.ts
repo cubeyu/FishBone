@@ -4,12 +4,13 @@ import type {
 } from './discovery-cache'
 
 export type DiscoveryType = 'app' | 'repo' | 'note' | 'post' | 'article'
-export type DiscoveryProvider = 'app-store' | 'xiaohongshu'
+export type DiscoveryProvider = 'app-store' | 'xiaohongshu' | 'google-play'
 /** A provider chooses a guarded protocol, never an account, an arbitrary host or a storage ID. */
 export const isAppStoreRule = (rule?: DiscoveryRule) => rule?.provider === 'app-store'
+export const isGooglePlayRule = (rule?: DiscoveryRule) => rule?.provider === 'google-play'
 export const isXhsRule = (rule?: DiscoveryRule) => rule?.provider === 'xiaohongshu'
 /** Link lookup stays local even for sources with separate signed-in browser views. */
-export const hasLocalDiscoveryLinks = (rule: DiscoveryRule) => !!rule.browser || !!rule.localLink || rule.id === 'play'
+export const hasLocalDiscoveryLinks = (rule: DiscoveryRule) => !!rule.browser || !!rule.localLink || (rule.id === 'play' && !isGooglePlayRule(rule))
 export type DiscoveryTabKind = 'overview' | 'compare' | 'ranking' | 'reviews' | 'versions' | 'revenue' | 'readme' | 'release' | 'issues' | 'body' | 'article' | 'comments' | 'author' | 'gallery' | 'video' | 'trend' | 'text' | 'fields' | 'json'
 export type DiscoveryMode = 'source' | 'free' | 'paid' | 'rating' | 'count' | 'metric' | 'recent' | 'name'
 export type DiscoveryValueType = 'string' | 'number' | 'boolean' | 'list' | 'json'
@@ -26,9 +27,9 @@ export interface DiscoveryRequest {
   auth?: 'none' | 'apiKey' | 'bearer' | 'oauth2'; credential?: string; dependsOn?: string
   pagination?: {kind: 'none' | 'page' | 'offset' | 'cursor' | 'link'; pageKey?: string; sizeKey?: string; size?: number; nextPath?: string}
 }
-export interface DiscoveryBlock { label: string; enabled: boolean; parser?: DiscoveryParser; apiDomain?: string; request?: DiscoveryRequest }
+export interface DiscoveryBlock { label: string; labelEn?: string; enabled: boolean; parser?: DiscoveryParser; apiDomain?: string; request?: DiscoveryRequest }
 export interface DiscoveryChart extends DiscoveryBlock {
-  chartKey?: string; labelEn?: string; mode: DiscoveryMode; limit: number; path: string; requiresAccount?: boolean
+  chartKey?: string; mode: DiscoveryMode; limit: number; path: string; requiresAccount?: boolean
   defaultCategory?: string
   browser?: DiscoveryBrowserChart
 }

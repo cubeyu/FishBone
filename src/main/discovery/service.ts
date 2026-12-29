@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto'
 import type { ProjectDatabase } from '../db/project-database'
 import type { SavedAppsService } from '../appstore/saved-apps'
 import type { SavedAppChartEntry, SavedAppSummary, SavedAppSearchResult } from '../../shared/saved-apps'
-import { discoveryUid, isAppStoreRule, isXhsRule, type DiscoveryAccountInput, type DiscoveryAccountState, type DiscoveryAction, type DiscoveryItem, type DiscoveryQuery, type DiscoveryResult, type DiscoveryRule } from '../../shared/discovery'
+import { discoveryUid, isAppStoreRule, isGooglePlayRule, isXhsRule, type DiscoveryAccountInput, type DiscoveryAccountState, type DiscoveryAction, type DiscoveryItem, type DiscoveryQuery, type DiscoveryResult, type DiscoveryRule } from '../../shared/discovery'
+import { playImage } from '../../shared/discovery-play'
 import { XHS_HOMEFEED_PATH } from '../../shared/discovery-xhs-requests'
 import { matchLink, normalizeRule, parseResponse } from '../../shared/discovery-engine'
 import { validCollectionPath, validateBrowserRule } from '../../shared/discovery-browser'
@@ -11,8 +12,9 @@ import type { BrowserSource } from './browser-source'
 import { discoveryPresets } from '../../shared/discovery-presets'
 import { resolveDiscoveryParams } from '../../shared/discovery-params'
 import { ruleOperation } from '../../shared/discovery-runtime'
-import { discoveryRequestHost, filterCategory, queryDiscovery } from './network'
+import { filterCategory, prepareDiscoveryQuery } from './network'
 import { githubDetail } from './github'
+import { GooglePlayClient } from './google-play'
 import { DiscoveryAccountStore, type ResolvedDiscoveryAccount } from './accounts'
 import type { DiscoveryIconCache } from './icon-cache'
 import type { DiscoveryMediaCache } from './media-cache'
@@ -61,6 +63,7 @@ interface Options {
 }
 export class DiscoveryService {
   private readonly defaults = discoveryPresets()
+  private play?: GooglePlayClient
   private readonly pending = new Map<string, { source: string; controller: AbortController }>()
   private readonly permissions = new Set<string>()
   private readonly previews = new Map<string, DiscoveryItem>()
@@ -204,6 +207,7 @@ export class DiscoveryService {
     return rule
   }
   private invalidate(id: string) {
+    this.play?.clear()
     this.options.browser?.reset(id)
     for (const [key,p] of this.pending) if (p.source===id) this.cancel(key)
     for (const [uid,x] of this.previews) if (x.src===id) this.previews.delete(uid)
@@ -211,7 +215,13 @@ export class DiscoveryService {
     this.permissions.clear()
   }
   cancel(key: string) { this.pending.get(key)?.controller.abort(); this.pending.delete(key) }
-  close() { for (const key of this.pending.keys()) this.cancel(key); this.options.browser?.close(); this.previews.clear(); this.permissions.clear() }
+  close() {
+    for (const key of this.pending.keys()) this.cancel(key)
+    this.options.browser?.close()
+    this.previews.clear()
+    this.permissions.clear()
+    this.play = undefined
+  }
   private remember(result:DiscoveryResult, rule: DiscoveryRule){
     const items = result.items.map(item => this.describe(item, rule))
     const saved = isAppStoreRule(rule) && items.length ? new Map(this.apple.list().map(app => [app.appleId, app.id])) : undefined
@@ -220,7 +230,15 @@ export class DiscoveryService {
       this.previews.delete(x.uid);this.previews.set(x.uid, x)
       if(this.previews.size>1000)this.previews.delete(this.previews.keys().next().value!)
     }
-    return { ...result, items: items.map(item => this.localIcon(item)) }
+    const output = { ...result, items: items.map(item => this.localIcon(item)) }
+    if (isGooglePlayRule(rule) && result.rows && this.options.icons) {
+      const icons = this.options.icons
+      output.rows = result.rows.map(row => {
+        const image = playImage(row.image), icon = playImage(row.iconUrl)
+        return { ...row, ...(image && { image: icons.localUrl(image) }), ...(icon && { iconUrl: icons.localUrl(icon) }) }
+      })
+    }
+    return output
   }
   private itemFor(uid:string){return this.previews.get(uid) || this.db.discovery.findItem(uid)}
   async mutate(command: DiscoveryAction) {
@@ -373,12 +391,15 @@ export class DiscoveryService {
     const {signal}=controller
     try{
       const tab = q.kind === 'tab' ? rule.tabs.find(row => row.label === q.tab) : undefined
-      const savedDetail = q.kind === 'tab' && q.item ? repo.getDetail(q.item.uid) : null
+      // Play tabs are market/language dependent. The item's shared UID is not a sufficient cache key.
+      const play = isGooglePlayRule(rule)
+      const detailUid = !play && q.kind === 'tab' ? q.item?.uid : undefined
+      const savedDetail = detailUid ? repo.getDetail(detailUid) : null
       const snapshot = q.kind === 'tab' && q.tab ? savedDetail?.tabs[q.tab] : undefined
       // Favorites keep their last rendered article: reopen it before account/network checks so it still works offline.
       if(!q.force&&tab?.kind==='article'&&snapshot?.result.rows?.length)return this.remember({...snapshot.result,cached:true}, rule)
       const native = nativeOperation(rule, q)
-      const operation = !native && q.kind === 'list' ? ruleOperation({ ...q, rule }, q.kind) : undefined
+      const operation = !native && !play && q.kind === 'list' ? ruleOperation({ ...q, rule }, q.kind) : undefined
       // XHS account modules (saved / liked / albums) are manually paged and should not refetch on re-entry.
       // Keep their page results cached until the user explicitly refreshes (force), then invalidate old pages.
       const accountModule = isXhsRule(rule) && operation?.chart?.requiresAccount === true
@@ -396,8 +417,13 @@ export class DiscoveryService {
       const account = accountScoped ? this.resolveAccount(rule, q) : undefined
       if (operation?.chart?.requiresAccount && !account) throw new Error('该模块需要先登录账号，请先添加账号后再试')
       const browserList = !!rule.browser && q.kind === 'list'
+      if (play) this.play ??= new GooglePlayClient()
+      const { domain, run } = browserList
+        ? { domain: null, run: () => this.browserList(rule, q, account, signal) }
+        : native
+          ? { domain: null, run: () => this.appleQuery(q, rule, signal) }
+          : prepareDiscoveryQuery(rule, q, signal, this.options.fetchImpl, account, this.play)
       // Private browser timelines never enter the persistent discovery cache.
-      const domain = native || browserList ? null : discoveryRequestHost(rule, q, Boolean(account))
       const cacheable = !!domain || (native && (q.kind === 'search' || q.kind === 'list'))
       const { page: _page, ...dataRule } = rule
       const accountKey = account ? [account.id, account.updatedAt] : null
@@ -410,17 +436,18 @@ export class DiscoveryService {
         signal.throwIfAborted();this.permissions.add(domain)
       }
       try{
-        const result = browserList ? await this.browserList(rule, q, account, signal)
-          : native ? await this.appleQuery(q, rule, signal) : await queryDiscovery(rule, q, signal, this.options.fetchImpl, account)
+        const result = await run()
         signal.throwIfAborted()
         result.fetchedAt ??= new Date(this.now()).toISOString()
-        if (cacheable && Buffer.byteLength(JSON.stringify(result)) <= 2 * 1024 * 1024) {
+        const detail = detailUid && q.tab && !q.cursor ? { uid: detailUid, tab: q.tab } : undefined
+        const fitsCache = (cacheable || detail) && Buffer.byteLength(JSON.stringify(result)) <= 2 * 1024 * 1024
+        if (cacheable && fitsCache) {
           // A manual refresh starts a fresh paging chain; drop old cursor-page rows after the first page succeeds.
           if (cacheScope && q.force && !q.cursor) repo.clearCache(cacheScope)
           repo.putCached(hash, result)
         }
-        if (q.kind === 'tab' && q.item && q.tab && !q.cursor && Buffer.byteLength(JSON.stringify(result)) <= 2 * 1024 * 1024) {
-          if (!snapshot?.result.rows?.length || result.rows?.length) repo.putDetailTab(q.item.uid, q.tab, result)
+        if (detail && fitsCache && (!snapshot?.result.rows?.length || result.rows?.length)) {
+          repo.putDetailTab(detail.uid, detail.tab, result)
         }
         repo.log({ source: rule.id, at: stamp(), ok: true, status: q.kind })
         return this.remember(result, rule)

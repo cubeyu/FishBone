@@ -10,11 +10,18 @@ const fixtures = require('./discovery-source-fixtures.cjs')(importDiscoveryRule)
 const builtins = p.discoveryPresets()
 assert.deepEqual(builtins.map(r => r.id), ['apple'])
 const sources = [...builtins, ...fixtures.all()]
+const play = sources.find(rule => rule.id === 'play')
+const legacyPlay = e.normalizeRule({ id: 'play', name: 'Google Play', type: 'app', domain: 'play.google.com',
+  request: { method: 'GET', path: '/store/apps/details', query: { id: '{id}' } },
+  map: { title: 'title' }, sample: { id: 'org.example.notes', title: 'Example' } })
 
-for (const rule of sources) {
+for (const rule of [...sources, legacyPlay]) {
   const url = p.exampleDiscoveryUrl(rule)
   const trial = p.testDiscoveryRule(rule, url)
-  assert.deepEqual(rule.page, defaultDiscoveryPage(rule))
+  // Play v2 supplies its own list columns and filter layout rather than relying on app defaults.
+  if (rule === play) assert.deepEqual(rule.page, { actions: ['configure', 'add'], ...JSON.parse(fixtures.read('play')).rule.page,
+    toolbar: ['params', 'charts', 'categories', 'search', 'status', 'refresh', 'filter', 'layout'] })
+  else assert.deepEqual(rule.page, defaultDiscoveryPage(rule))
   assert.deepEqual(trial.rule.page, rule.page)
   assert.equal(trial.vars.id, e.matchLink(rule, url).id, rule.id + ' link identity')
   assert.ok(trial.fields.title, rule.id + ' sample title')
@@ -249,9 +256,21 @@ assert.ok(discoveryPage(red).toolbar.includes('charts'), 'signed Xiaohongshu cha
 assert.ok(discoveryPage(red).toolbar.includes('search'), 'signed Xiaohongshu search is eligible online')
 assert.equal(discoveryPage({ ...red, enabled: false }).toolbar.some(tool => ['charts', 'search', 'status', 'refresh'].includes(tool)), false)
 
+assert.deepEqual(p.discoveryParamDefaults(play), { country: 'us', lang: 'en' })
+assert.ok(play.params.every(param => param.persist && param.options.every(option => option.label && option.labelEn)))
+assert.deepEqual(play.charts.map(chart => chart.chartKey), ['free', 'paid', 'grossing'])
+assert.deepEqual(play.tabs.map(tab => tab.kind), ['overview', 'gallery', 'reviews', 'versions'])
+assert.ok(play.categories.length <= 60 && play.categories.every(category => category.chart && category.labelEn))
+assert.deepEqual(columnKeys(play), ['rank', 'title', 'metric', 'price', 'actions'])
+assert.equal(discoveryPageRequest(play, play.request), true)
+assert.equal(discoveryPageRequest(legacyPlay, legacyPlay.request), false)
+
 // Unified filter blocks: layout order and visibility are declared, not hardcoded by source id.
 {
   const ids = blocks => blocks.filter(block => block.kind === 'filter').map(block => block.filter.id)
+  const playBlocks = discoveryPage(play).blocks
+  assert.deepEqual(ids(f.resolveDiscoveryBlocks(playBlocks, { context: 'list' })), ['param:country', 'param:lang', 'view', 'category', 'search', 'local'])
+  assert.deepEqual(ids(f.resolveDiscoveryBlocks(playBlocks, { context: 'search' })), ['param:country', 'param:lang', 'search', 'local'])
   const guestList = f.resolveDiscoveryBlocks(discoveryPage(red).blocks, { context: 'list', chartKey: 'recommend', chartLabel: '推荐', signedIn: false })
   assert.deepEqual(ids(guestList), ['category', 'search', 'local'], '推荐 lives in the category row; the account chart switcher is hidden on recommendation')
   const guestSearch = f.resolveDiscoveryBlocks(discoveryPage(red).blocks, { context: 'search', chartKey: 'recommend', chartLabel: '推荐', signedIn: false })
@@ -308,7 +327,7 @@ assert.equal(discoveryPage({ ...red, enabled: false }).toolbar.some(tool => ['ch
 
 // Layout is declarative. A link-only source stays offline; replacing a Xiaohongshu request with a non-XHS endpoint is not online.
 {
-  const forced = { ...sources.find(row => row.id === 'play'), page: apple.page, charts: github.charts, searchRequest: github.searchRequest }
+  const forced = { ...legacyPlay, page: apple.page, charts: github.charts, searchRequest: github.searchRequest }
   assert.ok(!discoveryPage(forced).toolbar.some(tool => ['charts', 'categories', 'refresh', 'status', 'bulk'].includes(tool)))
   assert.equal('views' in discoveryPage(forced), false)
 }

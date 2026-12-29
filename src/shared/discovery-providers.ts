@@ -1,14 +1,16 @@
 import type { DiscoveryProvider, DiscoveryQuery, DiscoveryRequest, DiscoveryRule } from './discovery'
 import { choice, text, type Dict } from './discovery-parser'
 import { XHS_API_HOST, XHS_HOMEFEED_PATH, xhsRequestAllowed } from './discovery-xhs-requests'
+import { validatePlayRule } from './discovery-play'
 
-const providers = ['app-store', 'xiaohongshu'] as const
+const providers = ['app-store', 'xiaohongshu', 'google-play'] as const
 
 /** Only old official exports may infer the protocol from their historical ID. */
 export function providerFields(row: Dict, id: string) {
   const legacy: DiscoveryProvider | undefined = id === 'apple' ? 'app-store' : id === 'red' ? 'xiaohongshu' : undefined
   const provider = row.provider === undefined ? legacy : choice(row.provider, providers, '来源协议')
-  if ((legacy && provider !== legacy) || (provider && ['twitter', 'play', 'github'].includes(id))) throw Error('预置来源的执行方式不可替换')
+  if ((legacy && provider !== legacy) || (provider && ['twitter', 'github'].includes(id)) ||
+      (id === 'play' && provider && provider !== 'google-play')) throw Error('此来源标识的执行方式不可替换')
   const brand = row.brand === undefined ? provider : choice(row.brand, providers, '来源图标')
   if (brand !== provider) throw Error('来源图标与协议不匹配')
   const nameEn = text(row.nameEn, '来源英文名称', 64)
@@ -27,6 +29,7 @@ export function validateProvider(rule: DiscoveryRule) {
   if (!provider) return
   if (rule.localLink || rule.browser) throw Error('来源协议与网页或本地链接模式不能混用')
   if (rule.linkPatterns.some(pattern => !pattern.startsWith('/') && new URL(pattern).hostname !== domain)) throw Error('专用来源只能匹配本站链接')
+  if (provider === 'google-play') return validatePlayRule(rule)
   if (provider === 'app-store') {
     if (rule.type !== 'app' || domain !== 'apps.apple.com' || apiDomain !== 'itunes.apple.com' || auth) throw Error('App Store 仅支持官方域名和匿名应用查询')
     const check = (request: DiscoveryRequest | undefined, host = apiDomain, catalog = false) => {

@@ -55,6 +55,26 @@
 .source-results :is(.db-date, .db-tags) { display: flex; }
 .source-results .db-card [data-page-column=title] { margin-bottom: 4px; }
 
+.db-page[data-provider='google-play'] .source-category-row .sa-chart-tabs { max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
+.db-page[data-provider='google-play'] .source-results [data-page-column=rank] { font-variant-numeric: tabular-nums; }
+.db-page[data-provider='google-play'] .db-row [data-page-column=rank] { justify-content: center; text-align: center; }
+.db-page[data-provider='google-play'] article [data-page-column=rank] { font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.db-page[data-provider='google-play'] article [data-page-column=price] { color: var(--ink); font-variant-numeric: tabular-nums; }
+@container db (max-width: 630px) {
+  .db-page[data-provider='google-play'] .db-param .set-select-wrap { width: 126px; }
+  .db-page[data-provider='google-play'] .source-results.db-list { display: block; }
+  .db-page[data-provider='google-play'] .source-results .db-row-head { display: none; }
+  .db-page[data-provider='google-play'] .source-results article.db-row {
+    grid-template-columns: auto minmax(0, auto) minmax(0, 1fr) auto; gap: 4px 8px; padding-inline: 0;
+    & > [data-page-column] { grid-column: 2 / 4; }
+    & > [data-page-column=rank] { grid-column: 1; grid-row: 1 / 3; min-width: 22px; }
+    & > [data-page-column=title] { grid-row: 1; }
+    & > [data-page-column=actions] { grid-column: 4; grid-row: 1 / 3; }
+    & > :is([data-page-column=metric], [data-page-column=rating]) { grid-column: 2; }
+    & > [data-page-column=price] { grid-column: 3; }
+  }
+}
+
 .source-account-slot { display: flex; align-items: center; min-width: 0; max-width: 100%; }
 .source-page-head .source-account-slot { margin-inline-start: auto; }
 .source-page-head .source-page-controls ~ .source-account-slot { margin-inline-start: 0; }

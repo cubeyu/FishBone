@@ -17,12 +17,14 @@ const issueParser: DiscoveryParser = {
 }
 const releaseParser = parser('$', field('version', 'tag_name', true), field('date', 'published_at'), field('notes', 'body'))
 const readmeParser = parser('$', { ...field('description', 'content', true), transform: 'base64' })
-/** Other sources are installed explicitly, never discovered from the filesystem at startup. */
+// The desktop service and both template pickers use this same catalogue, not the provider registry.
+const builtins = [appStore] as const
+
 export function discoveryPresets(): DiscoveryRule[] {
-  return [normalizeRule(appStore)]
+  return builtins.map(rule => normalizeRule(rule))
 }
 
-export const isDiscoveryPreset = (rule: DiscoveryRule) => rule.id === appStore.id
+export const isDiscoveryPreset = (rule: Pick<DiscoveryRule, 'id'>) => builtins.some(entry => entry.id === rule.id)
 
 function withPage(rule: DiscoveryRule): DiscoveryRule {
   return { ...rule, page: defaultDiscoveryPage(rule) }

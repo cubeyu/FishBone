@@ -3,6 +3,8 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { cleanDiscoveryIcon, RULE_ICON_BYTES, ruleImageType } from '../../shared/discovery-icon'
 import { publicIconResponse } from './public-http'
+import { playImage } from '../../shared/discovery-play'
+import { playFetch, playImagePool } from './google-play-http'
 
 const PREFIX = 'fishbone-media://discovery-icon/'
 const HASH = /^[a-f0-9]{64}$/
@@ -22,7 +24,7 @@ export function isRemoteDiscoveryIcon(url: string): boolean {
     const parsed = new URL(url)
     const xhsCdn = parsed.hostname === 'xhscdn.com' || parsed.hostname.endsWith('.xhscdn.com')
     return parsed.protocol === 'https:' && !parsed.port && !parsed.username && !parsed.password &&
-      (parsed.hostname === 'avatars.githubusercontent.com' || parsed.hostname.endsWith('.mzstatic.com') || xhsCdn)
+      (parsed.hostname === 'avatars.githubusercontent.com' || parsed.hostname.endsWith('.mzstatic.com') || xhsCdn || !!playImage(url))
   } catch { return false }
 }
 
@@ -41,7 +43,9 @@ async function download(url: string, fetchImpl?: typeof fetch, grant?: RuleGrant
   const timeout = AbortSignal.timeout(15000)
   const signal = grant ? AbortSignal.any([timeout, grant.controller.signal]) : timeout
   const response = grant ? await publicIconResponse(url, signal, fetchImpl)
-    : await (fetchImpl ?? globalThis.fetch)(url, { redirect: 'error', signal })
+    : await (fetchImpl ?? globalThis.fetch)(url, {
+      redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer', signal,
+    })
   if (response.status !== 200 || response.redirected || Number(response.headers.get('content-length')) > limit) {
     void response.body?.cancel().catch(() => {})
     throw new Error('Invalid discovery icon response')
@@ -68,6 +72,23 @@ async function download(url: string, fetchImpl?: typeof fetch, grant?: RuleGrant
   return { bytes, ext }
 }
 
+// Chromium shares per-host sockets. Reserve a separate pool for open galleries and
+// start the request timeout only once the download can actually run.
+function imageQueue(pool: 'icon' | 'screenshot', max: number) {
+  const waiting: Array<() => void> = []
+  let slots = max
+  return async (url: string, fetchImpl?: typeof fetch) => {
+    if (slots > 0) slots--
+    else await new Promise<void>(resolve => waiting.push(resolve))
+    try { return await download(url, fetchImpl ?? playFetch(pool)) }
+    finally {
+      const next = waiting.shift()
+      if (next) next()
+      else slots++
+    }
+  }
+}
+
 /**
  * Item covers retain their original allowlisted ?src URL. Rule icons have a distinct hash namespace
  * and are resolved only through the main process's current installed-source grants.
@@ -77,6 +98,7 @@ export class DiscoveryIconCache {
   private readonly fetchImpl?: typeof fetch
   private readonly pending = new Map<string, Promise<Image | null>>()
   private readonly rules = new Map<string, RuleGrant>()
+  private readonly playQueues = { icon: imageQueue('icon', 6), screenshot: imageQueue('screenshot', 4) }
 
   constructor(root: string, fetchImpl?: typeof fetch) {
     this.root = root
@@ -142,7 +164,10 @@ export class DiscoveryIconCache {
       if (cached) return cached
       try {
         grant?.controller.signal.throwIfAborted()
-        const image = await download(url, this.fetchImpl, grant)
+        const pool = !grant && playImagePool(url)
+        const image = pool
+          ? await this.playQueues[pool](url, this.fetchImpl)
+          : await download(url, this.fetchImpl, grant)
         grant?.controller.signal.throwIfAborted()
         await this.write(hash, image.bytes, image.ext)
         return image

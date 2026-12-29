@@ -47,14 +47,24 @@ for (const recipeVersion of [2, 3]) {
   assert.equal(restored.charts.length, 9)
   assert.equal(restored.auth.type, 'browser')
 }
-for (const source of [builtins[0], fixtures.load('red')]) {
+const legacyPlay = importDiscoveryRule(JSON.stringify(envelope({ id: 'play', name: 'Google Play', type: 'app', domain: 'play.google.com',
+  request: { method: 'GET', path: '/store/apps/details', query: { id: '{id}' } },
+  map: { title: 'title' }, sample: { id: 'org.example.notes', title: 'Example' } })))
+assert.equal(importDiscoveryRule(exportDiscoveryRule(legacyPlay)).provider, undefined, 'a legacy Play link rule must not opt into network access')
+const play = fixtures.load('play', [legacyPlay])
+assert.equal(play.provider, 'google-play')
+assert.equal(play.brand, play.provider)
+assert.equal(discoveryRuleConflict(play, [legacyPlay]), undefined)
+assert.deepEqual(discoveryRuleTargets(play), ['play.google.com'])
+assert.deepEqual(trialDiscoveryRule(play).vars, trialDiscoveryRule(legacyPlay).vars)
+for (const source of [builtins[0], fixtures.load('red'), play]) {
   const { provider } = source
   const copy = { ...source, id: `${provider}-extra`, name: '我的副本' }
   const imported = importDiscoveryRule(exportDiscoveryRule(copy), rules)
   assert.deepEqual(imported, copy)
   assert.equal(discoveryRuleConflict(imported, rules), undefined)
   assert.equal(trialDiscoveryRule(imported).rule.provider, provider)
-  assert.equal(importDiscoveryRule(JSON.stringify({ ...source, provider: undefined })).provider, provider)
+  if (provider !== 'google-play') assert.equal(importDiscoveryRule(JSON.stringify({ ...source, provider: undefined })).provider, provider)
   for (const patch of [{ domain: 'foreign.example' }, { apiDomain: 'wrong.example' }, { provider: 'fake' },
     { linkPatterns: ['https://other.example/read/{id}'] }, { charts: [{ ...copy.charts[0], apiDomain: 'other.example' }] }]) {
     assert.throws(() => importDiscoveryRule(JSON.stringify({ ...copy, ...patch })))
@@ -65,6 +75,10 @@ for (const source of [builtins[0], fixtures.load('red')]) {
     assert.throws(() => normalizeRule({ ...copy, auth: { ...copy.auth, cookieDomains: ['other.example'] } }))
     assert.throws(() => normalizeRule({ ...copy, albumPath: '//other.example/{id}' }))
     assert.throws(() => normalizeRule({ ...copy, request: { method: 'POST', path: '/api/write' } }))
+  } else if (provider === 'google-play') {
+    assert.throws(() => normalizeRule({ ...copy, auth: { type: 'token' } }))
+    assert.throws(() => normalizeRule({ ...copy, request: { ...copy.request, method: 'POST' } }))
+    assert.throws(() => normalizeRule({ ...copy, searchRequest: { ...copy.searchRequest, path: '/other' } }))
   } else {
     assert.throws(() => normalizeRule({ ...copy, auth: { type: 'token' } }))
     assert.throws(() => normalizeRule({ ...copy, params: [{ name: 'country', type: 'select', options: [{ value: 'xx' }] }] }))

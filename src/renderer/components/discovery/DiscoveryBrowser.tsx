@@ -10,6 +10,7 @@ import type {
   DiscoveryParam, DiscoveryParamValues, DiscoveryPage, DiscoveryPageBlock, DiscoveryPageColumn, DiscoveryResult, DiscoveryRule, DiscoveryType,
 } from '../../../shared/discovery'
 import { getLocale } from '../../i18n'
+import { isGooglePlayRule } from '../../../shared/discovery'
 import { discoveryParamValue } from '../../../shared/discovery-params'
 import { discoveryChartEnabled, discoveryPage, discoveryPageRequest } from '../../../shared/discovery-page'
 import { fieldLabel } from '../../messages/discoveryRules'
@@ -18,7 +19,7 @@ import { blockTool, chartKeyOf, resolveDiscoveryBlocks } from '../../../shared/d
 import { AppleWorkspace } from './AppleWorkspace'
 import { ParamChoice } from './ParamChoice'
 import { useLocale } from '../../use-locale'
-import { discoveryBrowserT as t, discoveryChartLabel, discoveryName } from '../../messages/discoveryBrowser'
+import { discoveryBrowserT as t, discoveryChartLabel, discoveryName, playPrice } from '../../messages/discoveryBrowser'
 import { Dropdown, type DropdownItem } from '../common/Dropdown'
 import { toast } from '../common/Toast'
 import { DiscoveryIcon } from './DiscoveryIcon'
@@ -64,8 +65,8 @@ function SourceTag({ item, name, rule }: { item: DiscoveryItem; name: string; ru
   return <span className="db-source" title={name}><DiscoveryIcon source={item.src} rule={rule} size={17} /><span className="db-clip">{name}</span></span>
 }
 
-function ItemActions({ item, saved, enabled, groups, onOpen, onRefresh, mutate }: Pick<DiscoveryBrowserProps, 'onOpen' | 'onRefresh' | 'mutate'> & {
-  item: DiscoveryItem; saved?: DiscoveryItem; enabled: boolean; groups: DiscoveryGroup[]
+function ItemActions({ item, saved, enabled, groups, play, onOpen, onRefresh, mutate }: Pick<DiscoveryBrowserProps, 'onOpen' | 'onRefresh' | 'mutate'> & {
+  item: DiscoveryItem; saved?: DiscoveryItem; enabled: boolean; groups: DiscoveryGroup[]; play?: boolean
 }) {
   const [busy, setBusy] = useState(false)
   if (isAlbumItem(item)) return null
@@ -95,7 +96,7 @@ function ItemActions({ item, saved, enabled, groups, onOpen, onRefresh, mutate }
     { key: 'toggle', label, icon: <Primary size={15} />, hidden: noSubscription, disabled: busy, onSelect: toggle },
   ]
   if (saved) {
-    if (enabled && !saved.linkOnly && !saved.snapshot && saved.raw?.guest !== true) items.push({ key: 'refresh', label: t('refresh'), icon: <IconRefresh size={15} />, disabled: busy,
+    if (enabled && (play || !saved.linkOnly) && !saved.snapshot && saved.raw?.guest !== true) items.push({ key: 'refresh', label: t('refresh'), icon: <IconRefresh size={15} />, disabled: busy,
       onSelect: () => run(() => onRefresh(saved)) })
     groups.forEach((group, index) => {
       const checked = groupIds.includes(group.id)
@@ -126,8 +127,8 @@ function updatedAt(item: DiscoveryItem) {
   return item.updatedAt || (item.src === 'github' && typeof item.raw?.updated_at === 'string' ? item.raw.updated_at : undefined)
 }
 
-function Metric({ item }: { item: DiscoveryItem }) {
-  const count = item.type === 'app' ? item.raw?.ratingCount : undefined
+function Metric({ item, play }: { item: DiscoveryItem; play?: boolean }) {
+  const count = play ? item.raw?.ratings : item.type === 'app' ? item.raw?.ratingCount : undefined
   const Glyph = item.type === 'app' ? IconStarFilled : item.type === 'repo' ? IconStar : item.type === 'note' ? IconHeart : item.type === 'post' ? IconArrowUp : IconEye
   return item.metric ? (
     <span className="db-metric" title={item.metric}>
@@ -184,17 +185,19 @@ function NoteAuthorAvatar({ item }: { item: DiscoveryItem }) {
   </span>
 }
 
-function Items({ items, byUid, enabled, source, page, ranked, nameOf, ruleOf, layout, groups, onOpen, onRefresh, mutate }: Pick<DiscoveryBrowserProps, 'onOpen' | 'onRefresh' | 'mutate'> & {
-  items: DiscoveryItem[]; byUid: Map<string, DiscoveryItem>; enabled: Set<string>; source?: DiscoveryRule; page?: DiscoveryPage; ranked?: boolean
+function Items({ items, byUid, enabled, source, page, ranking, nameOf, ruleOf, layout, groups, onOpen, onRefresh, mutate }: Pick<DiscoveryBrowserProps, 'onOpen' | 'onRefresh' | 'mutate'> & {
+  items: DiscoveryItem[]; byUid: Map<string, DiscoveryItem>; enabled: Set<string>; source?: DiscoveryRule; page?: DiscoveryPage; ranking?: DiscoveryItem[]
   nameOf: NameOf; ruleOf: RuleOf; layout: Layout; groups: DiscoveryGroup[]
 }) {
   const grid = layout === 'grid'
-  const fields = page?.columns.filter(c => c.field !== 'rank' || ranked) ?? libraryColumns
+  const fields = page?.columns.filter(c => c.field !== 'rank' || ranking) ?? libraryColumns
+  // Local filters must not renumber a market's chart.
+  const ranks = ranking && ranking.length !== items.length ? new Map(ranking.map((item, i) => [item.uid, i + 1])) : undefined
   const columns = fields.map(c => ({ field: c.field, title: columnTitle(c, source) }))
   const shown = new Set(fields.map(c => c.field))
   const style = page && !grid ? { gridTemplateColumns: columns.map(c => columnSize(c.field)).join(' ') } : undefined
   const headerClass: Record<string, string> = { category: 'db-origin', tags: 'db-tags', updatedAt: 'db-date', actions: 'db-actions' }
-  if (source?.card === 'note' && grid && page) return (
+  if (source?.card === 'note' && !isGooglePlayRule(source) && grid && page) return (
     <div className="db-xhs-grid">
       {items.map(item => {
         const saved = byUid.get(item.uid)
@@ -233,8 +236,14 @@ function Items({ items, byUid, enabled, source, page, ranked, nameOf, ruleOf, la
         const extras = !page && item.extra?.map(field => `${field.label || field.key}: ${field.value}`).join(' · ')
         const updated = updatedAt(item)
         const rule = ruleOf(item.src)
+        const play = isGooglePlayRule(rule)
         const cover = (item.card ?? rule?.card) === 'note' && item.iconUrl
         function cell(field: string) {
+          if (play && field === 'price') {
+            const price = playPrice(item.raw?.price)
+            return <span className="db-clip" title={price}>{price || '–'}</span>
+          }
+          if (play && field === 'rating') return <Metric item={item} play />
           switch (field) {
             case 'title': return <div className="db-identity">
               <span className={`db-avatar${cover ? ' db-avatar-cover' : ''}`}><DiscoveryIcon source={item.src} item={item} rule={rule} size={cover ? (grid ? 64 : 52) : 40} />
@@ -247,15 +256,15 @@ function Items({ items, byUid, enabled, source, page, ranked, nameOf, ruleOf, la
                 {extras && <span className="db-clip" title={extras}>{extras}</span>}
               </div>
             </div>
-            case 'category': return source ? <span className="db-clip">{item.lang || item.category || t(item.type)}</span>
+            case 'category': return source ? <span className="db-clip">{(!play && item.lang) || item.category || t(item.type)}</span>
               : grid ? <p>{saved?.note || item.description || item.url}</p> : <span className="db-origin db-clip"><SourceTag item={item} name={nameOf(item.src)} rule={rule} /></span>
-            case 'metric': return <Metric item={item} />
+            case 'metric': return <Metric item={item} play={play} />
             case 'tags': return <span className="db-tags" title={tags.join(' · ')}>
               {tags.length ? tags.map((tag, i) => <span className="db-clip" key={i}>{tag}</span>) : (!grid || page) && '–'}
             </span>
             case 'updatedAt': return (!grid || page) && <time className="db-clip db-date" dateTime={updated} title={updated}>{timeLabel(updated)}</time>
-            case 'actions': return <ItemActions item={item} saved={saved} enabled={enabled.has(item.src)} groups={groups} onOpen={onOpen} onRefresh={onRefresh} mutate={mutate} />
-            case 'rank': return index + 1
+            case 'actions': return <ItemActions item={item} saved={saved} play={play} enabled={enabled.has(item.src)} groups={groups} onOpen={onOpen} onRefresh={onRefresh} mutate={mutate} />
+            case 'rank': return ranks?.get(item.uid) ?? index + 1
             default: {
               const value = columnValue(item, field)
               return <span className="db-clip" title={value}>{value}</span>
@@ -432,6 +441,7 @@ function BrowserPage({ state, view, source, page, onView, onRefresh, onRule, onA
   const [chartChoice, setChartChoice] = useState('')
   const { request, result, error, loading, load, more, reset } = useSourcePages(query)
   const browser = !!source?.browser
+  const play = isGooglePlayRule(source)
   const accountVersionRef = useRef(accountVersion)
   useEffect(() => {
     if (browser || accountVersionRef.current === accountVersion) return
@@ -569,7 +579,8 @@ function BrowserPage({ state, view, source, page, onView, onRefresh, onRule, onA
   }
   const runSearch = () => {
     if (!keyword || !source || !canSearch) return
-    void load({ source: source.id, kind: 'search', chart: activeChart || undefined, keyword, category: category || undefined, params: visibleParamValues('search', activeChart) })
+    const scope = play ? {} : { chart: activeChart || undefined, category: category || undefined }
+    void load({ source: source.id, kind: 'search', ...scope, keyword, params: visibleParamValues('search', activeChart) })
   }
   const clearSearch = () => {
     setText('')
@@ -606,7 +617,9 @@ function BrowserPage({ state, view, source, page, onView, onRefresh, onRule, onA
     }))
   }
   const filterName = filters.find(f => f.key === filter)?.label
-  const searchHint = browser && request ? t('browserLoadedSearch') : updates ? t('searchUpdates') : guestExplore ? t('searchGuest', { source: title }) : source ? !canSearch ? t('searchLocal') : source.type === 'repo' ? t('searchRepos') : t('searchSource') : t('search')
+  const ranked = request?.kind === 'list' && (play || !categories.some(c => c.label === category && c.kind === 'list'))
+  const ranking = ranked ? (play ? result?.items : items) : undefined
+  const searchHint = browser && request ? t('browserLoadedSearch') : updates ? t('searchUpdates') : guestExplore ? t('searchGuest', { source: title }) : source ? !canSearch ? t('searchLocal') : play ? t('searchPlay') : source.type === 'repo' ? t('searchRepos') : t('searchSource') : t('search')
   const search = (
     <form className="db-search" role="search" onSubmit={e => { e.preventDefault(); runSearch() }}>
       <div className="task-search">
@@ -663,7 +676,7 @@ function BrowserPage({ state, view, source, page, onView, onRefresh, onRule, onA
       const style = filter.control === 'tabs' ? 'tabs' : filter.control && filter.control !== 'auto' ? 'menu' : page!.categories
       const allLabel = activeChartDef && filter.allLabel === activeChartDef.label ? discoveryChartLabel(source!, activeChartDef) : filter.allLabel
       return categories.length ? <SourceCategoryControl page={{ ...page!, categories: style }} value={category} onChange={selectCategory} allLabel={allLabel}
-        items={categories.map(c => ({ value: c.label, label: c.label }))} /> : null
+        items={categories.map(c => ({ value: c.label, label: play && getLocale() === 'en' && c.labelEn ? c.labelEn : c.label }))} /> : null
     }
     if (filter.widget === 'search') return search
     if (filter.widget === 'local') return filterButton
@@ -685,7 +698,7 @@ function BrowserPage({ state, view, source, page, onView, onRefresh, onRule, onA
     ? headerTools.map(tool => <Fragment key={tool}>{tool === 'status' ? status : refreshButton}</Fragment>)
     : undefined
   return (
-    <section className="db-page" aria-label={title}>
+    <section className="db-page" data-provider={play ? source?.provider : undefined} aria-label={title}>
       {source && page ? <>
         <SourcePageHeader rule={source} page={page}
           onEdit={() => onRule(source)} onAdd={onAdd} addLabel={addLabel} accountControl={accountMenu} controls={headerControls} />
@@ -728,7 +741,7 @@ function BrowserPage({ state, view, source, page, onView, onRefresh, onRule, onA
       <div ref={scroller} className="db-scroller" aria-busy={loading}>
         {updates && <Events events={events} byUid={byUid} nameOf={nameOf} ruleOf={ruleOf} onOpen={onOpen} mutate={mutate} />}
         {items.length > 0 && <Items items={items} byUid={byUid} enabled={enabled} nameOf={nameOf} ruleOf={ruleOf} layout={layout} groups={state.groups}
-          source={source} page={page} ranked={request?.kind === 'list' && !categories.some(c => c.label === category && c.kind === 'list')} mutate={mutate} onOpen={onOpen} onRefresh={onRefresh} />}
+          source={source} page={page} ranking={ranking} mutate={mutate} onOpen={onOpen} onRefresh={onRefresh} />}
         {error && request && <div className="db-error" role="alert">{error}
           <button type="button" className="db-btn" onClick={() => void load({ ...request, force: true })}>{t('retry')}</button>
         </div>}

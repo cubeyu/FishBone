@@ -1,7 +1,13 @@
 import { useEffect, useState } from 'react'
 import { IconBrandAppstore, IconRss } from '@tabler/icons-react'
 import type { DiscoveryItem, DiscoveryRule } from '../../../shared/discovery'
+import { isGooglePlayRule } from '../../../shared/discovery'
 import './browser.css'
+
+// Item images have a hash and a base64url source; the main process validates both before loading.
+export function isCachedDiscoveryImage(url: unknown): url is string {
+  return typeof url === 'string' && /^fishbone-media:\/\/discovery-icon\/[a-f0-9]{64}\?src=[a-zA-Z0-9_-]+$/.test(url)
+}
 
 function trustedItemImage(url: string) {
   if (/^data:image\/(?:png|jpe?g|webp|gif|svg\+xml);base64,/i.test(url)) return url.length <= 700000
@@ -29,7 +35,8 @@ function sourceImage(rule?: DiscoveryRule) {
 
 export function DiscoveryIcon({ source, rule, item, size = 18 }: { source: string; rule?: DiscoveryRule; item?: DiscoveryItem; size?: number }) {
   const [failed, setFailed] = useState('')
-  const src = item?.iconUrl && trustedItemImage(item.iconUrl) ? item.iconUrl : sourceImage(rule)
+  const trusted = isGooglePlayRule(rule) ? isCachedDiscoveryImage : trustedItemImage
+  const src = item?.iconUrl && trusted(item.iconUrl) ? item.iconUrl : sourceImage(rule)
   const store = (rule?.provider ?? item?.provider) === 'app-store'
   useEffect(() => setFailed(''), [src])
   const glyph = Math.round(size * (item ? 0.66 : 0.87))

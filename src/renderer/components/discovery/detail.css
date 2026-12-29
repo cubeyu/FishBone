@@ -154,3 +154,24 @@
 .dd-foot-cache-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; overflow: hidden; background: color-mix(in srgb, var(--ink) 14%, transparent); }
 .dd-foot-cache-progress > i { display: block; height: 100%; background: var(--ink); transition: width .18s linear; }
 .dd-guest-note { margin: 0 0 12px; padding: 9px 11px; border-radius: 8px; background: var(--mat-card-bg); color: var(--muted); font-size: 12px; line-height: 1.55; }
+
+.dd-play-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(112px, 100%), 1fr)); gap: 10px; margin: 14px 0 6px; }
+.dd-play-stats:empty { display: none; }
+.dd-play-stats dt { color: var(--muted); font-size: 12px; }
+.dd-play-stats dd { display: flex; gap: 5px; align-items: center; margin: 0; font-weight: 600; font-size: 15px; font-variant-numeric: tabular-nums; }
+.dd-play-stats svg, .dd-play-review svg { color: #e99c2b; flex: none; }
+.dd-play-review .dd-meta { gap: 6px 12px; }
+.dd-play-review .dd-meta strong { color: var(--ink); gap: 4px; }
+.dd-play-review blockquote { margin: 10px 0 0; padding-inline-start: 12px; border-inline-start: 2px solid var(--divider); font-size: 12px; }
+.dd-play-gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(144px, 100%), 1fr)); gap: 10px; margin-top: 12px; }
+.dd-play-gallery > button { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; min-width: 0; min-height: 96px; border-radius: 8px; overflow: hidden; background: var(--fill); cursor: zoom-in; }
+.dd-play-gallery > button img { display: block; width: 100%; max-height: 344px; object-fit: contain; }
+.dd-play-image-error { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); }
+.dd-play-preview.sa-lightbox { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 56px 22px 16px; border: 0; }
+.dd-play-preview.sa-lightbox img { width: 100%; height: calc(100% - 48px); max-width: none; max-height: none; object-fit: contain; background: transparent; box-shadow: none; pointer-events: none; }
+.dd-play-preview .dd-play-image-error { color: #fff; }
+.dd-play-preview .dd-play-image-error button { text-decoration: underline; }
+.dd-play-preview .sa-lightbox-cap { gap: 14px; font-variant-numeric: tabular-nums; font-size: 13px; }
+.dd-play-preview [data-step] { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; background: rgb(255 255 255 / 12%); color: #fff; }
+.dd-play-preview [data-step]:hover { background: rgb(255 255 255 / 22%); }
+@media (prefers-reduced-motion: reduce) { .dd-play-preview.sa-lightbox { animation: none; } }

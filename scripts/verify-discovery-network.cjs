@@ -26,7 +26,7 @@ else delete require.extensions['.ts']
 
 const fixtures = require('./discovery-source-fixtures.cjs')(importDiscoveryRule)
 const apple = normalizeRule(discoveryPresets().find(r => r.id === 'apple'))
-const { github, play, red, twitter } = Object.fromEntries(fixtures.all().map(r => [r.id, r]))
+const { github, red, twitter } = Object.fromEntries(fixtures.all().map(r => [r.id, r]))
 const sample = { id: 451, full_name: 'Octo/demo', owner: { login: 'Octo' }, language: 'Swift',
   stargazers_count: 120, forks_count: 4, description: '中文', html_url: 'javascript:invalid', extra: true }
 const origin = 'https://api.github.com'
@@ -170,7 +170,11 @@ const article = { kind: 'lookup', url: 'https://example.org/item/alpha?tracking=
 test('link-only sites do not need consent or network, and never substitute sample responses', async () => {
   let calls = 0
   const disabled = { ...custom, request: { method: 'POST', path: '/posts', auth: 'bearer', credential: 'test' } }
-  for (const [rule, url, id] of [[disabled, article.url, 'alpha'], [play, 'https://play.google.com/store/apps/details?id=org.sample.app&hl=en', 'org.sample.app']]) {
+  const legacyPlay = normalizeRule({ id: 'play', name: 'Google Play', type: 'app', domain: 'play.google.com',
+    request: { method: 'GET', path: '/store/apps/details', query: { id: '{id}' } },
+    map: { title: 'title' }, sample: { id: 'org.example.notes', title: 'Example' } })
+  assert.equal(legacyPlay.provider, undefined)
+  for (const [rule, url, id] of [[disabled, article.url, 'alpha'], [legacyPlay, 'https://play.google.com/store/apps/details?id=org.sample.app&hl=en', 'org.sample.app']]) {
     const q = { kind: 'lookup', url, source: rule.id }
     assert.equal(discoveryRequestHost(rule, q), null)
     const { items: [item] } = await request(rule, q, async () => { calls++ })
@@ -180,6 +184,7 @@ test('link-only sites do not need consent or network, and never substitute sampl
     assert.equal(item.raw, undefined)
     assert.doesNotMatch(item.url, /tracking|xsec_token|hl=/)
   }
+  await assert.rejects(request(legacyPlay, search, async () => { calls++ }))
   assert.equal(calls, 0)
 })
 

@@ -677,7 +677,7 @@ async function until(label, read, ms = 20000) {
   const books = { ...require('../docs/discovery-rules/books.json'), icon: bookIcon }
   const bookRule = async () => (await state()).rules.find(rule => rule.id === books.id)
   await importFile(JSON.stringify({ ...books, id: 'github' }), true)
-  assert.match(await text('.dr-import [role=alert]'), /预置来源/)
+  assert.match(await text('.dr-import [role=alert]'), /来源标识的执行方式不可替换/)
   await click('.dr-import-cancel')
   await importFile(JSON.stringify({ ...books, domain: 'github.com' }))
   assert.equal(await ui('document.querySelector(".dr-import-confirm").disabled'), true, 'cannot add an existing domain under another ID')

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { IconBrandAppstore, IconCheck, IconChevronRight, IconLink, IconPlus, IconSearch } from '@tabler/icons-react'
 import type { DiscoveryAccountInput, DiscoveryAccountState, DiscoveryItem, DiscoveryLoginInput, DiscoveryMutate, DiscoveryQuery, DiscoveryQueryFn, DiscoveryState } from '../../../shared/discovery'
-import { hasLocalDiscoveryLinks } from '../../../shared/discovery'
+import { hasLocalDiscoveryLinks, isGooglePlayRule } from '../../../shared/discovery'
 import { matchLink } from '../../../shared/discovery-engine'
 import { discoveryBrowserT as browserT, discoveryName } from '../../messages/discoveryBrowser'
 import { discoveryDetailT as t } from '../../messages/discoveryDetail'
@@ -121,7 +121,8 @@ export function AddDiscovery({ state, query, mutate, sourceId, accountState, sav
         {items.map(item => {
           const existing = isStoreApp(item) ? savedApps.get(item.id) : saved.get(item.uid)
           // The canonical saved ID must not replace the source/country of the query.
-          const open = () => onOpen(isStoreApp(item) ? { ...item, appleSavedId: existing?.appleSavedId ?? item.appleSavedId } : existing ?? item)
+          const open = () => onOpen(isStoreApp(item) ? { ...item, appleSavedId: existing?.appleSavedId ?? item.appleSavedId }
+            : isGooglePlayRule(target) ? item : existing ?? item)
           return <div className="dd-line dd-choice" key={item.uid}>
             <button className="dd-line dd-grow" title={t('preview')} onClick={open}>
               <DiscoveryIcon source={item.src} item={item} rule={target} size={36} />

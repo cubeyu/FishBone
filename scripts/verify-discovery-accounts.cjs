@@ -100,15 +100,23 @@ test('rule auth: declares login metadata without storing credentials or breaking
 
 test('external sources: clean launch, explicit install, removal and reinstallation preserve saved identities', async () => {
   const db = new ProjectDatabase(':memory:')
-  const service = new DiscoveryService(db, { list: () => [] })
+  const service = new DiscoveryService(db, { list: () => [] }, {
+    fetchImpl: async () => assert.fail('installing sources and looking up legacy Play links must stay offline'),
+  })
   const ids = () => service.state().rules.map(r => r.id)
   const q = { source: 'play', kind: 'lookup', url: 'https://play.google.com/store/apps/details?id=org.example.demo' }
+  const legacyPlay = normalizeRule({ id: 'play', name: 'Google Play', type: 'app', domain: 'play.google.com',
+    request: { method: 'GET', path: '/store/apps/details', query: { id: '{id}' } },
+    map: { title: 'title' }, sample: { id: 'org.example.notes', title: 'Example' } })
   try {
     assert.deepEqual(ids(), ['apple'])
     await assert.rejects(service.query(q), /不可用|未安装/)
-    for (const id of ['github', 'play', 'red', 'twitter']) await fixtures.install(service, id)
+    await fixtures.install(service, 'github')
+    await service.mutate({ type: 'saveRule', rule: legacyPlay })
+    for (const id of ['red', 'twitter']) await fixtures.install(service, id)
     assert.deepEqual(ids(), ['apple', 'github', 'play', 'red', 'twitter'])
     const [item] = (await service.query(q)).items
+    assert.equal(item.linkOnly, true)
     assert.equal(item.uid, 'play:app:org.example.demo')
     await service.mutate({ type: 'save', item })
     await service.mutate({ type: 'edit', uid: item.uid, patch: { note: 'retain this note', tags: ['kept'] } })
@@ -118,11 +126,22 @@ test('external sources: clean launch, explicit install, removal and reinstallati
     const [saved] = service.state().items
     assert.equal(saved.uid, item.uid)
     assert.equal(saved.note, 'retain this note')
-    await fixtures.install(service, 'play')
+    await service.mutate({ type: 'saveRule', rule: legacyPlay })
     const [again] = (await service.query(q)).items
     assert.equal(again.uid, item.uid)
     await service.mutate({ type: 'save', item: again })
     assert.deepEqual(service.state().items.map(row => [row.uid, row.note, row.tags]), [[item.uid, 'retain this note', ['kept']]])
+
+    // Cover both an in-place upgrade from the old file and a clean install after removal.
+    for (const reinstall of [false, true]) {
+      if (reinstall) await service.mutate({ type: 'removeRule', id: 'play' })
+      await fixtures.install(service, 'play')
+      const { rules, items } = service.state()
+      assert.deepEqual(rules.map(rule => rule.id), ['apple', 'play'])
+      assert.equal(rules[1].provider, 'google-play')
+      assert.equal(rules[1].version, '2.0.0')
+      assert.deepEqual(items.map(row => [row.uid, row.note, row.tags]), [[item.uid, 'retain this note', ['kept']]])
+    }
   } finally { service.close(); db.close?.() }
 })
 

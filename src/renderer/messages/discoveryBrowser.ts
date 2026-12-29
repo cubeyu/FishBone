@@ -33,6 +33,7 @@ export const discoveryBrowserT = messages({
   search: ['搜索名称、作者、标签或备注', 'Search name, author, tags or notes'],
   searchUpdates: ['搜索更新记录', 'Search updates'],
   searchSource: ['搜索当前来源', 'Search this source'],
+  searchPlay: ['搜索 Google Play 应用', 'Search Google Play apps'],
   searchGuest: ['搜索{source}公开笔记', 'Search public {source} notes'],
   guestHint: ['未登录可查看推荐流和公开搜索；收藏、点赞和专辑需登录后查看。', 'The recommended feed and public search are available without an account. Sign in to see saved notes, likes and albums.'],
   searchRepos: ['搜索仓库', 'Search repositories'],
@@ -66,6 +67,7 @@ export const discoveryBrowserT = messages({
   source: ['来源', 'Source'],
   category: ['类别', 'Category'],
   metric: ['关键指标', 'Metric'],
+  free: ['免费', 'Free'],
   stars: ['Star', 'Stars'],
   tags: ['标签与分组', 'Tags and groups'],
   updated: ['更新于', 'Updated'],
@@ -174,4 +176,9 @@ export function discoveryName(rule: DiscoveryRule): string {
 // Preserve original labels for requests and storage. Only the presentation changes.
 export function discoveryChartLabel(_rule: DiscoveryRule, chart: DiscoveryChart): string {
   return getLocale() === 'en' && chart.labelEn ? chart.labelEn : chart.label
+}
+
+export function playPrice(value: unknown) {
+  if (value === 0 || value === '0') return discoveryBrowserT('free')
+  return typeof value === 'string' || typeof value === 'number' ? String(value) : ''
 }

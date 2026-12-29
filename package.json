@@ -44,7 +44,8 @@
     "verify:saved-apps": "tsc -p tsconfig.json && ELECTRON_RUN_AS_NODE=1 electron scripts/verify-saved-apps.cjs",
     "verify:saved-apps-storage": "tsc -p tsconfig.json && ELECTRON_RUN_AS_NODE=1 electron scripts/verify-saved-app-db-cache.cjs && ELECTRON_RUN_AS_NODE=1 electron scripts/verify-saved-app-image-files.cjs && ELECTRON_RUN_AS_NODE=1 electron scripts/verify-saved-app-persistence.cjs",
     "verify:saved-apps-native": "env -u ELECTRON_RUN_AS_NODE electron scripts/verify-saved-apps-native.cjs",
-    "verify:discovery": "tsc -p tsconfig.json && node scripts/verify-discovery-engine.cjs && node scripts/verify-discovery-transfer.cjs && node scripts/verify-discovery-network.cjs && ELECTRON_RUN_AS_NODE=1 electron scripts/verify-discovery-accounts.cjs && ELECTRON_RUN_AS_NODE=1 electron scripts/verify-discovery-icons.cjs && ELECTRON_RUN_AS_NODE=1 electron scripts/verify-discovery-storage.cjs && ELECTRON_RUN_AS_NODE=1 electron scripts/verify-discovery-cache.cjs && ELECTRON_RUN_AS_NODE=1 electron scripts/verify-discovery-collection.cjs",
+    "verify:discovery": "tsc -p tsconfig.json && node scripts/verify-discovery-engine.cjs && node scripts/verify-discovery-transfer.cjs && node scripts/verify-discovery-network.cjs && ELECTRON_RUN_AS_NODE=1 electron scripts/verify-google-play.cjs && ELECTRON_RUN_AS_NODE=1 electron scripts/verify-discovery-accounts.cjs && ELECTRON_RUN_AS_NODE=1 electron scripts/verify-discovery-icons.cjs && ELECTRON_RUN_AS_NODE=1 electron scripts/verify-discovery-storage.cjs && ELECTRON_RUN_AS_NODE=1 electron scripts/verify-discovery-cache.cjs && ELECTRON_RUN_AS_NODE=1 electron scripts/verify-discovery-collection.cjs",
+    "verify:google-play-live": "env -u ELECTRON_RUN_AS_NODE electron scripts/verify-google-play-native.cjs",
     "verify:discovery-accounts": "tsc -p tsconfig.json && ELECTRON_RUN_AS_NODE=1 electron scripts/verify-discovery-accounts.cjs",
     "verify:discovery-icons": "tsc -p tsconfig.json && ELECTRON_RUN_AS_NODE=1 electron scripts/verify-discovery-icons.cjs",
     "verify:discovery-cache": "tsc -p tsconfig.json && ELECTRON_RUN_AS_NODE=1 electron scripts/verify-discovery-cache.cjs",
@@ -132,7 +133,7 @@
       "!dist/cli/**/*",
       "!dist/bin/**/*",
       "!**/*.fbs",
-      "!dist/shared/discovery-rules/{x,xiaohongshu}.json",
+      "!dist/shared/discovery-rules/!(app-store.json)",
       "!dist/shared/discovery-twitter.js",
       "!dist/main/discovery/twitter-{browser,page}.js",
       {

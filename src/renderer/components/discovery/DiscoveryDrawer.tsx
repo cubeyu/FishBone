@@ -8,6 +8,8 @@ import type {
   DiscoveryItem, DiscoveryMutate, DiscoveryQuery, DiscoveryQueryFn, DiscoveryResult, DiscoveryRule,
   DiscoveryRuleFocus, DiscoveryState, DiscoveryTab,
 } from '../../../shared/discovery'
+import { isGooglePlayRule } from '../../../shared/discovery'
+import { isPlayTab } from '../../../shared/discovery-play'
 import { parseResponse, readMapped } from '../../../shared/discovery-engine'
 import { visibleDiscoveryTab } from '../../../shared/discovery-presets'
 import { MarkdownReadme } from './MarkdownReadme'
@@ -20,13 +22,15 @@ import { useDrawerTabReporter } from '../common/DrawerTabContext'
 import { confirmDialog } from '../common/confirm'
 import { useDrawerOutsideClose } from '../common/useDrawerOutsideClose'
 import { toast } from '../common/Toast'
-import { DiscoveryIcon } from './DiscoveryIcon'
+import { DiscoveryIcon, isCachedDiscoveryImage } from './DiscoveryIcon'
 import { DiscoveryArticle } from './DiscoveryArticle'
+import { GooglePlayDetails } from './GooglePlayDetails'
+import { playMarketParams } from './sourceIdentity'
 import { DiscoveryCacheContext, type DiscoveryCacheActions, type DiscoveryCacheView } from './discovery-cache-host'
 import './detail.css'
 
 type Row = Record<string, unknown>
-type TabProps = { item: DiscoveryItem; tab: DiscoveryTab; query: DiscoveryQueryFn }
+type TabProps = { item: DiscoveryItem; tab: DiscoveryTab; query: DiscoveryQueryFn; rule?: DiscoveryRule; onOverview?: (row: Row) => void }
 
 function itemFields(item: DiscoveryItem): Row {
   const extra = Object.fromEntries((item.extra ?? []).map(({ key, value }) => [key, value]))
@@ -267,19 +271,23 @@ function localContent(item: DiscoveryItem, tab: DiscoveryTab) {
   }
 }
 
-export function DiscoveryTabContent({ item, tab, query }: TabProps) {
+export function DiscoveryTabContent({ item, tab, query, rule, onOverview }: TabProps) {
   useLocale()
   if (!visibleDiscoveryTab(tab, item)) return null
   if (item.raw?.guest === true) return <div className="dd-content">
     <p className="dd-guest-note">{t('guestDetailNote')}</p>
     {tab.kind === 'article' && <DiscoveryArticle item={item} row={guestArticleRow(item)} />}
   </div>
-  const key = JSON.stringify([item.uid, item.country, tab.label, tab.kind, tab.path, tab.request, { ...tab.parser, sample: undefined }])
+  const play = isGooglePlayRule(rule)
+  const playKind = play && isPlayTab(tab.kind) ? tab.kind : undefined
+  const key = JSON.stringify([item.uid, item.country, play && item.lang, tab.label, tab.kind, tab.path, tab.request, { ...tab.parser, sample: undefined }])
   return <div className="dd-content">
-    {item.linkOnly ? <p className="dd-meta">{t('linkOnly')}</p>
+    {item.linkOnly && !play ? <p className="dd-meta">{t('linkOnly')}</p>
       : tab.path || tab.request?.path ? <DiscoveryPages key={key} query={query}
-          request={{ source: item.src, kind: 'tab', item, country: item.country, tab: tab.label }}>
-          {result => <TabRows item={item} tab={tab} rows={result.rows ?? []} />}
+          request={{ source: item.src, kind: 'tab', item, country: item.country, params: playMarketParams(rule, item), tab: tab.label }}>
+          {result => playKind
+            ? <GooglePlayDetails kind={playKind} rows={result.rows ?? []} item={item} onOverview={onOverview} />
+            : <TabRows item={item} tab={tab} rows={result.rows ?? []} />}
         </DiscoveryPages>
       : localContent(item, tab)}
   </div>
@@ -317,13 +325,26 @@ interface DrawerProps {
 }
 
 export function DiscoveryDrawer(props: DrawerProps) {
-  return <ItemDrawer key={props.item.uid} {...props} />
+  const { item, rule } = props
+  return <ItemDrawer key={isGooglePlayRule(rule) ? JSON.stringify([item.uid, item.country, item.lang]) : item.uid} {...props} />
 }
 
 function ItemDrawer({ item: preview, rule, state, mutate, query, onClose, onRule, onRefresh }: DrawerProps) {
-  useLocale()
+  const locale = useLocale()
+  const play = isGooglePlayRule(rule)
   const saved = state.items.find(entry => entry.uid === preview.uid)
-  const item = saved ?? preview
+  // One package has one saved record. Its annotations, but not its localized listing, follow a preview.
+  const item = play && saved && !preview.addedAt && !preview.linkOnly ? {
+    ...preview, tags: saved.tags, note: saved.note, groupIds: saved.groupIds, subscribed: saved.subscribed,
+  } : saved ?? preview
+  const [overview, setOverview] = useState<Row>()
+  const hero = play && overview ? {
+    ...item, title: text(overview.title) || item.title, author: text(overview.author) || item.author,
+    category: text(overview.category) || item.category, iconUrl: isCachedDiscoveryImage(overview.iconUrl) ? overview.iconUrl : item.iconUrl,
+    country: item.country || text(overview.country), lang: item.lang || text(overview.lang),
+  } : item
+  const tabName = (tab: DiscoveryTab) => play && locale === 'en' && tab.labelEn ? tab.labelEn : discoveryTabLabel(tab.label)
+  const refreshLabel = t(play ? 'playRefreshSaved' : 'refresh')
   const { width, resizing, startResize } = useDrawerResize({ storageKey: 'fb.discoveryDrawerWidth', defaultWidth: 580 })
   const sourceName = discoveryName(rule)
   const guest = item.raw?.guest === true
@@ -357,12 +378,12 @@ function ItemDrawer({ item: preview, rule, state, mutate, query, onClose, onRule
     if (dirty && !await confirmDialog({ title: t('discard'), confirmLabel: t('discardChanges'), danger: true })) return
     onClose()
   }
-  useDrawerTabReporter({ label: item.title, kind: sourceName, close }, width)
+  useDrawerTabReporter({ label: hero.title, kind: sourceName, close }, width)
   useDrawerOutsideClose(close)
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return
-      if (!document.querySelector('.overlay, [data-popover], .ins-lightbox')) void close()
+      if (!document.querySelector('.overlay, [data-popover], .ins-lightbox, .dd-play-preview[open]')) void close()
     }
     window.addEventListener('keydown', escape)
     return () => window.removeEventListener('keydown', escape)
@@ -412,28 +433,28 @@ function ItemDrawer({ item: preview, rule, state, mutate, query, onClose, onRule
     </div>
     <div className="dd-scroll" ref={scroll}>
       <div className="dd-line dd-hero">
-        <DiscoveryIcon source={item.src} item={item} rule={rule} size={56} />
+        <DiscoveryIcon source={item.src} item={hero} rule={rule} size={56} />
         <div className="dd-grow">
-          <h2>{item.title}</h2>
-          <div className="dd-meta">{[item.author, item.category].filter(Boolean).join(' · ')}</div>
-          <div className="dd-meta">
+          <h2>{hero.title}</h2>
+          <div className="dd-meta">{[hero.author, hero.category].filter(Boolean).join(' · ')}</div>
+          {play ? <div className="dd-meta">{[hero.country?.toUpperCase(), hero.lang].filter(Boolean).join(' · ')}</div> : <div className="dd-meta">
             {item.lang && <><IconGitBranch size={13} />{item.lang}</>}
             {present(item.metric) && <>{item.type === 'repo' && <IconStar size={13} />}{item.metric}</>}
             {item.version}
-          </div>
+          </div>}
         </div>
         {href && <button className="dd-tool" title={t('copy')} aria-label={t('copy')} onClick={copy}><IconLink size={18} /></button>}
       </div>
-      {!!item.extra?.length && !articleDetail && <Fields entries={item.extra.map(f => [f.label || f.key, f.value])} />}
-      {!stacked && <div className="dd-tabs">{tabs.map(tab => <button key={tab.label} aria-pressed={tab === active}
-        onClick={() => { setLabel(tab.label); scroll.current?.scrollTo({ top: 0 }) }}>{discoveryTabLabel(tab.label)}</button>)}</div>}
+      {!!item.extra?.length && !articleDetail && !play && <Fields entries={item.extra.map(f => [f.label || f.key, f.value])} />}
+      {!stacked && <div className="dd-tabs">{tabs.map(tab => <button key={tab.label} aria-pressed={tab === active} data-tab={play ? tab.kind : undefined}
+        onClick={() => { setLabel(tab.label); scroll.current?.scrollTo({ top: 0 }) }}>{tabName(tab)}</button>)}</div>}
       {stacked ? <div className="dd-stack">{tabs.map(tab => <section className="dd-block" key={tab.label}>
-        <h3 className="dd-block-title">{discoveryTabLabel(tab.label)}</h3>
+        <h3 className="dd-block-title">{tabName(tab)}</h3>
         {!rule.enabled && (tab.path || tab.request?.path) ? <p className="dd-meta">{t('paused')}</p>
-          : <DiscoveryTabContent item={item} tab={tab} query={query} />}
+          : <DiscoveryTabContent item={item} tab={tab} rule={rule} query={query} onOverview={setOverview} />}
       </section>)}</div>
         : !rule.enabled && (active.path || active.request?.path) ? <p className="dd-meta">{t('paused')}</p>
-          : <DiscoveryTabContent item={item} tab={active} query={query} />}
+          : <DiscoveryTabContent item={item} tab={active} rule={rule} query={query} onOverview={setOverview} />}
       {saved && (stacked || active === tabs[0]) && <section className="dd-saved">
         <h4 className="dd-heading">{t('mySaved')}</h4>
         {!!state.groups.length && <div className="dd-groups"><span>{t('groups')}</span>
@@ -454,13 +475,13 @@ function ItemDrawer({ item: preview, rule, state, mutate, query, onClose, onRule
     </div>
     <footer className="dd-line dd-foot">
       {href && <Link url={href}>{t('open')}</Link>}
-      {rule.enabled && !item.linkOnly && !item.snapshot && !guest && <button className="dd-tool" title={t('refresh')} aria-label={t('refresh')} disabled={busy}
-        onClick={() => void run(() => onRefresh(item))}><IconRefresh size={17} /></button>}
+      {rule.enabled && (play ? saved : !item.linkOnly) && !item.snapshot && !guest && <button className="dd-tool" data-action="refresh" title={refreshLabel} aria-label={refreshLabel} disabled={busy}
+        onClick={() => void run(() => onRefresh(saved ?? item))}><IconRefresh size={17} /></button>}
       <span className="dd-grow" />
       {cacheView && <CacheFooterButton view={cacheView} actions={cacheActions} />}
       {saved ? <>
         <button className="dd-tool dd-remove" title={t('remove')} aria-label={t('remove')} disabled={busy} onClick={remove}><IconTrash size={17} /></button>
-        {!item.linkOnly && !item.snapshot && (rule.enabled || item.subscribed) && <button className="dd-tool" disabled={busy} aria-pressed={!!item.subscribed}
+        {!saved.linkOnly && !item.snapshot && (rule.enabled || item.subscribed) && <button className="dd-tool" disabled={busy} aria-pressed={!!item.subscribed}
           title={t(item.subscribed ? 'unsubscribe' : 'subscribe')}
           onClick={() => void run(() => mutate({ type: 'edit', uid: item.uid, patch: { subscribed: !item.subscribed } }))}>
           {item.subscribed ? <IconBellFilled size={16} /> : <IconBell size={16} />}{t(item.subscribed ? 'subscribed' : 'subscribe')}

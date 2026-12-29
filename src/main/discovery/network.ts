@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { discoveryUid, hasLocalDiscoveryLinks, isAppStoreRule, isXhsRule, type DiscoveryCategory, type DiscoveryItem, type DiscoveryParser,
+import { discoveryUid, hasLocalDiscoveryLinks, isAppStoreRule, isGooglePlayRule, isXhsRule, type DiscoveryCategory, type DiscoveryItem, type DiscoveryParser,
   type DiscoveryQuery, type DiscoveryRequest, type DiscoveryResult, type DiscoveryRule, type DiscoveryTab } from '../../shared/discovery'
 import { matchLink, parseResponse, readMapped } from '../../shared/discovery-engine'
 import { checkData, decode, sensitive } from '../../shared/discovery-parser'
@@ -7,6 +7,8 @@ import { planRuleRequest, ruleOperation } from '../../shared/discovery-runtime'
 import { paramVariables, resolveDiscoveryParams } from '../../shared/discovery-params'
 import { XHS_API_HOST, XHS_HOMEFEED_PATH, xhsNeedsSelfUserId } from '../../shared/discovery-xhs-requests'
 import { checkGithubRequest, githubDetail, githubItem, githubPayload } from './github'
+import { GooglePlayClient, planPlay } from './google-play'
+import { PLAY_HOST } from '../../shared/discovery-play'
 import { publicJson, publicTarget } from './public-http'
 import { XHS_BWS_HOST, assertXhsPayload, checkXhsRequest, signXhsRequest, xhsGuestSearch, xhsImageUrl, xhsLinkToken, xhsRequestId, xhsSearchId, xhsSearchSource, xhsSelfUserId, xhsShareUrl } from './xiaohongshu'
 import { xhsGuestExplore } from './xiaohongshu-explore'
@@ -162,7 +164,7 @@ function plan(rule: DiscoveryRule, q: DiscoveryQuery, authenticated = false, acc
       target.searchParams.set('q', `${target.searchParams.get('q') ?? ''} language:${lang}`.trim())
     }
     checkGithubRequest(target, repo, tab, authenticated)
-  } else if (target.hostname === 'api.github.com') throw new Error('请使用内置 GitHub 来源')
+  } else if (target.hostname === 'api.github.com') throw new Error('请导入并使用 GitHub 数据源')
   const searchChart = github && !repo && !independent && !chart?.requiresAccount
   return { target, request, parser: searchChart ? { ...parser, root: 'items' } : parser, page, size,
     remaining, tab, category, repo, repoId: tab && github ? q.item?.id : undefined, lookupId: lookup?.id, linkVars, authenticated, kind: q.kind }
@@ -170,6 +172,10 @@ function plan(rule: DiscoveryRule, q: DiscoveryQuery, authenticated = false, acc
 
 /** Preflight only: use exactly the same block, variables and target as the subsequent query. */
 export function discoveryRequestHost(rule: DiscoveryRule, q: DiscoveryQuery, authenticated = false): string | null {
+  if (isGooglePlayRule(rule)) {
+    planPlay(rule, q, authenticated)
+    return PLAY_HOST
+  }
   const request = plan(rule, q, authenticated)
   return 'target' in request ? request.target.hostname : null
 }
@@ -270,13 +276,41 @@ export function accountRequestHeaders(rule: DiscoveryRule, target: URL, account?
   return { Cookie: account.credential }
 }
 
-export async function queryDiscovery(rule: DiscoveryRule, q: DiscoveryQuery, signal: AbortSignal, fetchImpl?: typeof fetch, account?: ResolvedDiscoveryAccount): Promise<DiscoveryResult> {
+interface PreparedQuery {
+  domain: string | null
+  run: () => Promise<DiscoveryResult>
+}
+
+/** Validate once, then defer execution until the service has checked its cache and host permission. */
+export function prepareDiscoveryQuery(
+  rule: DiscoveryRule, q: DiscoveryQuery, signal: AbortSignal, fetchImpl?: typeof fetch,
+  account?: ResolvedDiscoveryAccount, play?: GooglePlayClient,
+): PreparedQuery {
   if (signal.aborted) throw new DOMException('请求已取消', 'AbortError')
+  if (isGooglePlayRule(rule)) {
+    const request = planPlay(rule, q, !!account)
+    return { domain: PLAY_HOST, run: () => (play ?? new GooglePlayClient()).execute(request, signal, fetchImpl) }
+  }
   if (account && (account.channel !== rule.id || account.status !== 'active' || account.kind !== rule.auth?.type ||
       (q.accountId && q.accountId !== account.id))) throw new Error('账号与来源不匹配或已失效')
   if (q.accountId && !account) throw new Error('未找到所选账号，请重新登录')
   const request = plan(rule, q, Boolean(account), account?.id)
-  if (!('target' in request)) return { items: [request] }
+  if (!('target' in request)) return { domain: null, run: async () => ({ items: [request] }) }
+  return {
+    domain: request.target.hostname,
+    run: () => executeOnline(rule, q, request, signal, fetchImpl, account),
+  }
+}
+
+export async function queryDiscovery(...args: Parameters<typeof prepareDiscoveryQuery>): Promise<DiscoveryResult> {
+  return prepareDiscoveryQuery(...args).run()
+}
+
+async function executeOnline(
+  rule: DiscoveryRule, q: DiscoveryQuery, request: Online, signal: AbortSignal,
+  fetchImpl?: typeof fetch, account?: ResolvedDiscoveryAccount,
+): Promise<DiscoveryResult> {
+  signal.throwIfAborted()
   let data: unknown, headers: Headers
   if (request.xhs) {
     if (!account) {

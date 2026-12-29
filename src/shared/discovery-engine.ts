@@ -1,6 +1,7 @@
 import type { DiscoveryBlock, DiscoveryCategory, DiscoveryChart, DiscoveryParser, DiscoveryRule, DiscoveryRuleAuth, DiscoveryTab } from './discovery'
-import { isAppStoreRule, isXhsRule } from './discovery'
+import { isAppStoreRule, isGooglePlayRule, isXhsRule } from './discovery'
 import { providerFields, validateProvider } from './discovery-providers'
+import { PLAY_HOST, playPackage } from './discovery-play'
 import { cleanDiscoveryParams } from './discovery-params'
 import { cleanDiscoveryPage } from './discovery-page'
 import { cleanBrowser, cleanBrowserChart, cleanLocalLink, validateBrowserRule } from './discovery-browser'
@@ -85,7 +86,7 @@ export function matchLink(rule: DiscoveryRule, url: string): Record<string, stri
         if (vars.country) vars.country = vars.country.toLowerCase()
       }
       if (isXhsRule(rule) && !/^[a-zA-Z0-9_-]{5,64}$/.test(vars.id)) continue
-      if ((rule.id === 'play' || policy?.idFormat === 'package') && !/^[a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)+$/.test(vars.id)) continue
+      if ((rule.id === 'play' || isGooglePlayRule(rule) || policy?.idFormat === 'package') && !playPackage(vars.id)) continue
       if (policy?.idFormat === 'number' && !/^[1-9]\d{0,19}$/.test(vars.id)) continue
       if (policy?.handleMaxLength && vars.handle && (vars.handle.length > policy.handleMaxLength || !/^\w+$/.test(vars.handle))) continue
       return vars
@@ -125,6 +126,8 @@ function blocks<T>(input: unknown, section: string, build: (block: DiscoveryBloc
     if (!label || seen.has(key)) throw Error(`${section}第 ${i + 1} 项名称为空或重复`)
     seen.add(key)
     const block: DiscoveryBlock = { label, enabled: true }
+    const labelEn = text(row.labelEn, '英文名称', 60)
+    if (labelEn) block.labelEn = labelEn
     if (row.apiDomain) block.apiDomain = host(row.apiDomain)
     if (row.parser != null) {
       const parserKind = section === 'tabs' ? choice(row.kind, kinds, '内容模块')
@@ -153,9 +156,8 @@ function layout(raw: Dict) {
         key, path: key, type: 'string', required: key === 'id' || key === 'title', fallback: '',
       })) }
     }
-    const labelEn = text(row.labelEn, '英文分类名称', 60)
     const defaultCategory = text(row.defaultCategory, '默认分类值', 128)
-    return { ...block, ...(chartKey ? { chartKey } : {}), ...(labelEn && { labelEn }), mode, limit, path,
+    return { ...block, ...(chartKey ? { chartKey } : {}), mode, limit, path,
       ...(defaultCategory && { defaultCategory }),
       ...(row.browser !== undefined && { browser: cleanBrowserChart(row.browser) }),
       ...(row.requiresAccount === true ? { requiresAccount: true } : {}) }
@@ -298,7 +300,8 @@ export function normalizeRule(raw: unknown): DiscoveryRule {
   if (market && (market.type !== 'select' || market.options?.some(o => storefrontOf(o.value)?.code !== o.value))) {
     throw Error('App Store 的 country 参数须为单选，选项值须为有效的小写地区代码')
   }
-  const recipeVersion = r.browser !== undefined || features.provider === 'xiaohongshu' ? 4 : features.provider === 'app-store' || (id === 'github' && r.recipeVersion === 3) ? 3 : 2
+  const recipeVersion = r.browser !== undefined || features.provider === 'xiaohongshu' || features.provider === 'google-play'
+    ? 4 : features.provider === 'app-store' || (id === 'github' && r.recipeVersion === 3) ? 3 : 2
   const rule: DiscoveryRule = { id, name, ...features, ...(icon ? { icon } : {}), type, domain, version, interval, enabled: enabled(r.enabled), recipeVersion,
     ...(r.browser !== undefined && { browser: cleanBrowser(r.browser) }), ...(r.localLink !== undefined && { localLink: cleanLocalLink(r.localLink) }),
     ...endpoints(r, id, domain), ...layout(r), ...(params && { params }), map, sample: structuredClone(sample), ...(parser && { parser }) }
@@ -306,10 +309,10 @@ export function normalizeRule(raw: unknown): DiscoveryRule {
   rule.auth = cleanAuth(typeof r.auth === 'string' ? undefined : r.auth, rule.domain, rule.apiDomain)
   if (id === 'twitter' && (domain !== 'x.com' || rule.apiDomain !== domain || type !== 'post' ||
       (!legacyX && (!rule.browser || rule.auth?.loginUrl !== 'https://x.com/i/flow/login')))) throw Error('来源的登录地址不可替换')
-  if (['github', 'play'].includes(id) && (rule.browser || rule.localLink)) throw Error('预置来源的执行方式不可替换')
+  if (['github', 'play'].includes(id) && (rule.browser || rule.localLink)) throw Error('此来源标识的执行方式不可替换')
   if (id === 'github' && (domain !== 'github.com' || rule.apiDomain !== 'api.github.com' || type !== 'repo' ||
       (rule.auth && (rule.auth.type !== 'token' || (rule.auth.loginUrl && new URL(rule.auth.loginUrl).origin !== 'https://github.com'))))) throw Error('GitHub 仅支持官方仓库和登录地址')
-  if (id === 'play' && (domain !== 'play.google.com' || rule.apiDomain !== domain || type !== 'app' || rule.auth)) throw Error('Google Play 仅支持官方应用链接')
+  if (id === 'play' && !isGooglePlayRule(rule) && (domain !== PLAY_HOST || rule.apiDomain !== domain || type !== 'app' || rule.auth)) throw Error('Google Play 仅支持官方应用链接')
   validateProvider(rule)
   if (!rule.browser && rule.localLink && (rule.charts.length || rule.auth || rule.searchRequest?.path || rule.tabs.some(t => t.path))) throw Error('纯链接规则不支持在线栏目或登录')
   validateBrowserRule(rule)

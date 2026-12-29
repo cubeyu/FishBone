@@ -8,7 +8,8 @@ const path = require('node:path')
 const out = process.argv[2] ? path.resolve(process.argv[2]) : path.resolve(__dirname, '../dist')
 const { ProjectDatabase } = require(path.join(out, 'main/db/project-database.js'))
 const { discoveryUid } = require(path.join(out, 'shared/discovery.js'))
-const { discoveryPresets } = require(path.join(out, 'shared/discovery-presets.js'))
+const { discoveryPresets, isDiscoveryPreset } = require(path.join(out, 'shared/discovery-presets.js'))
+const { DiscoveryService } = require(path.join(out, 'main/discovery/service.js'))
 const { importDiscoveryRule } = require(path.join(out, 'shared/discovery-transfer.js'))
 const fixtures = require('./discovery-source-fixtures.cjs')(importDiscoveryRule)
 const { defaultDiscoveryPage, discoveryPage } = require(path.join(out, 'shared/discovery-page.js'))
@@ -297,10 +298,44 @@ function verify(db) {
   console.log(`PASS ${db.kind}: discovery rules, favorites, native Apple overlays, updates, cache, logs and reset`)
 }
 
+function verifySourceLifecycle(file) {
+  const external = fixtures.all()
+  const appleOnly = ['apple']
+  const allIds = [...appleOnly, ...external.map(rule => rule.id)]
+  // Reopen the DB for each check. Only the simulated previous version has legacy presets.
+  function open(expected, change) {
+    const db = new ProjectDatabase(file)
+    assert.equal(db.kind, 'sqlite')
+    const service = new DiscoveryService(db, { list: () => [] })
+    try {
+      const { rules } = service.state()
+      assert.deepEqual(rules.map(rule => rule.id), expected)
+      assert.deepEqual(rules.filter(isDiscoveryPreset).map(rule => rule.id), appleOnly)
+      change?.(db.discovery)
+    } finally {
+      service.close()
+      db.storage.db.close()
+    }
+  }
+  open(appleOnly, repo => {
+    const oldPresets = [...discoveryPresets(), ...external]
+    for (const rule of external) repo.mutate({ type: 'toggleRule', id: rule.id, enabled: true }, oldPresets)
+  })
+  open(appleOnly, repo => {
+    for (const rule of external) repo.mutate({ type: 'saveRule', rule }, discoveryPresets())
+  })
+  open(allIds, repo => {
+    for (const rule of external) repo.mutate({ type: 'removeRule', id: rule.id }, discoveryPresets())
+  })
+  open(appleOnly)
+  console.log('PASS source lifecycle: only Apple built in; old toggles, installed FBS and removal across restarts')
+}
+
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fishbone-discovery-test-'))
 const file = path.join(dir, 'test.sqlite')
 let db
 try {
+  verifySourceLifecycle(path.join(dir, 'sources.sqlite'))
   db = new ProjectDatabase(file)
   assert.equal(db.kind, 'sqlite')
   seed(db)

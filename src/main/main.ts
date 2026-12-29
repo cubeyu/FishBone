@@ -65,6 +65,7 @@ import { CORE_TOOL_NAMES, MCP_TOOLS, MCP_TOOL_GROUPS, readMcpConfig, writeMcpCon
 import { listBundledSkills } from './mcp/mcp-skills'
 import { applySkillUpdate, inspectSkillInstallations, repairSkillReceipt, skillInstallRoots } from './skills/skill-installations'
 import { startMcpHttpServer } from './mcp/mcp-http'
+import { isCliSender, runCliAction, type CliAction } from './cli-install'
 import type { CollectionPathInfo, McpToolProfile, VersionBuildInput, VersionContainerInput, WindowMaterial } from '../shared/desktop-api'
 import type { ProjectType } from '../shared/models'
 import { DATA_CHANGED_CHANNEL, type DataChangeDomain, type DataChangedEvent } from '../shared/data-change'
@@ -1039,6 +1040,26 @@ function registerIpc(): void {
     database.resetAll()
     for (const project of projects) knowledgeSearch.forget(project.id)
   })
+
+  /* 只信任主窗口的应用首页；命令路径、端口和凭证均由主进程确定。 */
+  const cli = (action: CliAction) => (event: Electron.IpcMainInvokeEvent, keyId?: unknown) => {
+    if (!isCliSender(event, mainWindow?.webContents, app.isPackaged ? undefined : process.env.VITE_DEV_SERVER_URL)) {
+      throw new Error(nativeT('invalidSender'))
+    }
+    return runCliAction({
+      home: os.homedir(),
+      script: app.isPackaged ? path.join(process.resourcesPath, 'bin', 'fishbone') : path.join(app.getAppPath(), 'dist', 'bin', 'fishbone'),
+      platform: process.platform,
+      mas: process.mas,
+      appImage: process.platform === 'linux' && !!(process.env.APPIMAGE || process.env.APPDIR),
+      port: mcpHttpServer?.port,
+      keys: mcpHttpKeys,
+    }, action, keyId)
+  }
+  ipcMain.handle('cli:status', cli('status'))
+  ipcMain.handle('cli:install', cli('install'))
+  ipcMain.handle('cli:bind', cli('bind'))
+  ipcMain.handle('cli:uninstall', cli('uninstall'))
 
   /* ── MCP 开放能力 ── */
   ipcMain.handle('mcp:status', async () => {

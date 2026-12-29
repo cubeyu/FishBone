@@ -6,14 +6,10 @@ import type { ProjectDatabase } from '../db/project-database'
 import type { VaultService } from '../vault/vault-service'
 import type { VaultPermissionService } from '../vault/vault-permissions'
 import type { CaptureInbox } from '../capture/capture-inbox'
-import { DEFAULT_MCP_HTTP_PORT, createFishboneMcpServer, type McpAccessKey } from './mcp-server'
+import { createFishboneMcpServer, type McpAccessKey } from './mcp-server'
+import { DEFAULT_MCP_HTTP_PORT, MCP_HTTP_PATH, MCP_REQUEST_LIMIT } from '../../shared/mcp-transport'
 import type { DataChangeDomain } from '../../shared/data-change'
 
-/** HTTP 端点的固定路径：客户端配置里只需填 host + 端口 */
-const MCP_HTTP_PATH = '/mcp'
-
-/** 单次请求体上限：MCP 参数都是小 JSON，超过即拒绝，避免内存被大包拖垮 */
-const MAX_BODY_BYTES = 2 * 1024 * 1024
 /** 同时在跑的服务实例上限，超出返回 429 */
 const MAX_SESSIONS = 32
 /** 本地回环常见写法；Host/Origin 不是这些一律拒绝，挡 DNS 重绑定 */
@@ -123,9 +119,9 @@ export async function startMcpHttpServer(
       return
     }
     const declared = Number(req.headers['content-length'] ?? 0)
-    if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
+    if (Number.isFinite(declared) && declared > MCP_REQUEST_LIMIT) {
       res.setHeader('connection', 'close')
-      sendJson(res, 413, { error: 'payload_too_large', hint: `单次请求体上限 ${MAX_BODY_BYTES} 字节` })
+      sendJson(res, 413, { error: 'payload_too_large', hint: `单次请求体上限 ${MCP_REQUEST_LIMIT} 字节` })
       req.destroy()
       return
     }

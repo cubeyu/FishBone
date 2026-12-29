@@ -1,0 +1,33 @@
+.cli-settings { margin: 0 0 26px; overflow-wrap: anywhere; }
+.cli-settings .set-item { flex-wrap: wrap; gap: 12px; padding: 14px 0; }
+.cli-settings .set-item-path-main { flex: 1 1 230px; gap: 4px; }
+.cli-settings .set-item .d { color: var(--ink-2); margin: 0; }
+.cli-settings .set-item-actions { margin-left: auto; flex-wrap: wrap; max-width: 100%; }
+.cli-settings .cli-key-actions { width: 310px; }
+.cli-settings .set-select-wrap { flex: 1; min-width: 0; }
+.cli-settings .set-select { width: 100%; min-width: 0; }
+.cli-settings button:focus-visible { outline: 2px solid var(--ink-2); outline-offset: 2px; }
+.cli-paths {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.cli-copy-value { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.cli-copy-value code { user-select: text; color: var(--ink-2); }
+.cli-copy-value button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.cli-copy-value button:hover { background: var(--fill-hover); color: var(--ink); }
+.cli-key-menu .menu-item { height: auto; min-height: 30px; padding-block: 5px; }
+.cli-key-menu .set-select-option-text { white-space: normal; overflow-wrap: anywhere; }
+.cli-confirm .modal-text { overflow-wrap: anywhere; }
+.cli-confirm .modal-text + .modal-text { margin-top: 8px; }

@@ -4,6 +4,7 @@ import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv
 import type { JsonSchemaType } from '@modelcontextprotocol/sdk/validation/types.js'
 import { PROJECT_MEMORY_MAX_CHARS, PROJECT_TYPES } from '../../shared/models'
 import { PROJECT_META_STANDARD_HINT } from '../../shared/project-meta-standard'
+import { CLI_META, cliCommands } from '../../shared/cli-commands'
 import { attachmentTools } from './mcp-attachments'
 import { inspirationTools } from './mcp-inspirations'
 import { versionTools } from './mcp-versions'
@@ -308,6 +309,7 @@ function buildToolCatalog() {
   const tools = MCP_TOOLS.map(tool => {
     const inputSchema = domainByName.get(tool.name)?.inputSchema ?? inputSchemaFor(tool.name)
     return { name: tool.name, description: tool.description, inputSchema,
+      _meta: { [CLI_META]: cliCommands(tool.name) },
       annotations: { readOnlyHint: !tool.write, openWorldHint: false } }
   })
   const validators = new Map(tools.map(tool => [tool.name, validator.getValidator(tool.inputSchema as JsonSchemaType)]))

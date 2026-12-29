@@ -4,6 +4,7 @@ import path from 'node:path'
 import fs from 'node:fs/promises'
 import { createHash, randomBytes } from 'node:crypto'
 import type { McpToolProfile } from '../../shared/desktop-api'
+import { DEFAULT_MCP_HTTP_PORT } from '../../shared/mcp-transport'
 
 /**
  * MCP 运行环境。GUI 与 --mcp-http 进程都用 Electron app 懒加载得到；测试脚本可显式注入。
@@ -37,8 +38,7 @@ export function mcpConfigPath(): string {
   return path.join(currentRuntime().userDataDir, 'mcp.json')
 }
 
-/** 本地 HTTP 端点默认端口 */
-export const DEFAULT_MCP_HTTP_PORT = 47821
+export { DEFAULT_MCP_HTTP_PORT }
 
 /* 工具档位类型的两端共用一份定义（shared/desktop-api），这里只复述给主进程内部用 */
 export type { McpToolProfile } from '../../shared/desktop-api'

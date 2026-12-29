@@ -8,6 +8,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import path from 'node:path'
 import fs from 'node:fs/promises'
 import { currentRuntime, mcpWriteDenial, readMcpConfig } from './mcp-config'
+import { CLI_META } from '../../shared/cli-commands'
 import { MCP_TOOLS, domainByName, toolCatalog } from './mcp-tools'
 import { listBundledSkills, registerSkillResources, skillManifestLine, skillSidecarSpec, type FishboneMcpOptions } from './mcp-skills'
 import { CORE_TOOL_NAMES, CORE_TOOL_SET } from './mcp-tools'
@@ -178,9 +179,11 @@ export function createFishboneMcpServer(
   const taskService = new TaskService(database)
   const { tools, validators } = toolCatalog()
   const visibleTools = profile === 'core' ? tools.filter((tool) => CORE_TOOL_SET.has(tool.name)) : tools
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: visibleTools,
-  }))
+  server.setRequestHandler(ListToolsRequestSchema, async () => {
+    const config = await readMcpConfig()
+    const allowWrite = !mcpWriteDenial(config, options.clientId, options.allowWrite)
+    return { tools: visibleTools, _meta: { [CLI_META]: { version: 1, appVersion, profile, allowWrite } } }
+  })
 
   const activities = new ActivityRecorder(currentRuntime().userDataDir, 'mcp')
   server.setRequestHandler(CallToolRequestSchema, async (request) => {

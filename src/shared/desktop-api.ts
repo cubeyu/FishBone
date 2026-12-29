@@ -53,6 +53,23 @@ import type {
 /** MCP 凭证可见的工具范围与写权限独立。 */
 export type McpToolProfile = 'core' | 'full'
 
+/** 只返回安装路径和凭证状态，不把 CLI 配置或令牌交给渲染进程。 */
+export interface CliStatus {
+  supported: boolean
+  installed: boolean
+  conflict: boolean
+  path: string
+  aliasPath: string
+  aliasInstalled: boolean
+  aliasConflict: boolean
+  binDir: string
+  /** 托管配置存在但凭证已失效时仍允许卸载。 */
+  hasBinding?: boolean
+  boundKeyId?: string
+  reason?: 'mas' | 'appimage' | 'missing-bundle' | 'entry-conflict' | 'config-conflict'
+    | 'stale-binding' | 'missing-key' | 'mcp-offline' | 'not-installed' | 'io-error'
+}
+
 export interface MaterialImportResult {
   ok: true
   added: Material[]
@@ -476,6 +493,12 @@ export interface DesktopApi {
     absolutePath(projectId: string, path: string): Promise<string>
     openInObsidian(projectId: string, path?: string): Promise<{ url: string; needsRestart: boolean; needsInstall: boolean }>
     obsidianStatus(): Promise<{ installed: boolean; appPath?: string }>
+  }
+  cli: {
+    status(): Promise<CliStatus>
+    install(): Promise<CliStatus>
+    bind(keyId: string): Promise<CliStatus>
+    uninstall(): Promise<CliStatus>
   }
   mcp: {
     preview(change: AgentChangePreview): Promise<AgentChangePreview>

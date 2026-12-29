@@ -5,6 +5,8 @@ import './settings.css'
 import { PROJECT_TYPES, VERSION_STATUS_LABELS, isProjectIconUrl, type Project, type ReleaseVersionWithBuilds, type Inspiration, type TaskAttachment } from '../shared/models'
 import type { CollectionPathInfo, McpToolProfile } from '../shared/desktop-api'
 import { SkillCompatibility, useMcpSettings } from './components/SkillCompatibility'
+import { CliSettings } from './components/CliSettings'
+import { cliT } from './messages/cli'
 import { BUG_SEVERITY_OPTIONS } from '../shared/task-enums'
 import { IconCloudDownload } from '@tabler/icons-react'
 import { compareVersionNumbers } from '../shared/version-order'
@@ -1890,7 +1892,8 @@ function App(): React.JSX.Element {
           </div>
           {SET_NAV_GROUPS.map((group) => {
             const items = group.items.filter(([id, label]) =>
-              (!hideUpdateModule || id !== 'update') && (!setSearch || label.toLowerCase().includes(setSearch.toLowerCase())),
+              (!hideUpdateModule || id !== 'update') && (!setSearch || label.toLowerCase().includes(setSearch.toLowerCase())
+                || (id === 'mcp' && cliT('title').toLowerCase().includes(setSearch.toLowerCase()))),
             )
             if (items.length === 0) return null
             return (
@@ -2396,6 +2399,7 @@ function App(): React.JSX.Element {
                   </div>
 
                   <SkillCompatibility model={mcpSettings} />
+                  <CliSettings mcpInfo={mcpInfo} loadMcp={loadMcp} />
 
                   <div className="set-caption">{shellT('connection')}</div>
                   <div className="set-group">

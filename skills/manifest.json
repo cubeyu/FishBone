@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-12-21T05:59:47.221Z",
+  "generatedAt": "2026-12-29T11:51:30.995Z",
   "skills": [
     {
       "name": "fishbone-skills",
-      "version": 40,
-      "sha256": "58bdbf66ff685b1e18c753c5f9a0a4fb8f97e2391e3d80566e8a6e2d736056e0",
+      "version": 42,
+      "sha256": "3dd0802319c8b7573416f4395c07e52fa8ef4d052e3cf9e8efdb8841da961e59",
       "references": [
         {
           "file": "references/appstore-copy.md",
@@ -12,7 +12,7 @@
         },
         {
           "file": "references/connection.md",
-          "sha256": "cc5e94bea186872c3008acb9d8378de21680d5135666010dd96e0900a0f4057f"
+          "sha256": "64e053eb43931117975e197a84172f3b24f6f5b19e52292f894b3683c061ab9b"
         },
         {
           "file": "references/knowledge.md",

@@ -294,6 +294,12 @@ const api: DesktopApi = {
     absolutePath: (projectId, relativePath) => ipcRenderer.invoke('vault:absolute-path', projectId, relativePath),
     openInObsidian: (projectId, relativePath) => ipcRenderer.invoke('vault:open-obsidian', projectId, relativePath),
   },
+  cli: {
+    status: () => ipcRenderer.invoke('cli:status'),
+    install: () => ipcRenderer.invoke('cli:install'),
+    bind: (keyId) => ipcRenderer.invoke('cli:bind', keyId),
+    uninstall: () => ipcRenderer.invoke('cli:uninstall'),
+  },
   mcp: {
     preview: (change) => ipcRenderer.invoke('mcp:preview', change),
     approve: (changeId) => ipcRenderer.invoke('mcp:approve', changeId),

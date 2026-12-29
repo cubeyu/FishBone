@@ -2,6 +2,12 @@
 
 FishBone 在运行且「设置 → 集成 → MCP」已开启时，通过本地 HTTP 端点（默认 http://127.0.0.1:47821/mcp，Bearer 令牌）提供项目数据。本文工具用裸名，宿主自行添加前缀：PI-Desktop 为 mcp_fishbone_，DSH 为 mcp__fishbone__；看不到工具不要假装调用。
 
+## CLI 连接
+
+在「设置 → 集成 → MCP 与技能 → 概览」安装 `fishbone`，选择现有凭证并确认绑定。快捷别名 `fb` 共用同一配置；若已被其他程序占用，只使用 `fishbone`。旧版仅有 `fb` 时，可在原位置补装全名，保留已有绑定。`fishbone --version` 与 `fishbone source --help` 可离线运行；项目命令需要本机 HTTP 服务。
+
+`fishbone capabilities --json` 每次读取当前档位，无需为新增业务命令重装 CLI。执行 `fishbone <分组> schema --json` 读取参数，遇到没有短命令的新工具可用 `fishbone call <工具名> --args - --json` 从标准输入传 JSON。写入需显式 `--yes`，仍受全局与单凭证限制。配置变动或令牌轮换后，由用户在设置里重新绑定，不读取配置文件或打印凭证。
+
 ## 排障
 
 先核对客户端运行、MCP 开关、设置页复制的 URL 与令牌；改端口或重置令牌后重连。401 表示令牌错误或已重置；403 表示非本机回环；413 表示请求体超过 2 MiB；连接拒绝通常是端点未启动。

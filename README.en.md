@@ -12,31 +12,23 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/taokoplay/FishBone/releases/latest"><b>Download</b></a> ·
-  <a href="#contact-us">Contact us</a> ·
-  <a href="#screenshots">Screenshots</a> ·
-  <a href="#features">Features</a> ·
-  <a href="#git-and-call-records">Git and call records</a> ·
-  <a href="#optional-agent-access">MCP</a> ·
-  <a href="#architecture">Architecture</a> ·
-  <a href="#license">License</a>
+  <a href="https://github.com/taokoplay/FishBone/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/taokoplay/FishBone?label=&amp;sort=semver&amp;color=2563eb"></a>
+  <a href="#install"><img alt="macOS, Windows and Linux" src="https://img.shields.io/badge/macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-475569"></a>
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-16836b"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/taokoplay/FishBone/releases/latest">
-    <img alt="Latest release" src="https://img.shields.io/github/v/release/taokoplay/FishBone?label=release&sort=semver"></a>
-  <img alt="Supported platforms" src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-6e6e73">
-  <a href="https://www.electronjs.org/">
-    <img alt="Electron 39" src="https://img.shields.io/badge/Electron-39-47848F?logo=electron&logoColor=white"></a>
-  <a href="https://react.dev/">
-    <img alt="React 19" src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black"></a>
-  <a href="https://github.com/WiseLibs/better-sqlite3">
-    <img alt="SQLite" src="https://img.shields.io/badge/SQLite-better--sqlite3-003B57?logo=sqlite&logoColor=white"></a>
-  <a href="LICENSE">
-    <img alt="Source-available, non-commercial license" src="https://img.shields.io/badge/license-source--available-orange"></a>
+  <a href="https://github.com/taokoplay/FishBone/releases/latest"><b>Download</b></a> ·
+  <a href="#install">Install</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#optional-agent-access">MCP</a> ·
+  <a href="#development">Build</a> ·
+  <a href="#contact-us">Contact</a>
 </p>
 
-FishBone is a desktop workspace for **independent developers**. Turn an idea into a requirement, track bugs, check Git activity across projects and write release notes from the tasks you shipped. Project data stays in a local SQLite database, and your notes stay in your own Obsidian vault. You can work offline or connect an agent over MCP.
+**FishBone is a free, open-source project manager for independent developers.** See tasks and Git activity across projects, turn ideas into requirements, track bugs and generate release notes from the work you shipped.
+
+Project data stays on your computer. FishBone edits notes directly in your Obsidian vault. Manage tasks offline or connect an AI assistant over [MCP](#optional-agent-access). The [MIT License](LICENSE) allows commercial use.
 
 <p align="center">
   <a href="docs/screenshots/dashboard-en.png">
@@ -44,19 +36,38 @@ FishBone is a desktop workspace for **independent developers**. Turn an idea int
   </a>
 </p>
 
+## Install
+
+Choose your package under **Assets** on the [latest GitHub release](https://github.com/taokoplay/FishBone/releases/latest). Electron and SQLite are included. You don't need Node.js or a database server.
+
+| System | Which file to download |
+| --- | --- |
+| **macOS** | Choose `-arm64.dmg` for Apple silicon or the `.dmg` without `arm64` for Intel. Open it and drag FishBone into Applications. |
+| **Windows** | Run the x64 `-setup.exe` installer. For a portable copy, run `-portable.exe` or extract `-win.zip`. |
+| **Linux** | Download the `.AppImage`, make it executable in file properties and open it. |
+
+FishBone follows your system language on first launch. Switch between English and Simplified Chinese under **Settings → General → App language** (设置 → 常规 → 应用语言). No restart is needed, and your notes and file names stay as they are.
+
+## Your first project
+
+Suppose you're adding an export button to an expense tracker.
+
+1. **Create a project.** Choose **New project**, enter a name, select a target device and choose a folder. Connect a local Git repository under **Overview → Code**.
+2. **Capture an idea.** Save “Export this month's expenses” under **Ideas**. Turn it into a requirement when you're ready, keeping a link to the original idea.
+3. **Plan a release.** In **Tasks**, set the priority, attach a design and assign the requirement and related bugs to a version.
+4. **Write release notes.** Under **Releases**, review completed tasks and generate the notes. Group internal and beta builds under the same release.
+
 ## Features
 
-- **Projects.** Group projects by category, choose their target platforms and see today's tasks and release blockers across projects.
-- **Ideas.** Save a thought before it belongs to a project. Find it by date or tag, then turn it into a requirement without losing the original note.
-- **Requirements and bugs.** Filter by status, version or tag. Open a task to review its source, attachments, priority or severity.
-- **Releases.** Group internal and beta builds under a version. Link tasks to a build and generate release notes from its changes.
-- **Knowledge base.** Edit Markdown in place, follow `[[wiki links]]` and preview images, videos, HTML, PDF and Office files in your existing vault.
-- **[Git and call records](#git-and-call-records).** Compare Git activity across repositories and check which actions came from the desktop app or an MCP client.
-- **[Agent access](#optional-agent-access).** Start with read-only access. Review suggestions in a confirmation panel and control which files agents can read or change.
-- **Global search.** Press `⌘K` on macOS to jump to a document, requirement, bug or release.
-- **Appearance and language.** Switch between light and dark mode, resize the project sidebar and change the interface language without restarting.
+- **Planning.** Group projects by category, review today's tasks on the dashboard and check schedules on a Gantt chart.
+- **Discovery and collections.** Browse App Store charts and RedNote posts, save reference apps and organize design assets in folders.
+- **Notes and search.** Edit Markdown in your existing [Obsidian vault](docs/knowledge-base.md), follow wiki links and preview files. Search across notes, requirements, bugs and releases.
+- **[Git and call records](#git-and-call-records).** Compare commit trends, find uncommitted changes and see which actions came from an agent or the desktop app.
+- **[AI assistants](#optional-agent-access).** Start with read-only access. Choose which files and folders an agent can read or change.
 
 ## Screenshots
+
+Select any image to see it at full size. FishBone supports light and dark themes and a resizable project sidebar.
 
 | Tasks | Releases |
 |---|---|
@@ -81,7 +92,10 @@ FishBone is a desktop workspace for **independent developers**. Turn an idea int
 
 ### Git and call records
 
-These three screenshots show the Simplified Chinese interface. The captions use the English menu names.
+Use **Home → Code** to spot repositories with uncommitted changes. Under **Home → Calls**, see what the desktop app and MCP clients did.
+
+<details>
+<summary>Compare repositories, inspect a commit heatmap and review call details (Chinese UI)</summary>
 
 | Home → Code | Project overview → Code |
 |---|---|
@@ -92,29 +106,15 @@ These three screenshots show the Simplified Chinese interface. The captions use 
 
 [![Call records for the desktop app and MCP agents, grouped by domain, action and project](docs/screenshots/call-records.png)](docs/screenshots/call-records.png)
 
-## Install
-
-Choose the package for your platform from the [latest release](https://github.com/taokoplay/FishBone/releases/latest). It includes Electron and SQLite. You don't need to install Node.js or run a database server.
-
-| Platform | Package | Start |
-| --- | --- | --- |
-| macOS | `.dmg` for Apple silicon or Intel | Open the disk image and drag FishBone into Applications. |
-| Windows | `-x64-setup.exe`, portable `.exe` or `.zip` | Run the installer, or extract and run the portable build. |
-| Linux | `.AppImage` | Make the downloaded file executable in its properties, then run it. |
-
-English and Simplified Chinese are included in the same package. Chinese system locales default to Simplified Chinese; other locales default to English. To switch from Chinese, choose **设置 → 常规 → 应用语言 → English** (**Settings → General → App language**). The change applies immediately to all projects on this computer. It does not rename folders or translate your notes, tags or existing records.
-
-## Your first project
-
-1. Choose **New project**, enter a name, select at least one device and choose where to save the project.
-2. Open **Tasks** to record a requirement or bug. Track priority, status, attachments and the release it belongs to.
-3. Open **Releases** to plan a version, add builds and see which tasks shipped.
-4. Connect a local vault under **Knowledge base** to search and work with your existing files. Use **Ideas** to collect notes before assigning them to a project.
-5. Open **Overview → Code → Connect repositories** to add a local Git repository. Switch to **Home → Code** to compare activity across projects.
+</details>
 
 ## Optional agent access
 
-Under **Settings → Integrations → MCP & skills**, enable the local HTTP server and create a credential for each client. Claude Code, Codex, Cursor and DSH can share the same endpoint. Start with the **Core** profile and read-only access. Writes require permission both globally and on the credential. **Vault permissions** lets you restrict MCP access to individual files and folders.
+Try asking: “Which high-priority bugs are still open for the next release? Group them by project and leave the tasks unchanged.”
+
+1. Under **Settings → Integrations → MCP & skills**, start the local HTTP server. Create a credential for each client, starting with the **Core** profile and read-only access.
+2. Enter the server URL and token from Settings in Claude Code, Codex, Cursor or DSH. Keep the token out of screenshots, issues and version control.
+3. To allow writes, enable them both globally and on the credential. Use **Vault permissions** to limit MCP access to individual files and folders.
 
 <details>
 <summary>Connection example, permissions and confirmations</summary>
@@ -150,6 +150,9 @@ For local diagnostics, run `pnpm doctor:agent` with Python 3.11 or later. This c
 
 </details>
 
+<details>
+<summary>Field values for MCP clients</summary>
+
 The interface language does not change an agent's language, tool names, fields or stored values. Use the schema values rather than the translated labels:
 
 | Field | English interface | MCP value |
@@ -160,16 +163,14 @@ The interface language does not change an agent's language, tool names, fields o
 | Bug `severity` | Critical | `critical` |
 | Device in `projectTypes` | Android app / macOS app / Windows app | `安卓 APP` / `Mac 桌面端` / `Windows 桌面端` |
 
-## Data and backups
-
-See **Settings → Storage** for the active database path. Before backing up, quit FishBone. Keep the application data folder (including `fishbone.sqlite`, attachments and preferences), your project folders and your vaults together. A project’s `.fishbone/project.json` identifies the folder; it is not a substitute for a database backup.
+</details>
 
 ## Development
 
 Use Node.js 22 and pnpm 12.8.1 to match the [desktop build workflow](.github/workflows/build-desktop.yml). Before installing, place the matching `@taokoplay/sdk-node` distribution at `../TaokoPlay-SDK/TaokoPlay-Node-SDK` relative to the repository root. The workflow lists the SDK repository and tag.
 
 ```bash
-pnpm install
+pnpm install --frozen-lockfile
 pnpm dev
 ```
 
@@ -184,7 +185,10 @@ Direct downloads use GitHub Releases for updates. Unsigned macOS builds link to 
 
 </details>
 
-## Architecture
+[Architecture](docs/architecture.md) · [Task fields and attachments](docs/task-fields.md) · [Knowledge base](docs/knowledge-base.md) · [Build workflow](.github/workflows/build-desktop.yml)
+
+<details>
+<summary>Architecture and repository layout</summary>
 
 Electron 39 runs the main process and exposes an allowlisted IPC API through `contextBridge`. The renderer uses React 19, TypeScript and Vite 6. The main process manages SQLite, vault access and the local MCP server.
 
@@ -195,9 +199,16 @@ Electron 39 runs the main process and exposes an allowlisted IPC API through `co
 | `src/shared/` | Shared models, language preferences and API types |
 | `src/renderer/` | React views, components, interface text and styles |
 
-Further reading in Chinese: [Architecture](docs/architecture.md), [task fields and attachments](docs/task-fields.md) and [knowledge base](docs/knowledge-base.md).
+</details>
+
+## Data and backups
+
+Find the active database under **Settings → Storage**. Quit FishBone before backing up. Keep the application data folder (including `fishbone.sqlite`, attachments and preferences), your project folders and any separate Obsidian vaults. Copying only your project folder will not restore your tasks.
 
 ## FAQ
+
+<details>
+<summary>Project folders, Obsidian and attachments</summary>
 
 **Why is there a hidden `.fishbone` folder in my project?** It holds the project identifier and icon. Keep it with the project when moving the folder.
 
@@ -205,7 +216,14 @@ Further reading in Chinese: [Architecture](docs/architecture.md), [task fields a
 
 **Where do dropped images and videos go?** FishBone stores them in the current vault's `assets/` folder and adds a number if a filename is already taken.
 
-## Roadmap
+</details>
+
+## Contributing
+
+Open an [issue](https://github.com/taokoplay/FishBone/issues) to discuss a change before submitting code. For bugs, include your operating system, FishBone version, steps to reproduce and expected result. Remove private data and tokens before sharing.
+
+<details>
+<summary>Roadmap</summary>
 
 - [x] Track requirements and bugs, link them to releases and trace requirements back to ideas.
 - [x] Review agent suggestions in a confirmation panel.
@@ -214,13 +232,13 @@ Further reading in Chinese: [Architecture](docs/architecture.md), [task fields a
 - [ ] Export project data as Markdown.
 - [ ] Integrate Excalidraw canvases.
 
-## Contributing
-
-Open an [issue](https://github.com/taokoplay/FishBone/issues) to report a problem or discuss a change before submitting code. Contributions are distributed under the same non-commercial license.
+</details>
 
 ## License
 
-FishBone is **source-available**, not OSI-approved open source. The [FishBone Non-Commercial License v1.0](LICENSE) permits non-commercial use, modification and redistribution with the copyright notice and license intact. Commercial use requires prior written permission from the copyright holder.
+The [MIT License](LICENSE) allows you to use, modify and distribute this software free of charge, including for commercial purposes. Include the copyright and permission notices in all copies or substantial portions of the software. The software is provided as is, without warranty.
+
+Third-party dependencies and assets retain their own licenses. See the [models.dev notice](NOTICE-models-dev.md).
 
 ## Contact us
 

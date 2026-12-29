@@ -1,101 +1,16 @@
-FishBone Non-Commercial License
-FishBone 非商业许可协议
-Version 1.0 · 2026-11-27
+MIT License
 
 Copyright (c) 2026 鱼骨头TO (GitHub: @taokoplay)
-Contact / 联系方式：83125654@qq.com
 
---------------------------------------------------------------------------
-一、中文条款
---------------------------------------------------------------------------
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-1. 许可范围（非商业用途）
-
-在遵守本协议全部条款的前提下，任何人可以免费、无需申请地：
-  a. 使用本软件（FishBone 桌面客户端及其源代码）用于个人学习、研究、教学；
-  b. 修改源代码，并在非商业项目中自行或与他人协作使用；
-  c. 在非商业前提下复制、分发本软件或其修改版本。
-
-上述使用、修改与分发必须完整保留本协议文件与版权声明，不得删除或篡改本协议内容。
-
-2. 商业用途（必须获得书面授权）
-
-任何以营利为目的或服务于商业实体的使用，均须事先取得版权持有人的书面许可，
-包括但不限于以下情形：
-  a. 在公司、团队或其他商业实体的日常经营、生产、交付活动中使用；
-  b. 集成进以销售、订阅或其他收费方式提供的产品或服务；
-  c. 用于向第三方提供有偿的技术服务、咨询、部署、托管（SaaS）或外包交付；
-  d. 以本软件为基础开发商业衍生产品或对外收费的分支版本；
-  e. 在商业产品中随附分发本软件或其修改版本。
-
-商业授权申请请联系：83125654@qq.com（请说明使用主体、使用场景与规模）。
-未取得书面授权前，禁止上述商业用途。
-
-3. 保留权利
-
-本协议未明确授予的权利，均由版权持有人保留。本协议不授予任何商标、
-品牌名称（包括 "FishBone" 名称与标识）或专利许可。
-
-4. 免责声明
-
-本软件按"现状"提供，不附带任何明示或默示的担保，包括但不限于对适销性、
-特定用途适用性和非侵权性的担保。在任何情况下，作者或版权持有人均不对
-因本软件或本软件的使用或其他交易而产生的任何索赔、损害或其他责任负责，
-无论是合同诉讼、侵权行为还是其他方式引起的。
-
-5. 协议终止
-
-任何违反本协议的行为将自动终止您在本协议下的全部权利，您必须立即停止
-使用并销毁所有副本。版权持有人可另行授予恢复使用的书面许可。
-
-6. 协议性质说明
-
-本协议不是 OSI（Open Source Initiative）定义的开源许可，而属于
-"源码可见（source-available）"许可：源码公开可读、可用于非商业场景，
-商业使用需单独授权。
-
---------------------------------------------------------------------------
-二、English Terms
---------------------------------------------------------------------------
-
-1. Grant (Non-Commercial Use Only)
-
-Subject to the terms of this License, you are granted a free, worldwide,
-non-exclusive license to:
-  a. use the software (the FishBone desktop client and its source code) for
-     personal study, research and teaching;
-  b. modify the source code and use the modified version in non-commercial
-     projects;
-  c. copy and distribute the software or modified versions on a
-     non-commercial basis.
-
-All copies and distributions must retain this License file and the copyright
-notice, and must not remove or alter this License.
-
-2. Commercial Use Requires Prior Written Permission
-
-Any commercial use, or use on behalf of a commercial entity, requires prior
-written permission from the copyright holder, including but not limited to:
-  a. use in the day-to-day operations, production or delivery of a company,
-     team or other commercial entity;
-  b. inclusion in a product or service sold, subscribed to, or otherwise
-     monetized;
-  c. paid technical services, consulting, deployment, hosting (SaaS) or
-     outsourcing provided to third parties;
-  d. developing commercial derivative products or paid forks based on this
-     software;
-  e. bundling this software or modified versions with commercial products.
-
-To request a commercial license, contact: 83125654@qq.com
-(please describe the entity, the intended use and the scale).
-
-3. Reservation of Rights
-
-All rights not expressly granted are reserved by the copyright holder. This
-License grants no trademark, brand name (including the "FishBone" name and
-logo) or patent rights.
-
-4. Disclaimer of Warranty
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
@@ -104,15 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-5. Termination
-
-Any violation of this License automatically terminates all rights granted to
-you hereunder, and you must immediately cease use and destroy all copies.
-The copyright holder may grant a written reinstatement.
-
-6. Nature of This License
-
-This License is not an OSI-approved open source license. It is a
-source-available license: the source is publicly readable and free for
-non-commercial use, while commercial use requires separate authorization.

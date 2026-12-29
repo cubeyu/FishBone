@@ -2,6 +2,7 @@
   "name": "fishbone-desktop-client",
   "productName": "FishBone",
   "version": "0.28.1",
+  "license": "MIT",
   "description": "FishBone · 个人开发者的项目管理工作台（项目、需求/BUG、版本与 Obsidian 知识库）",
   "author": {
     "name": "TaokoPlay",
@@ -122,6 +123,8 @@
     "files": [
       "dist/**/*",
       "package.json",
+      "LICENSE",
+      "NOTICE-models-dev.md",
       "!**/*.map",
       {
         "from": "node_modules/@taokoplay/sdk-node/dist",

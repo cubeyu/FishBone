@@ -275,7 +275,7 @@ export const shellT = messages({
   runtime: ["运行时", "Runtime"],
   sourceInfo: ["开源信息", "Source and license"],
   license: ["开源协议", "License"],
-  licenseTerms: ["FishBone Non-Commercial License v1.0 · 禁止商用，商用请联系作者授权", "FishBone Non-Commercial License v1.0 · Commercial use requires permission from the author."],
+  licenseTerms: ["MIT 许可证 · 允许商用，分发时请保留版权和许可声明", "MIT License · Commercial use is allowed. Keep the copyright and license notices when redistributing."],
   viewLicense: ["查看协议", "View license"],
   repository: ["仓库地址", "Repository"],
   openRepository: ["打开仓库", "Open repository"],

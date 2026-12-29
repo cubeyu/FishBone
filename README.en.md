@@ -31,6 +31,8 @@
 
 Project data stays on your computer. FishBone edits notes directly in your Obsidian vault. Manage tasks offline or connect an AI assistant over [MCP](#optional-agent-access). The [MIT License](LICENSE) allows commercial use.
 
+> Building and maintaining FishBone takes time. If you find it useful, please give it a **Star** on [GitHub](https://github.com/taokoplay/FishBone). Thanks for your support!
+
 <p align="center">
   <a href="docs/screenshots/dashboard-en.png">
     <img alt="FishBone dashboard showing today's tasks, release blockers and project progress" src="docs/screenshots/dashboard-en.png" width="100%">

@@ -31,6 +31,8 @@
 
 项目数据保存在本机，笔记直接读写你的 Obsidian 知识库。日常任务管理可离线使用，也可以通过 [MCP](#mcp-与-agent) 让 AI 助手参与整理。
 
+> 项目开发不易。如果 FishBone 对你有用，请在 [GitHub](https://github.com/taokoplay/FishBone) 上点个 **Star**。感谢你的支持！
+
 <p align="center">
   <a href="docs/screenshots/overview.png">
     <img alt="FishBone 项目概况" src="docs/screenshots/overview.png" width="100%">

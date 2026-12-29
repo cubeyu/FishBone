@@ -1,5 +1,6 @@
 <p align="center">
-  <a href="README.md">简体中文</a> · <b>English</b>
+  <a href="README.md">简体中文</a> · <b>English</b> ·
+  <a href="https://github.com/taokoplay/fishbone-rust" title="Native Rust version of FishBone (in development)"><b>Rust</b> (WIP)</a>
 </p>
 
 <p align="center">

@@ -5,10 +5,13 @@ const p = require('../dist/shared/discovery-presets.js')
 const { defaultDiscoveryPage, discoveryPage, discoveryPageFields, cleanDiscoveryPage, discoveryPageRequest } = require('../dist/shared/discovery-page.js')
 const f = require('../dist/shared/discovery-filters.js')
 const { checkText } = require('../dist/shared/discovery-parser.js')
-const presets = p.discoveryPresets()
+const { importDiscoveryRule } = require('../dist/shared/discovery-transfer.js')
+const fixtures = require('./discovery-source-fixtures.cjs')(importDiscoveryRule)
+const builtins = p.discoveryPresets()
+assert.deepEqual(builtins.map(r => r.id), ['apple'])
+const sources = [...builtins, ...fixtures.all()]
 
-assert.deepEqual(presets.map(r => r.id), ['apple', 'github', 'play', 'red'])
-for (const rule of presets) {
+for (const rule of sources) {
   const url = p.exampleDiscoveryUrl(rule)
   const trial = p.testDiscoveryRule(rule, url)
   assert.deepEqual(rule.page, defaultDiscoveryPage(rule))
@@ -18,7 +21,7 @@ for (const rule of presets) {
 }
 
 // Legacy V5-style fields: path + missing apiDomain/linkPatterns migrate to declarative link and request.
-const github = presets.find(r => r.id === 'github')
+const github = sources.find(r => r.id === 'github')
 const legacy = JSON.parse(JSON.stringify(github))
 delete legacy.page
 delete legacy.apiDomain; delete legacy.linkPatterns; delete legacy.recipeVersion; legacy.path = '/{owner}/{repo}'
@@ -39,7 +42,38 @@ assert.equal(e.matchLink(github, 'https://github.com/octocat/Hello-World/release
 assert.equal(e.matchLink(github, 'https://github.com.evil.example/octocat/Hello-World'), null)
 assert.equal(e.matchLink(github, 'https://user:pass@github.com/octocat/Hello-World'), null)
 assert.equal(e.matchLink(github, 'http://github.com/octocat/Hello-World'), null)
-const apple = presets.find(r => r.id === 'apple')
+const twitter = e.normalizeRule(JSON.stringify(sources.find(r => r.id === 'twitter')))
+assert.equal(twitter.type, 'post')
+assert.deepEqual(discoveryPage(twitter).toolbar, ['charts', 'search', 'refresh', 'sort', 'layout'])
+assert.equal(discoveryPageRequest(twitter, twitter.request), false)
+assert.equal(twitter.auth.type, 'browser')
+assert.deepEqual(twitter.charts.map(c => c.chartKey), ['bookmarks', 'likes', 'posts', 'replies', 'media', 'mentions', 'for-you', 'following', 'lists'])
+assert.ok(twitter.charts.every(c => c.requiresAccount && c.parser.root === 'items'))
+assert.throws(() => e.normalizeRule({ ...twitter, auth: { ...twitter.auth, loginUrl: 'https://example.org/login' } }), /登录地址/)
+const other = e.normalizeRule({ ...twitter, id: 'other', name: 'Other', domain: 'other.org', apiDomain: 'other.org',
+  auth: { type: 'browser', loginUrl: 'https://other.org/sign-in' }, linkPatterns: ['/news/{id}'],
+  charts: [{ label: '文章', path: '/news' }, { label: '我的', path: '/{account}/saved', requiresAccount: true }] })
+assert.deepEqual(other.charts.map(c => c.path), ['/news', '/{account}/saved'])
+assert.equal(other.browser.profile.selector, twitter.browser.profile.selector)
+for (const patch of [{ path: '//example.org' }, { path: '/{account}/drafts', requiresAccount: false }, { apiDomain: 'other.org' },
+  { path: '/items?redirect=other' }, { browser: { click: 'button' } }, { browser: { tabIndex: 25 } }, { request: { method: 'POST' } }]) {
+  assert.throws(() => e.normalizeRule({ ...twitter, charts: [{ ...twitter.charts[0], ...patch }] }))
+}
+for (const patch of [{ version: 2 }, { script: 'alert(1)' }, { item: 'input' }, { title: '[value]' }, { link: 'a:has(b)' },
+  { pagination: 'eval' }, { pageSize: 50000 }, { profile: { selector: 'a', path: '//other/{account}' } }]) {
+  assert.throws(() => e.normalizeRule({ ...other, browser: { ...other.browser, ...patch } }))
+}
+const postId = '1891234567890123456'
+for (const host of ['x.com', 'www.x.com', 'twitter.com', 'www.twitter.com', 'mobile.twitter.com', 'mobile.x.com']) {
+  assert.deepEqual(e.matchLink(twitter, `${host}/A_test/status/${postId}/?s=20&t=abc`), { handle: 'A_test', id: postId })
+  assert.equal(e.matchLink(twitter, `https://${host}/i/web/status/${postId}`)?.id, postId)
+}
+for (const link of ['x.com/demo', 'x.com/i/bookmarks', 'x.com/demo/status/0', 'x.com/demo/status/abc',
+  'x.com/not-a-user/status/20', 'x.com/u/status/20/photo/0', 'x.com/u/status/20/video/1/extra',
+  'x.com/u/status/20/likes', 'x.com.evil.org/u/status/20', 'https://user@x.com/u/status/20', 'http://twitter.com/u/status/20']) {
+  assert.equal(e.matchLink(twitter, link), null, link)
+}
+const apple = builtins[0]
 assert.deepEqual(e.matchLink(apple, 'https://apps.apple.com/jp/app/id6448311069'), { country: 'jp', id: '6448311069' })
 assert.deepEqual(e.matchLink(apple, 'https://apps.apple.com/us/app/chatgpt/id6448311069'), { country: 'us', slug: 'chatgpt', id: '6448311069' })
 assert.equal(e.matchLink(apple, 'https://apps.apple.com/us/app/chatgpt/id6448311069/extra'), null)
@@ -102,7 +136,7 @@ assert.equal(e.buildRequestPlan(apple.tabs[3].apiDomain, apple.tabs[3].request, 
 assert.equal(e.buildRequestPlan(apple.tabs[4].apiDomain, apple.tabs[4].request, { country: 'us', id: '6448311069' }).url, 'https://apps.apple.com/api/apps/v1/catalog/us/apps/6448311069?platform=iphone&extend=versionHistory')
 assert.equal(e.parseResponse(apple.tabs[3].parser, apple.tabs[3].parser.sample).output[0].content, 'Great experience')
 assert.equal(e.parseResponse(apple.tabs[4].parser, apple.tabs[4].parser.sample).output[0].version, '1.0')
-const red = presets.find(r => r.id === 'red')
+const red = sources.find(r => r.id === 'red')
 assert.equal(e.matchLink(red, 'https://www.xiaohongshu.com/discovery/item/67fca12045').id, '67fca12045')
 assert.equal(red.recipeVersion, 4)
 assert.equal(red.apiDomain, 'edith.xiaohongshu.com')
@@ -191,7 +225,7 @@ assert.throws(() => checkText('token: supersecret'), /明文凭据/)
 assert.equal(e.matchLink(red, 'https://www.xiaohongshu.com/explore/67fca12045?xsec_token=abc&xsec_source=pc_search').id, '67fca12045')
 
 const columnKeys = rule => discoveryPage(rule).columns.map(column => column.field)
-for (const rule of presets) assert.equal('views' in rule.page, false, 'page model no longer hardcodes online/saved views')
+for (const rule of sources) assert.equal('views' in rule.page, false, 'page model no longer hardcodes online/saved views')
 assert.equal('views' in discoveryPage(apple), false)
 assert.equal('initial' in discoveryPage(apple), false)
 assert.deepEqual(columnKeys(apple), ['rank', 'title', 'category', 'rating', 'price', 'actions'])
@@ -274,7 +308,7 @@ assert.equal(discoveryPage({ ...red, enabled: false }).toolbar.some(tool => ['ch
 
 // Layout is declarative. A link-only source stays offline; replacing a Xiaohongshu request with a non-XHS endpoint is not online.
 {
-  const forced = { ...presets.find(row => row.id === 'play'), page: apple.page, charts: github.charts, searchRequest: github.searchRequest }
+  const forced = { ...sources.find(row => row.id === 'play'), page: apple.page, charts: github.charts, searchRequest: github.searchRequest }
   assert.ok(!discoveryPage(forced).toolbar.some(tool => ['charts', 'categories', 'refresh', 'status', 'bulk'].includes(tool)))
   assert.equal('views' in discoveryPage(forced), false)
 }

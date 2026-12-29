@@ -5,35 +5,19 @@
  */
 import { CryptoConfig, Xhshow } from '@ikenxuan/xhshow-ts'
 import { createHash, randomBytes, randomInt } from 'node:crypto'
-import type { DiscoveryRequest } from '../../shared/discovery'
+import { isXhsRule, type DiscoveryQuery, type DiscoveryRequest, type DiscoveryRule } from '../../shared/discovery'
+import { XHS_API_HOST, xhsRequestIssue } from '../../shared/discovery-xhs-requests'
 import { publicJson } from './public-http'
 
 type Row = Record<string, unknown>
-type QueryKind = 'list' | 'search' | 'lookup' | 'tab'
-type TabKind = string | undefined
+type QueryKind = DiscoveryQuery['kind']
 
-export const XHS_API_HOST = 'edith.xiaohongshu.com'
+export { XHS_API_HOST, xhsNeedsSelfUserId } from '../../shared/discovery-xhs-requests'
 export const XHS_APP_ID = 'xhs-pc-web'
 // specs observed in October 2026: the signed web client reports webBuild 6.57.6.
 // A logged-in cookie's own webBuild value still wins inside xhshow-ts.
 const xhsConfig = new CryptoConfig().withOverrides({ DATA_WEB_BUILD: '6.57.6' })
 export const XHS_USER_AGENT = xhsConfig.PUBLIC_USERAGENT
-
-const endpoints: Record<string, { method: 'GET' | 'POST'; kinds: QueryKind[]; tabs?: TabKind[] }> = {
-  '/api/sns/web/v1/search/notes': { method: 'POST', kinds: ['search'] },
-  '/api/sns/web/v2/search/notes': { method: 'POST', kinds: ['search'] },
-  '/api/sns/web/v1/feed': { method: 'POST', kinds: ['lookup', 'tab'], tabs: ['body', 'article', 'gallery'] },
-  '/api/sns/web/v1/homefeed': { method: 'POST', kinds: ['list'] },
-  '/api/sns/web/v2/comment/page': { method: 'GET', kinds: ['tab'], tabs: ['comments'] },
-  '/api/sns/web/v2/note/collect/page': { method: 'GET', kinds: ['list'] },
-  '/api/sns/web/v1/note/like/page': { method: 'GET', kinds: ['list'] },
-  '/api/sns/web/v1/board/user': { method: 'GET', kinds: ['list'] },
-  '/api/sns/web/v1/board/note': { method: 'GET', kinds: ['list'] },
-}
-
-/** These account-scoped read endpoints need the signed-in user's numeric id. */
-const selfScopedPaths = new Set(['/api/sns/web/v2/note/collect/page', '/api/sns/web/v1/note/like/page', '/api/sns/web/v1/board/user'])
-export function xhsNeedsSelfUserId(pathname: string): boolean { return selfScopedPaths.has(pathname) }
 
 let client: Xhshow | undefined
 const signer = () => client ??= new Xhshow(xhsConfig)
@@ -44,20 +28,23 @@ export interface XhsSignedRequest {
   body?: string
 }
 
-/** Accept only the read endpoints the built-in Xiaohongshu rule needs. */
-export function checkXhsRequest(ruleId: string, request: DiscoveryRequest, target: URL, method: string, kind: QueryKind, tabKind?: TabKind): void {
-  if (ruleId !== 'red') throw new Error('该请求仅属于小红书来源')
-  if (target.protocol !== 'https:' || target.hostname !== XHS_API_HOST) throw new Error('小红书请求只能访问 edith.xiaohongshu.com')
+/** Validate both the declared source and the actual request before entering the signed transport. */
+export function checkXhsRequest(rule: DiscoveryRule, request: DiscoveryRequest, target: URL, method: DiscoveryRequest['method'], kind: QueryKind, tabKind?: string): void {
+  if (!isXhsRule(rule) || rule.type !== 'note' || !['www.xiaohongshu.com', 'xiaohongshu.com'].includes(rule.domain)) throw new Error('该请求仅属于小红书来源')
+  if (rule.apiDomain !== XHS_API_HOST || target.origin !== `https://${XHS_API_HOST}` || target.username || target.password || target.hash) {
+    throw new Error(`小红书请求只能访问 ${XHS_API_HOST}`)
+  }
   if (request.auth && request.auth !== 'none') throw new Error('小红书使用来源账号 Cookie，不支持请求级鉴权')
   if (request.credential) throw new Error('小红书请求不能填写请求级凭证')
   if (Object.keys(request.headers ?? {}).length) throw new Error('小红书请求头由签名器生成，请移除自定义请求头')
-  const allowed = endpoints[target.pathname]
-  if (!allowed) throw new Error('小红书规则只能使用内置的只读接口')
-  if (!allowed.kinds.includes(kind)) throw new Error('小红书规则把接口用到了不支持的模块')
-  if (kind === 'tab' && allowed.tabs && !allowed.tabs.includes(tabKind)) throw new Error('小红书详情页签使用了不匹配的接口')
-  if (method !== allowed.method) throw new Error('小红书接口请求方法不匹配')
-  if (allowed.method === 'POST' && target.search) throw new Error('小红书 POST 请求不能携带查询参数')
-  if (request.method !== allowed.method) throw new Error('小红书请求方法配置不匹配')
+  switch (xhsRequestIssue({ method, path: target.pathname }, kind, tabKind)) {
+    case 'endpoint': throw new Error('小红书规则只能使用内置的只读接口')
+    case 'kind': throw new Error('小红书规则把接口用到了不支持的模块')
+    case 'tab': throw new Error('小红书详情页签使用了不匹配的接口')
+    case 'method': throw new Error('小红书接口请求方法不匹配')
+  }
+  if (method === 'POST' && target.search) throw new Error('小红书 POST 请求不能携带查询参数')
+  if (request.method !== method) throw new Error('小红书请求方法配置不匹配')
   if (request.path !== target.pathname) throw new Error('小红书请求路径配置不匹配')
 }
 
@@ -145,6 +132,7 @@ export function xhsSearchSource(kind: QueryKind): string {
 
 /** Only return a token from the URL the user explicitly pasted; never accepts a missing/invalid one. */
 export function xhsLinkToken(url: URL): { xsec_token: string; xsec_source: string } | null {
+  assertXhsShareOrigin(url)
   const token = url.searchParams.get('xsec_token') ?? ''
   const source = url.searchParams.get('xsec_source') ?? 'pc_search'
   if (!token) return null
@@ -330,11 +318,18 @@ export async function xhsGuestSearch(input: { keyword: string; page: number; pag
   return { code: 0, success: true, data: { items, has_more: rawItems.length >= pageSize } }
 }
 
+function assertXhsShareOrigin(url: URL) {
+  if (!['https://www.xiaohongshu.com', 'https://xiaohongshu.com'].includes(url.origin) || url.username || url.password) {
+    throw new Error('请使用小红书站内分享链接')
+  }
+}
+
 /** Append the per-note security token to the public link so reopening and refresh keep working. */
 export function xhsShareUrl(base: string, raw: Row): string {
+  const url = new URL(base)
+  assertXhsShareOrigin(url)
   const token = typeof raw.xsec_token === 'string' ? raw.xsec_token : ''
   if (!token) return base
-  const url = new URL(base)
   url.searchParams.set('xsec_token', token)
   if (typeof raw.xsec_source === 'string' && raw.xsec_source) url.searchParams.set('xsec_source', raw.xsec_source)
   return url.href

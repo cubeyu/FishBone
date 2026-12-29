@@ -11,18 +11,22 @@ const test = require('node:test')
 const ts = require('typescript')
 const previous = require.extensions['.ts']
 require.extensions['.ts'] = (module, filename) => {
-  const compilerOptions = { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
+  const compilerOptions = { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, esModuleInterop: true }
   module._compile(ts.transpileModule(readFileSync(filename, 'utf8'), { compilerOptions }).outputText, filename)
 }
-const { discoveryRequestHost, queryDiscovery } = require('../src/main/discovery/network.ts')
-const { verifyXhsLogin, xhsImageUrl } = require('../src/main/discovery/xiaohongshu.ts')
+const { discoveryRequestHost, filterCategory, queryDiscovery } = require('../src/main/discovery/network.ts')
+const { checkXhsRequest, verifyXhsLogin, xhsImageUrl, xhsShareUrl } = require('../src/main/discovery/xiaohongshu.ts')
+const { xhsRequestAllowed } = require('../src/shared/discovery-xhs-requests.ts')
 const { discoveryPresets, newDiscoveryRule } = require('../src/shared/discovery-presets.ts')
 const { normalizeRule } = require('../src/shared/discovery-engine.ts')
+const { importDiscoveryRule } = require('../src/shared/discovery-transfer.ts')
 const { AppleStoreClient } = require('../src/main/appstore/apple-client.ts')
 if (previous) require.extensions['.ts'] = previous
 else delete require.extensions['.ts']
 
-const { apple, github, play, red } = Object.fromEntries(discoveryPresets().map(r => [r.id, normalizeRule(r)]))
+const fixtures = require('./discovery-source-fixtures.cjs')(importDiscoveryRule)
+const apple = normalizeRule(discoveryPresets().find(r => r.id === 'apple'))
+const { github, play, red, twitter } = Object.fromEntries(fixtures.all().map(r => [r.id, r]))
 const sample = { id: 451, full_name: 'Octo/demo', owner: { login: 'Octo' }, language: 'Swift',
   stargazers_count: 120, forks_count: 4, description: '中文', html_url: 'javascript:invalid', extra: true }
 const origin = 'https://api.github.com'
@@ -179,6 +183,29 @@ test('link-only sites do not need consent or network, and never substitute sampl
   assert.equal(calls, 0)
 })
 
+test('X links use the post ID across domains, share parameters and media views without going online', async () => {
+  const id = '1891234567890123456'
+  let calls = 0
+  for (const [url, handle] of [
+    [`https://twitter.com/Dev_1/status/${id}/photo/2?s=20&t=private`, 'Dev_1'],
+    [`https://mobile.x.com/Dev_1/status/${id}/video/1#fragment`, 'Dev_1'],
+    [`https://x.com/i/status/${id}`, 'i'],
+    [`https://twitter.com/i/web/status/${id}?ref_src=share`, 'i/web'],
+  ]) {
+    const q = { source: twitter.id, kind: 'lookup', url }
+    assert.equal(discoveryRequestHost(twitter, q), null)
+    const { items: [item] } = await request(twitter, q, async () => { calls++ })
+    assert.equal(item.uid, `twitter:post:${id}`)
+    assert.equal(item.url, `https://x.com/${handle}/status/${id}`)
+    assert.equal(item.author, handle === 'Dev_1' ? '@Dev_1' : '')
+    assert.ok(item.title.includes(id))
+    assert.equal(item.linkOnly, true)
+    assert.equal(item.raw, undefined)
+  }
+  await assert.rejects(request(twitter, search, async () => { calls++ }))
+  assert.equal(calls, 0)
+})
+
 const xhsAccount = { id: 'xhs-1', channel: 'red', name: '小红书账号', kind: 'cookie', status: 'active', capabilities: ['search', 'feed'],
   createdAt: '', updatedAt: '', credential: 'a1=abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqr; web_session=session-1; webBuild=6.57.6' }
 function xhsNote() {
@@ -189,6 +216,89 @@ function xhsNote() {
   } }
 }
 const xhsQuery = (q, fetchImpl, account = xhsAccount) => queryDiscovery(red, { source: 'red', ...q }, new AbortController().signal, fetchImpl, account)
+
+test('renamed Xiaohongshu rules keep JSON paths, channel selection, search sessions and detail identity', async () => {
+  const rule = normalizeRule({ ...red, id: 'notes-reader', name: '笔记浏览', linkPatterns: ['/discovery/item/{id}'], albumPath: '/albums/{id}' })
+  const account = { ...xhsAccount, channel: rule.id, credential: xhsAccount.credential.replace('session-1', 'session-reader') }
+  const calls = []
+  const fetchImpl = async (input, init) => {
+    const url = new URL(input)
+    const body = init.body && JSON.parse(init.body)
+    calls.push({ url, init, body })
+    const data = url.pathname.endsWith('/user/me') ? { user_id: 'reader' }
+      : url.pathname.endsWith('/board/user') ? { boards: [{ id: 'album-7', name: '专辑' }] }
+      : { items: [xhsNote()], has_more: true, cursor_score: 'next-cursor' }
+    return Response.json({ code: 0, success: true, data })
+  }
+  const query = (q, who = account) => queryDiscovery(rule, { source: rule.id, ...q }, new AbortController().signal, fetchImpl, who)
+  const feed = { kind: 'list', chart: '推荐', category: '穿搭' }
+  const first = await query(feed)
+  assert.equal(first.items[0].uid, 'notes-reader:note:67fca12045')
+  assert.equal(first.items[0].url, 'https://www.xiaohongshu.com/discovery/item/67fca12045?xsec_token=tok123%3D%3D&xsec_source=pc_search')
+  assert.equal(calls[0].body.category, 'homefeed.fashion_v3')
+  await query({ ...feed, cursor: first.next, page: 2 })
+  assert.equal(calls.at(-1).body.cursor_score, 'next-cursor')
+  const chart = rule.charts.find(c => c.label === feed.chart)
+  chart.request.body.channel_id = '{category}'
+  delete chart.request.body.category
+  await query(feed)
+  assert.equal(calls.at(-1).body.channel_id, 'homefeed.fashion_v3')
+  assert.equal(calls.at(-1).body.category, undefined, 'the adapter must not add a second category field')
+  const search = { kind: 'search', keyword: '设计' }
+  const result = await query(search)
+  const session = calls.at(-1).body.search_id
+  await query({ ...search, cursor: result.next })
+  assert.equal(calls.at(-1).body.search_id, session)
+  await query(search, { ...account, id: 'xhs-2' })
+  assert.notEqual(calls.at(-1).body.search_id, session, 'search IDs are per account')
+  const lookup = await query({ kind: 'lookup', url: result.items[0].url })
+  assert.equal(lookup.items[0].src, rule.id)
+  const detail = await query({ kind: 'tab', item: lookup.items[0], tab: '内容' })
+  assert.equal(detail.rows[0].content, xhsNote().note_card.desc)
+  assert.equal(calls.at(-1).body.source_note_id, '67fca12045')
+  const albums = await query({ kind: 'list', chart: '我的专辑' })
+  assert.equal(albums.items[0].url, 'https://www.xiaohongshu.com/albums/album-7')
+  assert.equal(calls.at(-1).url.searchParams.get('user_id'), 'reader')
+  assert.ok(calls.every(c => c.url.origin === 'https://edith.xiaohongshu.com' && c.init.headers.Cookie === account.credential))
+  await query(search, null)
+  assert.equal(calls.at(-1).url.origin, 'https://bws.xiaohongshu.com')
+  assert.equal(calls.at(-1).init.headers.Cookie, undefined)
+  assert.throws(() => discoveryRequestHost(rule, { source: rule.id, kind: 'tab', item: lookup.items[0], tab: '内容' }), /未登录/)
+})
+
+test('Xiaohongshu provider cannot borrow accounts, leak link tokens or bypass the shared read policy', async () => {
+  const rule = normalizeRule({ ...red, id: 'notes-reader' })
+  const owned = { ...xhsAccount, channel: rule.id }
+  let calls = 0
+  const run = (source, q, account = owned) => queryDiscovery(source, { source: source.id, ...q }, new AbortController().signal, async () => { calls++ }, account)
+  const query = { kind: 'search', keyword: '设计' }
+  for (const account of [xhsAccount, { ...owned, status: 'expired' }, { ...owned, kind: 'token' }]) {
+    await assert.rejects(run(rule, { kind: 'list', chart: '我的收藏' }, account), /账号/)
+  }
+  await assert.rejects(run(rule, { ...query, accountId: 'wrong' }), /账号/)
+  await assert.rejects(run({ ...rule, guest: undefined }, query, null), /登录/)
+  await assert.rejects(run({ ...rule, guest: undefined }, { kind: 'list', chart: '推荐' }, null), /登录/)
+  await assert.rejects(run({ ...rule, auth: { ...rule.auth, cookieDomains: ['other.org'] } }, query), /Cookie/)
+  await assert.rejects(run({ ...rule, searchRequest: { ...rule.searchRequest, path: '/api/sns/web/v1/homefeed' } }, query), /模块/)
+  await assert.rejects(run({ ...rule, apiDomain: 'other.org' }, query), /小红书/)
+  await assert.rejects(run({ ...rule, domain: 'other.org' }, query), /小红书/)
+  await assert.rejects(run({ ...rule, provider: undefined }, { kind: 'list', chart: '我的收藏' }), /小红书/)
+  assert.equal(calls, 0)
+  const request = rule.request
+  assert.equal(xhsRequestAllowed(request), true)
+  assert.equal(xhsRequestAllowed(request, 'lookup'), true)
+  assert.equal(xhsRequestAllowed(request, 'tab', 'article'), true)
+  assert.equal(xhsRequestAllowed(request, 'tab', 'comments'), false)
+  assert.equal(xhsRequestAllowed(request, 'search'), false)
+  assert.equal(xhsRequestAllowed({ ...request, method: 'GET' }), false)
+  assert.equal(xhsRequestAllowed({ method: 'GET', path: '/api/sns/web/v2/user/me' }), false)
+  assert.equal(xhsRequestAllowed(undefined), false)
+  const url = new URL('https://edith.xiaohongshu.com' + request.path)
+  assert.throws(() => checkXhsRequest(rule, request, url, 'POST', 'tab', 'comments'), /页签/)
+  assert.throws(() => checkXhsRequest(rule, request, url, 'GET', 'lookup'), /方法/)
+  assert.throws(() => checkXhsRequest(rule, request, new URL('https://edith.xiaohongshu.com:8443' + request.path), 'POST', 'lookup'), /只能访问/)
+  assert.throws(() => xhsShareUrl('https://other.org/item', xhsNote()), /站内/)
+})
 
 test('Xiaohongshu search signs the POST request, filters non-note cards and carries xsec tokens', async () => {
   const calls = []
@@ -387,6 +497,11 @@ test('Xiaohongshu guest recommendation reads the explore SSR feed without login'
   const channel = await xhsQuery({ kind: 'list', chart: '推荐', category: '穿搭' }, fetchImpl, null)
   assert.equal(calls.at(-1).url, 'https://www.xiaohongshu.com/explore?channel_id=homefeed.fashion_v3')
   assert.equal(channel.items.length, 2, 'channel category reloads the matching anonymous explore feed')
+  const imported = normalizeRule({ ...red, id: 'notes-reader' })
+  const importedGuest = await request(imported, { kind: 'list', chart: '推荐', category: '穿搭' }, fetchImpl)
+  assert.equal(calls.at(-1).url, 'https://www.xiaohongshu.com/explore?channel_id=homefeed.fashion_v3')
+  assert.equal(importedGuest.items[0].uid, `notes-reader:note:${normal.id}`)
+  assert.equal(importedGuest.next, '2')
   const signedBodies = []
   await xhsQuery({ kind: 'list', chart: '推荐', category: '穿搭' }, async (input, init) => {
     signedBodies.push(JSON.parse(init.body))
@@ -749,6 +864,27 @@ test('custom sources carry params through links, pagination and details', async 
     await assert.rejects(request(feed, { kind: 'list', params: invalid }, fake))
   }
   assert.equal(hits.length, 4)
+})
+
+test('renamed App Store rules keep native charts, exact genre filters, search and lookup', async () => {
+  const rule = normalizeRule({ ...apple, id: 'store-reader' })
+  const urls = []
+  const client = new AppleStoreClient({ minIntervalMs: 0, retryDelaysMs: [], fetchImpl: async input => {
+    const url = new URL(input)
+    urls.push(url)
+    if (url.pathname.endsWith('/apps.json')) return Response.json({ feed: { results: [{ id: '1234567', name: 'Name', artistName: 'Studio' }] } })
+    return Response.json({ results: [{ trackId: 1234567, trackName: 'Name', artistName: 'Studio', averageUserRating: 4.2 }] })
+  } })
+  const context = { rule, params: { country: 'jp' } }
+  const chart = await client.chart('jp', 'top-free', context)
+  assert.equal(chart.entries[0].appleId, '1234567')
+  assert.equal((await client.search('demo', 'jp', context))[0].name, 'Name')
+  assert.equal((await client.lookup(['1234567'], 'jp', { context, fresh: true }))[0].appleId, '1234567')
+  assert.ok(urls.some(url => url.hostname === 'rss.marketingtools.apple.com' && url.pathname.includes('/jp/apps/top-free/')))
+  assert.ok(urls.some(url => url.pathname === '/search' && url.searchParams.get('term') === 'demo'))
+  assert.ok(urls.some(url => url.pathname === '/lookup' && url.searchParams.get('country') === 'jp'))
+  const rows = [{ category: 'Productivity' }, { category: 'Productivity Plus' }]
+  assert.deepEqual(filterCategory(rule, rows, rule.request, { field: 'category', value: 'Productivity' }), [rows[0]])
 })
 
 test('Apple independent lists, lookup, reviews and version history execute stored requests and field mappings', async () => {

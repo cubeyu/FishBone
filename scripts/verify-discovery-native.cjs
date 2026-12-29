@@ -35,6 +35,59 @@ try { Object.defineProperty(safeStorage, 'isEncryptionAvailable', { configurable
 
 const requests = []
 const requestHeaders = []
+const xPages = []
+const xSessions = []
+let testingBooks = false
+let testingNotesLogin = false
+let notesLoginSession
+const bookVisits = []
+// Use real isolated Chromium profiles and DOM rendering without contacting X.
+app.on('session-created', ses => {
+  if (testingNotesLogin && !ses.storagePath) {
+    ses.protocol.handle('https', request => {
+      if (request.url !== 'https://www.xiaohongshu.com/login') return new Response(null, { status: 404 })
+      notesLoginSession = ses
+      return new Response('<!doctype html><meta charset="utf-8"><title>登录测试</title>', { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
+    })
+    return
+  }
+  if (testingBooks && !ses.storagePath) {
+    ses.resolveHost = async () => ({ endpoints: [{ address: '93.184.216.34', family: 'ipv4' }] })
+    ses.protocol.handle('https', request => {
+      const url = new URL(request.url)
+      if (url.origin !== 'https://books.toscrape.com') return new Response(null, { status: 403 })
+      bookVisits.push(url.pathname)
+      const title = url.pathname === '/' ? 'Native test book' : 'Travel guide'
+      return new Response(`<section><article class="product_pod"><h3><a href="/catalogue/test_45/index.html?ref=feed">${title}</a></h3><p class="price_color">£12</p></article>
+        <article class="product_pod"><h3><a href="https://example.org/catalogue/wrong/index.html">Wrong origin</a></h3></article></section>`,
+        { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
+    })
+    return
+  }
+  if (!ses.storagePath?.includes('discovery-x-')) return
+  ses.resolveHost = async () => ({ endpoints: [{ address: '93.184.216.34', family: 'ipv4' }] })
+  xSessions.push(ses)
+  const handle = xSessions.length === 1 ? 'Alice' : 'Bob'
+  ses.protocol.handle('https', request => {
+    const url = new URL(request.url)
+    if (url.origin !== 'https://x.com') return new Response(null, { status: 403 })
+    const route = url.pathname
+    xPages.push([handle, route])
+    let html = `<a data-testid="AppTabBar_Profile_Link" href="/${handle}">Profile</a><main data-testid="primaryColumn">`
+    if (route === '/i/flow/login') html += '<script>history.replaceState(null, "", "/home")</script>'
+    else if (route === `/${handle}/lists`) html += '<a href="/i/lists/55">我的技术列表</a>'
+    else if (route === `/${handle}/media`) html += '<a href="/Dev_1/status/321/photo/1"><img alt="媒体配图"></a>'
+    else {
+      if (route === '/i/bookmarks') html += '<a href="/i/bookmarks/42">稍后阅读</a><a href="https://example.org/i/bookmarks/1">外站</a>'
+      if (route === '/home') html += '<div role="tablist"><button role="tab" aria-selected="true">For you</button><button role="tab" aria-selected="false" onclick="this.setAttribute(\'aria-selected\',\'true\'); document.querySelector(\'article span\').innerText=\'关注动态\'">Following</button></div>'
+      const post = (id) => `<article data-testid="tweet"><a href="/Dev_1/status/${id}"><time datetime="2026-01-02T03:04:05Z"></time></a><span data-testid="tweetText">${handle} ${route} 第 ${id} 条</span></article>`
+      html += `<article data-testid="tweet"><a href="https://evil.example/Dev_1/status/555"><time></time></a></article>`
+      html += Array.from({ length: 12 }, (_, index) => post(100 + index)).join('')
+      html += `<div style="height:200vh"></div><script>addEventListener('scroll',()=>document.querySelector('main').insertAdjacentHTML('beforeend',${JSON.stringify(post(112))}),{once:true})</script>`
+    }
+    return new Response(html + '</main>', { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
+  })
+})
 let consent = false
 const dialogCalls = []
 const github = {
@@ -60,8 +113,19 @@ function sendFake(cb, status, payload, extra = {}) {
   process.nextTick(() => cb(res))
 }
 const originalGet = https.get
+const bookIcon = 'https://images.example.org/catalogue-icon.png'
+let bookIconRequests = 0
 https.get = function (input, options, callback) {
-  const url = new URL(String(input)); requests.push(url.href)
+  const url = new URL(String(input))
+  if (url.href === bookIcon) {
+    bookIconRequests++
+    const response = Readable.from([Buffer.from(ruleIconPng, 'base64')])
+    response.statusCode = 200
+    response.headers = { 'content-type': 'image/png' }
+    process.nextTick(() => callback(response))
+    return new EventEmitter()
+  }
+  requests.push(url.href)
   requestHeaders.push({ url: url.href, headers: options && typeof options === 'object' ? (options.headers || {}) : {} })
   const cb = typeof options === 'function' ? options : callback
   const ev = new EventEmitter()
@@ -328,7 +392,7 @@ async function until(label, read, ms = 20000) {
   await click('.fn-discovery')
   await until('discovery sidebar', () => ui('!!document.querySelector(".db-sidebar")'))
   let st = await state()
-  assert.deepEqual(st.rules.map(r => r.id), ['apple', 'github', 'play', 'red'])
+  assert.deepEqual(st.rules.map(r => r.id), ['apple'], 'a clean profile includes only App Store')
   const appleCountry = st.rules.find(r => r.id === 'apple').params?.find(p => p.name === 'country')
   assert.equal(appleCountry?.label, '国家/地区')
   assert.equal(appleCountry?.default, 'us')
@@ -342,10 +406,116 @@ async function until(label, read, ms = 20000) {
   await click('.db-new-source')
   await until('new source dialog', () => ui('!!document.querySelector(".discovery-templates")'))
   const sourceIcons = await ui('JSON.stringify([...document.querySelectorAll(".discovery-templates .db-icon")].map((el) => { const r = el.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)] }))')
-  assert.deepEqual(JSON.parse(sourceIcons), [[18, 18], [18, 18], [18, 18], [18, 18]])
+  assert.deepEqual(JSON.parse(sourceIcons), st.rules.map(() => [18, 18]))
   await shot('01a-discovery-new-source')
   await click('.modal-close')
   await until('new source dialog closed', () => ui('!document.querySelector(".discovery-templates")'))
+
+  const importFile = async (data, rejected = false, filename = 'books.json') => {
+    await ui(`(() => {
+      const input = document.querySelector('.dr-manager input[type=file]')
+      const dt = new DataTransfer()
+      const file = new File([${JSON.stringify(data)}], ${JSON.stringify(filename)}, { type: ${JSON.stringify(filename.endsWith('.fbs') ? 'application/octet-stream' : 'application/json')} })
+      dt.items.add(file)
+      input.files = dt.files
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    })()`)
+    await until('source file processed', () => ui('!!document.querySelector(".dr-import-preview, .dr-import [role=alert]")'))
+    assert.equal(await ui('!!document.querySelector(".dr-import-preview")'), !rejected, await text('.dr-import'))
+  }
+  await click('.db-nav-foot button')
+  await until('FBS import available', () => ui('document.querySelector(".dr-manager input[type=file]")?.accept.includes(".fbs")'))
+  for (const file of ['github.fbs', 'google-play.fbs', 'xiaohongshu.fbs', 'x.fbs']) {
+    const data = fs.readFileSync(path.join(__dirname, '..', 'sources', file), 'utf8')
+    const { rule } = JSON.parse(data)
+    await importFile(data, false, file)
+    assert.ok(!(await state()).rules.some(r => r.id === rule.id), 'preview is not installation')
+    await until('embedded icon in preview: ' + file, () => ui('document.querySelector(".dr-import-preview .db-icon img")?.naturalWidth > 0'))
+    await click('.dr-import-confirm')
+    await until('installed ' + file, () => ui(`!document.querySelector('.dr-import') && document.querySelector('.db-sidebar [data-source="${rule.id}"] img')?.naturalWidth > 0`))
+  }
+  assert.deepEqual((await state()).rules.map(r => r.id), ['apple', 'github', 'play', 'red', 'twitter'])
+  assert.equal(requests.length, 0, 'importing FBS files with embedded icons makes no requests')
+  console.log('PASS FBS: only App Store built in; four external files imported with embedded icons')
+
+  const postId = '1987654321098765432'
+  const postUid = `twitter:post:${postId}`
+  await click('.db-nav[title="X"]')
+  await click('.source-page-head [data-page-action=add]')
+  await until('X link format', () => ui('!!document.querySelector(".dd-format [data-source=twitter]")'))
+  await setInput('.dd-add .dd-input', `https://twitter.com/Dev_1/status/${postId}/photo/1?s=20`)
+  await click('.dd-add button[type=submit]')
+  await until('X link preview', () => ui('document.querySelector(".dd-choice")?.innerText.includes("@Dev_1")'))
+  await click('.dd-choice .btn-primary')
+  await until('X saved', () => ui('!!document.querySelector(".dd-choice .dd-tool")'))
+  await setInput('.dd-add .dd-input', `https://x.com/i/status/${postId}`)
+  await click('.dd-add button[type=submit]')
+  await until('X duplicate recognized', () => ui('document.querySelector(".dd-choice .dd-tool")?.innerText.includes("已收藏")'))
+  await click('.dd-add .modal-close')
+  await until('X local list', () => ui('!!document.querySelector(".db-row .db-open")'))
+  assert.deepEqual((await state()).items.map(x => [x.uid, x.url]), [[postUid, `https://x.com/Dev_1/status/${postId}`]])
+  await setInput('.db-search input', 'missing-account')
+  await until('X search filters locally', () => ui('!!document.querySelector(".db-empty")'))
+  await setInput('.db-search input', '@dev_1')
+  await click('.db-row .db-open')
+  await until('X original link', () => ui(`document.querySelector('.dd-foot .dd-link')?.title === 'https://x.com/Dev_1/status/${postId}'`))
+  assert.equal(requests.length, 0, 'X import, search and detail must stay offline')
+  await click('.dd-head button[aria-label="关闭详情"]')
+  await mutate({ type: 'remove', uid: postUid })
+  console.log('PASS X：链接收藏、跨域去重、本地搜索和原帖入口')
+
+  assert.equal(await ui('!!document.querySelector("[data-browser-views]")'), false)
+  consent = true
+  await click('.source-page-head .source-account-btn')
+  await until('X login modal', () => ui('!!document.querySelector(".dd-account-dialog [data-account-login]")'))
+  assert.equal(await ui('!!document.querySelector(".dd-account-dialog [data-account-field=credential]")'), false)
+  await click('.dd-account-dialog [data-account-login]')
+  await until('X signed in', () => ui('document.querySelector(".source-account-btn")?.innerText.includes("@Alice") && document.querySelectorAll("[data-browser-views] .source-categories button").length === 10'))
+  assert.deepEqual(xPages.filter(([, p]) => p !== '/favicon.ico'), [['Alice', '/i/flow/login']])
+  const xView = async (label, value) => {
+    await clickText('[data-browser-views] .source-categories button', label)
+    await until('X ' + label, async () => (await text('.db-row .db-open')).includes(value))
+  }
+  await xView('我的书签', 'Alice /i/bookmarks')
+  assert.equal(await ui('document.querySelectorAll(".db-row .db-open").length'), 12)
+  await click('.db-more')
+  await until('X next page deduped', () => ui('document.querySelectorAll(".db-row .db-open").length === 13'))
+  await click('[data-browser-views] .source-choice-menu')
+  await until('X folders', async () => (await text('.dropdown-menu')).includes('稍后阅读'))
+  assert.doesNotMatch(await text('.dropdown-menu'), /外站/)
+  await clickText('.dropdown-menu .menu-item', '稍后阅读')
+  await until('X folder posts', async () => (await text('.db-row .db-open')).includes('/i/bookmarks/42'))
+  await click('.db-row .db-actions button[aria-label="加入收藏"]')
+  await until('save X post', async () => (await state()).items.some(x => x.uid === 'twitter:post:100' && x.description.includes('/i/bookmarks/42')))
+  await xView('我的点赞', 'Alice /Alice/likes')
+  await xView('我的帖子', 'Alice /Alice 第')
+  await xView('帖子与回复', 'Alice /Alice/with_replies')
+  await xView('我的媒体', '媒体配图')
+  await xView('提及我的', 'Alice /notifications/mentions')
+  await xView('为你推荐', 'Alice /home')
+  await xView('正在关注', '关注动态')
+  await clickText('[data-browser-views] .source-categories button', '我的列表')
+  await click('[data-browser-views] .source-choice-menu')
+  await until('X lists', async () => (await text('.dropdown-menu')).includes('我的技术列表'))
+  await clickText('.dropdown-menu .menu-item', '我的技术列表')
+  await until('X list posts', async () => (await text('.db-row .db-open')).includes('/i/lists/55'))
+  await click('.source-account-add')
+  await click('.dd-account-dialog [data-account-login]')
+  await until('X second account', async () => (await text('.source-account-btn')).includes('@Bob'))
+  assert.equal(xSessions.length, 2)
+  assert.equal((await text('.db-scroller')).includes('/i/lists/55'), false)
+  await xView('我的点赞', 'Bob /Bob/likes')
+  await clickText('[data-browser-views] .source-categories button', '本地收藏')
+  await until('X local favorite survives switch', async () => (await text('.db-row .db-open')).includes('/i/bookmarks/42'))
+  for (const account of (await ui('window.desktopApi.discovery.accounts()')).accounts.filter(a => a.channel === 'twitter')) {
+    await ui(`window.desktopApi.discovery.removeAccount(${JSON.stringify(account.id)})`)
+  }
+  await until('X returns to offline mode', () => ui('!document.querySelector("[data-browser-views]")'))
+  assert.equal(dialogCalls.length, 1, 'browser consent is scoped to one source')
+  consent = false
+  assert.equal((await state()).items[0].uid, 'twitter:post:100')
+  await mutate({ type: 'remove', uid: 'twitter:post:100' })
+  console.log('PASS X：独立浏览器登录、9 个账号分类、文件夹与列表、分页、切换账号和本地收藏')
 
   await click('.db-nav[title="GitHub"]')
   await until('github page 1 rows', () => ui('document.querySelectorAll(".db-row:not(.db-row-head)").length === 2'), 15000)
@@ -504,6 +674,75 @@ async function until(label, read, ms = 20000) {
 
   await click('.db-nav-foot button')
   await until('rules manager', () => ui('!!document.querySelector(".dr-manager")'))
+  const books = { ...require('../docs/discovery-rules/books.json'), icon: bookIcon }
+  const bookRule = async () => (await state()).rules.find(rule => rule.id === books.id)
+  await importFile(JSON.stringify({ ...books, id: 'github' }), true)
+  assert.match(await text('.dr-import [role=alert]'), /预置来源/)
+  await click('.dr-import-cancel')
+  await importFile(JSON.stringify({ ...books, domain: 'github.com' }))
+  assert.equal(await ui('document.querySelector(".dr-import-confirm").disabled'), true, 'cannot add an existing domain under another ID')
+  await click('.dr-import-cancel')
+  await importFile('\uFEFF' + JSON.stringify(books))
+  assert.match(await text('.dr-import-preview'), /books\.toscrape\.com/)
+  assert.match(await text('.dr-import-preview'), /images\.example\.org/)
+  assert.equal(bookIconRequests, 0, 'an unconfirmed rule never downloads images')
+  assert.equal(await bookRule(), undefined, 'preview does not install a rule')
+  await click('.dr-import-confirm')
+  await until('import adds a source', () => ui('!!document.querySelector(".db-nav[title=\\"Books to Scrape\\"]")'))
+  assert.equal((await bookRule()).browser.item, 'article.product_pod')
+  await until('installed remote icon', () => ui('document.querySelector(".db-sidebar [data-source=books-catalogue] img")?.naturalWidth === 1'))
+  assert.equal(bookIconRequests, 1, 'header and sidebar share one download')
+  testingBooks = true
+  await click('.db-nav[title="Books to Scrape"]')
+  await until('public browser views', () => ui('document.querySelectorAll("[data-browser-views] .source-categories button").length === 3'))
+  assert.equal(bookVisits.length, 0, 'neither import nor opening the local view navigates')
+  consent = true
+  await xView('全部图书', 'Native test book')
+  assert.equal(await ui('document.querySelectorAll(".db-row .db-open").length'), 1, 'foreign links must be dropped')
+  await click('.db-row .db-actions button[aria-label="加入收藏"]')
+  const bookUid = 'books-catalogue:article:test_45'
+  await until('saved custom browser snapshot', async () => (await state()).items.some(x => x.uid === bookUid && x.snapshot && x.description === '£12'))
+  await xView('旅行', 'Travel guide')
+  testingBooks = false
+  consent = false
+  await click('.db-nav-foot button')
+  const downloaded = path.join(tmp, 'books-export.fbs')
+  let complete = false
+  let filename
+  session.defaultSession.once('will-download', (_evt, item) => {
+    filename = item.getFilename()
+    item.setSavePath(downloaded)
+    item.once('done', (_event, status) => { complete = status === 'completed' })
+  })
+  await click('.dr-rule-row:has([data-source="books-catalogue"]) .task-more')
+  await until('export menu', async () => (await text('.dropdown-menu')).includes('导出 FBS'))
+  await clickText('.dropdown-menu .menu-item', '导出 FBS')
+  await until('export completed', () => complete)
+  assert.equal(filename, `${books.id}.fbs`)
+  const exported = fs.readFileSync(downloaded, 'utf8')
+  const { iconPreview, ...portableBooks } = await bookRule()
+  assert.match(iconPreview, /^fishbone-media:\/\/discovery-icon\/[a-f0-9]{64}$/)
+  assert.equal(portableBooks.icon, bookIcon)
+  assert.deepEqual(JSON.parse(exported), { format: 'fishbone-source', schemaVersion: 1, rule: JSON.parse(JSON.stringify(portableBooks)) })
+  assert.doesNotMatch(exported, /Native test book|Travel guide|test_45|iconPreview|fishbone-media:/)
+  await mutate({ type: 'removeRule', id: books.id })
+  await until('source removed', () => ui('!document.querySelector(".dr-rule-row [data-source=books-catalogue]")'))
+  await clickText('.dr-manager .dr-bar button', '导入')
+  await until('paste source', () => ui('!!document.querySelector(".dr-import-paste")'))
+  await setInput('.dr-import-paste', exported)
+  await click('.dr-import-review')
+  await click('.dr-import-confirm')
+  await until('export reimported', bookRule)
+  assert.deepEqual(JSON.parse(JSON.stringify(await bookRule())), { ...JSON.parse(exported).rule, iconPreview })
+  assert.equal(bookIconRequests, 1, 'reinstall reuses the cached icon')
+  assert.ok((await state()).items.some(x => x.uid === bookUid))
+  await importFile(exported, false, filename)
+  assert.match(await text('.dr-import-confirm'), /确认覆盖/)
+  await click('.dr-import-cancel')
+  await mutate({ type: 'remove', uid: bookUid })
+  await mutate({ type: 'removeRule', id: books.id })
+  console.log('PASS 导入新网页源、授权浏览、收藏快照、导出文件与粘贴重建')
+
   await clickText('.dr-source', 'GitHub')
   await until('rule editor', () => ui('!!document.querySelector(".dr-editor")'))
   assert.equal(await ui('document.querySelectorAll(".dr-editor .dr-nav").length'), 0, 'top navigation row should be removed')
@@ -526,8 +765,8 @@ async function until(label, read, ms = 20000) {
   if ((await ui('document.documentElement.dataset.theme || "light"')) !== 'dark') assert.equal(await ui('getComputedStyle(document.querySelector(".dr-editor .dr-workbench-side")).backgroundColor'), 'rgb(253, 253, 253)', 'light sidebar background should match the sampled #fdfdfd')
   assert.ok(await ui('(() => { const c=getComputedStyle(document.querySelector(".dr-editor .dr-workbench-side")); return parseFloat(c.marginLeft) > 0 && parseFloat(c.marginBottom) > 0 && parseFloat(c.borderRadius) >= 10 })()'), 'sidebar should be an inset rounded card away from left and bottom edges')
   assert.ok(await ui('document.querySelectorAll(".dr-editor .dr-base-pane .form-row .field").length >= 4'), 'base info should use the add-project form-row/field layout')
-  assert.equal(await ui('getComputedStyle(document.querySelector(".dr-editor .dr-base-pane .field input")).borderRadius'), '8px')
-  assert.equal(await ui('getComputedStyle(document.querySelector(".dr-editor .dr-base-pane .field input")).padding'), '8px 12px')
+  assert.equal(await ui('getComputedStyle(document.querySelector(".dr-editor .dr-base-pane .form-row .field input")).borderRadius'), '8px')
+  assert.equal(await ui('getComputedStyle(document.querySelector(".dr-editor .dr-base-pane .form-row .field input")).padding'), '8px 12px')
   const authRequiredCheck = await ui('(() => { const input = document.querySelector(".dr-auth-editor .dr-check input[type=checkbox]"); const span = input?.parentElement?.querySelector("span"); if (!input || !span) return null; const s = getComputedStyle(input); const a = input.getBoundingClientRect(), b = span.getBoundingClientRect(); return { width: s.width, height: s.height, appearance: s.appearance, sameRow: Math.abs((a.top + a.height / 2) - (b.top + b.height / 2)) < 6, dy: Math.round((a.top + a.height / 2) - (b.top + b.height / 2)) } })()')
   assert.ok(authRequiredCheck, 'account access section exposes the required-login checkbox')
   assert.equal(authRequiredCheck.width, '16px', 'required-login checkbox uses project checkbox width')
@@ -591,6 +830,13 @@ async function until(label, read, ms = 20000) {
   await clickText('.dr-editor .dr-base-pane .dr-base-tabs button', '仓库')
   await until('base type tab selected', () => ui('document.querySelector(".dr-editor .dr-base-pane .dr-base-tabs button.active")?.innerText.trim() === "仓库"'))
   assert.ok(await ui('!!document.querySelector(".dr-editor .icon-drop")'), 'base tab should include the source icon uploader')
+  await setInput('[data-rule-icon-input]', 'http://localhost/icon.png')
+  await until('block unsafe icon', () => ui('document.querySelector("[data-rule-icon-input]").getAttribute("aria-invalid") === "true" && document.querySelector(".dr-editor .modal-actions .dr-btn.primary").disabled'))
+  await setInput('[data-rule-icon-input]', 'https://avatars.githubusercontent.com/preview.png')
+  await until('do not fetch a URL while editing', () => ui('document.querySelector("[data-rule-icon-input]").getAttribute("aria-invalid") === "false" && !document.querySelector("[data-rule-icon-preview] img")'))
+  await setInput('[data-rule-icon-input]', ruleIconPng)
+  await until('raw base64 preview', () => ui('document.querySelector("[data-rule-icon-preview] img")?.naturalWidth === 1'))
+  await click('[data-rule-icon-remove]')
   openDialogResult = { canceled: false, filePaths: [ruleIconPath] }
   await click('.dr-editor .icon-drop')
   await until('source icon picked', () => ui('!!document.querySelector(".dr-editor .icon-drop img")'))
@@ -907,6 +1153,7 @@ async function until(label, read, ms = 20000) {
   console.log('PASS GitHub 页面布局：可视化修改 / JSON 联动 / 验证保存 / 重开加载 / 重置取消 / 回退')
 
   // Custom source: refusal must not issue a request; approval allows one read and returns a real result.
+  const initialDialogCount = dialogCalls.length
   const custom = normalizeRule({ id: 'demo', name: '示例站点', type: 'repo', version: '1.0.0', enabled: true, interval: 'manual', domain: 'example.org', apiDomain: 'example.org', path: '/items/{id}', linkPatterns: ['/items/{id}'], request: { method: 'GET', path: '/items/{id}' }, sample: { data: { id: 'demo-1', title: '示例条目', author: '测试作者', metric: '7' } }, map: { title: 'data.title', author: 'data.author', metric: 'data.metric' }, parser: { root: 'data', fields: [{ key: 'id', path: 'id', type: 'string', required: true, fallback: '' }, { key: 'title', path: 'title', type: 'string', required: true, fallback: '' }, { key: 'author', path: 'author', type: 'string', required: false, fallback: '' }, { key: 'metric', path: 'metric', type: 'string', required: false, fallback: '' }] }, charts: [{ label: '条目', enabled: true, mode: 'source', limit: 20, path: '/items', request: { method: 'GET', path: '/items' }, parser: { root: 'items', sample: { items: [{ id: 'demo-1', title: '示例条目', author: '测试作者', metric: '7' }] }, fields: [{ key: 'id', path: 'id', type: 'string', required: true, fallback: '' }, { key: 'title', path: 'title', type: 'string', required: true, fallback: '' }, { key: 'author', path: 'author', type: 'string', required: false, fallback: '' }, { key: 'metric', path: 'metric', type: 'string', required: false, fallback: '' }] } }], categories: [], tabs: [{ label: '概览', kind: 'overview', enabled: true, path: '', field: '' }] })
   await mutate({ type: 'saveRule', rule: custom })
   consent = false
@@ -914,7 +1161,7 @@ async function until(label, read, ms = 20000) {
   try { await query({ source: 'demo', kind: 'list', chart: '条目' }) } catch (error) { denied = String(error.message || error) }
   assert.match(denied, /未允许|拒绝|Not allowed/i)
   assert.equal(requests.some((u) => u.includes('example.org')), false, 'denied custom host must not receive a request')
-  assert.equal(dialogCalls.length, 1)
+  assert.equal(dialogCalls.length, initialDialogCount + 1)
   consent = true
   const customResult = await query({ source: 'demo', kind: 'list', chart: '条目' })
   assert.equal(customResult.items.length, 1)
@@ -1017,20 +1264,12 @@ async function until(label, read, ms = 20000) {
   const xhsMissing = await ui("window.desktopApi.discovery.query({source:'red',kind:'list',chart:'我的收藏'}).then(() => '', (error) => error.message)")
   assert.match(xhsMissing, /需要先登录账号/)
   assert.equal(requests.some((u) => u.includes('xiaohongshu')), false)
-  const loginServer = http.createServer((_request, response) => {
-    setTimeout(() => {
-      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'set-cookie': ['a1=abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqr; Path=/; Max-Age=3600', 'web_session=login-session-value; Path=/; Max-Age=3600'] })
-      response.end('<!doctype html><meta charset="utf-8"><title>登录测试</title><p>登录测试页面</p>')
-    }, 300)
-  })
-  await new Promise(resolve => loginServer.listen(0, '127.0.0.1', resolve))
-  const loginPort = loginServer.address().port
   const xhsOriginalRule = (await state()).rules.find(r => r.id === 'red')
   assert.equal(xhsOriginalRule.recipeVersion, 4)
   assert.equal(xhsOriginalRule.auth.required, undefined, 'Xiaohongshu rule no longer requires login')
   assert.equal('requiresAccount' in xhsOriginalRule.charts.find(chart => chart.label === '推荐'), false, 'anonymous exploration makes the recommendation chart guest-capable')
-  await mutate({ type: 'saveRule', rule: { ...xhsOriginalRule, auth: { ...xhsOriginalRule.auth, loginUrl: `http://127.0.0.1:${loginPort}/login` } } })
-  await wait(600) // let the discovery:changed reload settle before opening the account dialog
+  assert.equal(xhsOriginalRule.provider, 'xiaohongshu')
+  assert.equal(xhsOriginalRule.auth.loginUrl, 'https://www.xiaohongshu.com/login')
   await click('.db-nav[title="小红书"]')
   await until('xhs guest recommendation cards', () => ui('document.querySelectorAll(".db-xhs-card").length === 2 && [...document.querySelectorAll(".db-xhs-card .db-xhs-title")].some(n => n.innerText.includes("匿名推荐：设计灵感")) && [...document.querySelectorAll(".db-xhs-card .db-xhs-title")].some(n => n.innerText.includes("匿名推荐：视频灵感"))'), 15000)
   assert.equal(await ui('!!document.querySelector(".db-error")'), false, 'signed-out source page no longer shows a login error')
@@ -1052,7 +1291,7 @@ async function until(label, read, ms = 20000) {
   await setInput('.db-search input', '设计公开')
   await click('.db-search button[type=submit]')
   await until('xhs guest search cards', () => ui('document.querySelectorAll(".db-xhs-card").length === 2 && [...document.querySelectorAll(".db-xhs-card .db-xhs-title")].some(n => n.innerText.includes("公开搜索：设计素材库")) && [...document.querySelectorAll(".db-xhs-card .db-xhs-title")].some(n => n.innerText.includes("公开搜索：视频素材库"))'), 15000)
-  await until('xhs guest cover', () => ui('(() => { const img=document.querySelector(".db-xhs-cover img"); return !!img && img.complete && img.naturalWidth > 0 })()'), 15000)
+  await until('xhs guest cover', () => ui('(() => { const img=document.querySelector(".db-xhs-cover > img"); return !!img && img.complete && img.naturalWidth > 0 })()'), 15000)
   const guestSearch = xhsRequests.find(r => r.url === 'https://bws.xiaohongshu.com/api/growth/browser/search/result')
   assert.ok(guestSearch && JSON.parse(guestSearch.body).keyword === '设计公开' && JSON.parse(guestSearch.body).xhsBrowserChannel === 'default' && JSON.parse(guestSearch.body).note_type === '0', 'guest search uses the anonymous browser gateway body with the default type')
   assert.equal(guestSearch.headers.Cookie, undefined, 'guest search does not send account cookies')
@@ -1086,15 +1325,23 @@ async function until(label, read, ms = 20000) {
   assert.ok(await ui('!!document.querySelector(".dd-account-modal [data-account-login=browser]")'), 'cookie sources offer built-in browser login')
   await wait(600)
   await shot('08d-discovery-xhs-browser-login')
+  testingNotesLogin = true
   await click('.dd-account-modal [data-account-login=browser]')
-  await until('xhs login window', () => BrowserWindow.getAllWindows().some(win => win !== main && (win.getTitle().includes('登录') || win.webContents.getURL().startsWith('http://127.0.0.1:'))), 15000)
+  // The browser can close as soon as cookies exist. Commit the simulated sign-in only after observing its window.
+  await until('xhs login window', () => notesLoginSession && BrowserWindow.getAllWindows().some(win => win !== main &&
+    win.webContents.session === notesLoginSession && win.webContents.getURL() === xhsOriginalRule.auth.loginUrl), 15000)
+  for (const [name, value] of [['a1', 'abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqr'], ['web_session', 'login-session-value']]) {
+    await notesLoginSession.cookies.set({ url: xhsOriginalRule.auth.loginUrl, name, value, secure: true, httpOnly: true })
+  }
   await until('xhs browser account saved', async () => {
     const accountsNow = await ui('window.desktopApi.discovery.accounts()')
     return accountsNow.accounts.some(account => account.channel === 'red' && account.status === 'active')
   }, 30000)
   await until('xhs account modal closed after login', () => ui('!document.querySelector(".dd-account-modal")'), 15000)
+  testingNotesLogin = false
   await until('xhs feed cards', () => ui('document.querySelectorAll(".db-xhs-card").length === 1 && document.querySelector(".db-xhs-card .db-open")?.innerText.includes("如何搭建自己的设计素材库")'), 15000)
-  await until('xhs cover thumbnail', () => ui('(() => { const img = document.querySelector(".db-xhs-cover img"); return !!img && img.complete && img.naturalWidth > 0 && img.src.startsWith("fishbone-media://discovery-icon/") })()'), 15000)
+  await until('xhs cover thumbnail', () => ui('(() => { const img = document.querySelector(".db-xhs-cover > img"); return !!img && img.complete && img.naturalWidth > 0 && img.src.startsWith("fishbone-media://discovery-icon/") })()'), 15000)
+  assert.ok(await ui('(() => { const icon = document.querySelector(".db-xhs-cover-fallback img"); return icon?.src.startsWith("data:image/") && icon.width === 56 && icon.height === 56 })()'), 'embedded source icon retains its own dimensions behind the cover')
   await until('xhs author avatar', () => ui('(() => { const img = document.querySelector(".db-xhs-author img"); return !!img && img.complete && img.naturalWidth > 0 && img.src.startsWith("fishbone-media://discovery-icon/") })()'), 15000)
   assert.equal(await ui('!!document.querySelector(".db-xhs-card .db-xhs-likes") && document.querySelector(".db-xhs-card .db-xhs-likes").innerText.includes("1.2万")'), true, 'XHS gallery card shows cover, author and likes')
   await until('xhs account chip', () => ui('document.querySelector(".source-page-head .source-account-btn")?.innerText.includes("小红书账号")'), 15000)
@@ -1220,7 +1467,7 @@ async function until(label, read, ms = 20000) {
   await setInput('.db-search input', '设计')
   await click('.db-search button[type=submit]')
   await until('xhs search result', () => ui('document.querySelectorAll(".db-xhs-card").length === 1 && document.querySelector(".db-xhs-card .db-open")?.innerText.includes("设计素材库：搜索结果")'), 15000)
-  await until('xhs search cover', () => ui('(() => { const img = document.querySelector(".db-xhs-cover img"); return !!img && img.complete && img.naturalWidth > 0 })()'), 15000)
+  await until('xhs search cover', () => ui('(() => { const img = document.querySelector(".db-xhs-cover > img"); return !!img && img.complete && img.naturalWidth > 0 })()'), 15000)
   const searchCall = xhsRequests.find(r => r.url.endsWith('/api/sns/web/v1/search/notes'))
   assert.ok(searchCall && JSON.parse(searchCall.body).keyword === '设计', 'search request carries keyword')
   assert.equal(JSON.parse(searchCall.body).note_type, '0', 'signed search carries the default type')
@@ -1276,8 +1523,24 @@ async function until(label, read, ms = 20000) {
   await click('.dd-head button[aria-label="关闭详情"]')
   await until('xhs drawer closed after stacked detail', () => ui('!document.querySelector(".dd-drawer")'), 15000)
   await mutate({ type: 'saveRule', rule: xhsOriginalRule })
-  loginServer.closeAllConnections?.()
-  await new Promise(resolve => loginServer.close(resolve))
+  await click('.db-nav-foot button')
+  await until('notes rule manager', () => ui('!!document.querySelector(".dr-manager")'))
+  const notesCopy = { ...xhsOriginalRule, id: 'notes-reader', name: '笔记副本', categories: xhsOriginalRule.categories.slice(0, 1) }
+  await importFile(JSON.stringify(notesCopy))
+  assert.match(await text('.dr-import-preview'), /bws\.xiaohongshu\.com/)
+  await click('.dr-import-confirm')
+  await click('.db-nav[title="笔记副本"]')
+  await until('imported guest notes', () => ui('document.querySelectorAll(".db-xhs-card").length === 2'))
+  assert.equal(await ui('document.querySelectorAll(".source-categories button").length'), 2)
+  assert.equal(await ui('!!document.querySelector(".source-account-chip-active")'), false, 'a new rule cannot use the primary account')
+  const guestCopy = await query({ source: notesCopy.id, kind: 'list', chart: '推荐' })
+  assert.equal(guestCopy.items[0].src, notesCopy.id)
+  assert.equal(guestCopy.items[0].card, 'note')
+  assert.match(guestCopy.items[0].uid, /^notes-reader:note:/)
+  await assert.rejects(query({ source: notesCopy.id, kind: 'list', chart: '我的收藏' }), /登录/)
+  await click('.db-nav[title="全部收藏"]')
+  await mutate({ type: 'removeRule', id: notesCopy.id })
+  console.log('PASS 小红书 JSON 副本：独立来源、频道裁剪、游客浏览和账号隔离')
   console.log('PASS 规则：三模块 / 对象不匹配拦截 / 保存回退 / 自定义域名拒绝与允许 / 小红书浏览器登录与签名在线浏览');
 
   // Settings → Integrations → Discovery rules reuses the complete rule manager and editor.
@@ -1371,6 +1634,7 @@ async function until(label, read, ms = 20000) {
   await until('settings editor closed', () => ui('!document.querySelector(".dr-editor")'))
   await click('.settings-rules-head .settings-rules-actions .dr-btn.primary')
   await until('settings new source', () => ui('!!document.querySelector(".discovery-templates")'))
+  assert.deepEqual(await ui('[...document.querySelectorAll(".discovery-templates .db-icon")].map(n => n.dataset.source)'), ['apple'], 'imported sources never become built-in templates')
   assert.ok(await ui('[...document.querySelectorAll(".discovery-templates .db-icon")].every(el => { const r = el.getBoundingClientRect(); return Math.round(r.width) === 18 && Math.round(r.height) === 18 })'))
   await shot('12-discovery-settings-new-source')
   await click('.modal-close')

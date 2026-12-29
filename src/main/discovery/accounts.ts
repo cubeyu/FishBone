@@ -55,7 +55,7 @@ function text(value: unknown, max: number, label: string): string {
 }
 
 function cleanKind(value: unknown): DiscoveryAccountKind {
-  if (value !== 'cookie' && value !== 'token') throw new Error('账号类型无效')
+  if (value !== 'cookie' && value !== 'token' && value !== 'browser') throw new Error('账号类型无效')
   return value
 }
 
@@ -226,7 +226,7 @@ export class DiscoveryAccountStore {
     if (!sealed) return null
     try {
       const raw = JSON.parse(this.unseal(sealed)) as DiscoveryAccountSecret
-      if ((raw.kind !== 'cookie' && raw.kind !== 'token') || typeof raw.value !== 'string' || !raw.value) return null
+      if ((raw.kind !== 'cookie' && raw.kind !== 'token' && raw.kind !== 'browser') || typeof raw.value !== 'string' || !raw.value) return null
       return raw
     } catch { return null }
   }

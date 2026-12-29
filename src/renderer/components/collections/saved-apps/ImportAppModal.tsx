@@ -66,6 +66,8 @@ export function ImportAppModal({ defaultCountry, countryParam, rule, query, para
   const linkInputRef = useRef<HTMLTextAreaElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const savedAppleIds = useMemo(() => new Set(saved.map((app) => app.appleId)), [saved])
+  // 收藏变更会重建规则对象；按实际配置变化刷新链接预览与搜索。
+  const ruleScope = useMemo(() => JSON.stringify([rule, params]), [rule, params])
 
   useEffect(() => {
     const input = tab === 'link' ? linkInputRef : searchInputRef
@@ -88,7 +90,7 @@ export function ImportAppModal({ defaultCountry, countryParam, rule, query, para
     const timer = window.setTimeout(() => {
       const api = window.desktopApi?.savedApps
       if (!api) { setPreviewError(t('previewFailed')); setPreviewing(false); return }
-      api.previewLinks(linkText, defaultCountry)
+      api.previewLinks(linkText, defaultCountry, rule?.id, params)
         .then((list) => {
           if (seq !== linkSeqRef.current) return
           setPreviews(list)
@@ -102,10 +104,8 @@ export function ImportAppModal({ defaultCountry, countryParam, rule, query, para
         })
     }, 300)
     return () => { linkSeqRef.current += 1; window.clearTimeout(timer) }
-  }, [linkText, defaultCountry])
+  }, [linkText, defaultCountry, ruleScope])
 
-  // 收藏变更会重建规则对象和查询函数；仅实际规则、筛选值或搜索条件变化时重搜。
-  const searchScope = useMemo(() => JSON.stringify([rule, params]), [rule, params])
   const searchTerm = searchQuery.trim()
   useEffect(() => {
     setResults(null)
@@ -149,7 +149,7 @@ export function ImportAppModal({ defaultCountry, countryParam, rule, query, para
       window.clearTimeout(timer)
       if (requestId) void window.desktopApi?.discovery?.cancel(requestId).catch(() => undefined)
     }
-  }, [tab, searchTerm, searchCountry, searchScope, composing])
+  }, [tab, searchTerm, searchCountry, ruleScope, composing])
 
   const linkStats = useMemo(() => {
     const list = previews ?? []

@@ -1,4 +1,5 @@
 import { getLocale, messages } from '../i18n'
+import type { DiscoveryChart, DiscoveryRule } from '../../shared/discovery'
 
 export const discoveryBrowserT = messages({
   discover: ['发现', 'Discover'],
@@ -20,7 +21,6 @@ export const discoveryBrowserT = messages({
   save: ['保存', 'Save'],
   cancel: ['取消', 'Cancel'],
   rules: ['规则管理', 'Manage rules'],
-  redMark: ['小红', 'RED'],
   all: ['全部', 'All'],
   app: ['应用', 'Apps'],
   repo: ['仓库', 'Repos'],
@@ -28,15 +28,14 @@ export const discoveryBrowserT = messages({
   album: ['专辑', 'Albums'],
   albumNoteCount: ['{count} 篇笔记', '{count} notes'],
   article: ['文章', 'Articles'],
-  post: ['产品', 'Products'],
+  post: ['帖子', 'Posts'],
   types: ['内容类型', 'Content type'],
   search: ['搜索名称、作者、标签或备注', 'Search name, author, tags or notes'],
   searchUpdates: ['搜索更新记录', 'Search updates'],
   searchSource: ['搜索当前来源', 'Search this source'],
-  searchXhsGuest: ['搜索小红书公开笔记', 'Search public Xiaohongshu notes'],
-  xhsGuestTitle: ['搜索小红书公开笔记', 'Search public Xiaohongshu notes'],
-  xhsGuestHint: ['未登录可查看推荐流和公开搜索；收藏、点赞和专辑需登录后查看。', 'The recommended feed and public search are available without an account. Sign in to see saved notes, likes and albums.'],
-  searchRepos: ['搜索 GitHub 仓库', 'Search GitHub repositories'],
+  searchGuest: ['搜索{source}公开笔记', 'Search public {source} notes'],
+  guestHint: ['未登录可查看推荐流和公开搜索；收藏、点赞和专辑需登录后查看。', 'The recommended feed and public search are available without an account. Sign in to see saved notes, likes and albums.'],
+  searchRepos: ['搜索仓库', 'Search repositories'],
   searchOnline: ['搜索', 'Search'],
   invalidParam: ['「{name}」的值无效', 'Invalid value for {name}'],
   searchLocal: ['搜索已收藏内容', 'Search saved items'],
@@ -96,7 +95,6 @@ export const discoveryBrowserT = messages({
   categories: ['全部分类', 'All categories'],
   fetch: ['在线获取', 'Load online'],
   offline: ['返回收藏', 'Back to saved'],
-  publicRepos: ['GitHub 公开仓库', 'Public GitHub repositories'],
   fetched: ['已加载 {count} 条', '{count} loaded'],
   cached: ['来自缓存', 'Cached'],
   stale: ['联网失败，显示上次获取的结果', 'Offline. Showing previous results.'],
@@ -157,22 +155,23 @@ export const discoveryBrowserT = messages({
   accountAccessRequired: ['必须登录后才能查询此来源', 'Require an account for this source'],
   accountAccessRequiredHint: ['勾选后，未添加并选中有效账号时，整个来源不会发起查询；只有部分账号模块需要登录时不用勾选（由各模块的 requiresAccount 控制）。', 'When checked, the whole source stops querying without an active account. Leave it off when only some account modules need sign-in (controlled by each module’s requiresAccount).'],
   accountModules: ['账号模块', 'Account modules'],
+  browserSignIn: ['登录 {domain}', 'Sign in to {domain}'],
+  browserSession: ['独立浏览器会话', 'Isolated browser session'],
+  browserSessionHint: ['登录由 {domain} 处理。移除账号会清除本机登录状态，保留已收藏的内容。', 'Sign-in is handled by {domain}. Removing an account clears its local session and keeps saved items.'],
+  browserLoginOrigin: ['登录地址必须使用 https://{domain}。', 'The sign-in URL must use https://{domain}.'],
+  browserLoadedSearch: ['搜索已加载的内容', 'Search loaded items'],
+  browserEmpty: ['这个分类暂无内容', 'No items in this view'],
+  browserNoCollections: ['暂无可选列表', 'No lists available'],
   accountSwitch: ['切换账号', 'Switch account'],
   accountConfig: ['账号配置', 'Account settings'],
   accountConfigHint: ['添加或切换账号；保存后可在账号下拉中使用账号模块。', 'Add or switch accounts; account modules appear in the account menu after saving.'],
 })
 
-// Preserve custom labels and always send the original rule values to the API.
-export function discoveryLabel(source: string, label: string): string {
-  if (getLocale() === 'en') {
-    if (source === 'red' && label === '小红书') return 'RedNote'
-    if (source === 'github' && label === '热门仓库') return 'Popular'
-    if (source === 'github' && label === '最近更新') return 'Recently updated'
-    if (source === 'github' && label === '我的 Star') return 'My stars'
-    if (source === 'github' && label === '我的项目') return 'My repos'
-    if (source === 'red' && label === '我的收藏') return 'My saved'
-    if (source === 'red' && label === '我的点赞') return 'My likes'
-    if (source === 'red' && label === '我的专辑') return 'My albums'
-  }
-  return label
+export function discoveryName(rule: DiscoveryRule): string {
+  return getLocale() === 'en' && rule.nameEn ? rule.nameEn : rule.name
+}
+
+// Preserve original labels for requests and storage. Only the presentation changes.
+export function discoveryChartLabel(_rule: DiscoveryRule, chart: DiscoveryChart): string {
+  return getLocale() === 'en' && chart.labelEn ? chart.labelEn : chart.label
 }

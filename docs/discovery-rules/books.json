@@ -1,0 +1,27 @@
+{
+  "id": "books-catalogue",
+  "name": "Books to Scrape",
+  "type": "article",
+  "domain": "books.toscrape.com",
+  "version": "1.0.0",
+  "enabled": true,
+  "interval": "manual",
+  "linkPatterns": ["/catalogue/{id}/index.html"],
+  "request": { "method": "GET", "path": "/catalogue/{id}/index.html" },
+  "map": { "title": "title", "description": "description" },
+  "sample": { "id": "a-light-in-the-attic_1000", "title": "A Light in the Attic", "description": "£51.77" },
+  "browser": {
+    "version": 1,
+    "root": "section",
+    "item": "article.product_pod",
+    "link": "h3 a",
+    "title": "h3 a",
+    "description": ".price_color",
+    "pagination": "none"
+  },
+  "charts": [
+    { "label": "全部图书", "labelEn": "All books", "path": "/" },
+    { "label": "旅行", "labelEn": "Travel", "path": "/catalogue/category/books/travel_2/index.html" }
+  ],
+  "tabs": [{ "label": "概览", "kind": "overview" }]
+}

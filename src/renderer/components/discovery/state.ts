@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DiscoveryAccountInput, DiscoveryAccountState, DiscoveryAction, DiscoveryItem, DiscoveryLoginInput, DiscoveryParamValues, DiscoveryQuery, DiscoveryState, DiscoveryView } from '../../../shared/discovery'
+import { isAppStoreRule } from '../../../shared/discovery'
 import { discoveryParamDefaults } from '../../../shared/discovery-params'
 import { clearSavedAppsCountryPreference, savedAppsCountryParam, savedAppsRuleCountry } from '../collections/saved-apps/store'
 import { rememberedParams, saveParamPreferences } from './paramPreferences'
+import { isStoreApp, matchesSource, storeRule } from './sourceIdentity'
 import { discoveryT as t } from '../../messages/discovery'
 import { toast } from '../common/Toast'
 
@@ -71,7 +73,7 @@ export function useDiscovery(active: boolean) {
         const rule = next.rules.find(r => r.id === id)
         if (rule) {
           saveParamPreferences(rule)
-          if (id === 'apple' && !savedAppsCountryParam(rule)?.persist) clearSavedAppsCountryPreference()
+          if (isAppStoreRule(rule) && !savedAppsCountryParam(rule)?.persist) clearSavedAppsCountryPreference(rule.id)
         }
       }
       if (sequence === generation.current) setState(next)
@@ -103,22 +105,24 @@ export function useDiscovery(active: boolean) {
     if (!params && rule?.params?.length) {
       const visible = rule.page?.toolbar.includes('params') ?? true
       params = rule.id === source?.id ? paramValues : visible ? rememberedParams(rule) : {}
-      if (visible && rule.id === 'apple' && savedAppsCountryParam(rule)) params = { ...params, country: savedAppsRuleCountry(rule) }
+      if (visible && isAppStoreRule(rule) && savedAppsCountryParam(rule)) params = { ...params, country: savedAppsRuleCountry(rule) }
     }
     try { return await api().query({ ...request, params }) }
     catch (e) { throw new Error(describeError(e)) }
   }, [state.rules, source, paramValues])
 
   async function refreshItem(item: DiscoveryItem) {
-    if (item.linkOnly) throw new Error(t('skipped'))
+    if (item.linkOnly || item.snapshot) throw new Error(t('skipped'))
     if (item.appleSavedId) {
-      const detail = await window.desktopApi?.savedApps.refresh(item.appleSavedId)
+      const rule = storeRule(state.rules, isAppStoreRule(source) ? source?.id : item.src)
+      const params = rule && rule.page?.toolbar.includes('params') ? (source?.id === rule.id ? paramValues : rememberedParams(rule)) : undefined
+      const detail = await window.desktopApi?.savedApps.refresh(item.appleSavedId, undefined, rule?.id, params)
       if (!detail || detail.syncError) throw new Error(detail?.syncError || t('failed'))
       await reload(); return
     }
     const result = await query({ source:item.src, kind:'lookup', url:item.url, force:true })
     const next = result.items.find(x => x.uid === item.uid)
-    if (!next || next.linkOnly) throw new Error(t('incorrectItem'))
+    if (!next || next.linkOnly || next.snapshot) throw new Error(t('incorrectItem'))
     const existing = await api().state()
     if (!existing.items.some(x => x.uid === item.uid)) return
     await mutate({type:'save', item:next})
@@ -130,7 +134,10 @@ export function useDiscovery(active: boolean) {
     }
     const enabled = new Set(state.rules.filter(r => r.enabled).map(r => r.id))
     const ids = view.kind === 'group' ? view.id : null
-    const list = state.items.filter(x => x.subscribed && !x.linkOnly && x.raw?.guest !== true && enabled.has(x.src) && (!ids || x.groupIds?.includes(ids)) && (view.kind !== 'source' || view.id === x.src))
+    const store = storeRule(state.rules)
+    const list = state.items.filter(x => x.subscribed && !x.linkOnly && !x.snapshot && x.raw?.guest !== true
+      && (enabled.has(x.src) || (store && isStoreApp(x))) && (!ids || x.groupIds?.includes(ids))
+      && (view.kind !== 'source' || (source && matchesSource(x, source))))
     if (!list.length) { await reload(); toast(t('empty')); return }
     let count = 0
     for (const x of list) {

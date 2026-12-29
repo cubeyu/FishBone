@@ -4,11 +4,13 @@ import {
   IconPencil, IconPlus, IconTrash, IconX,
 } from '@tabler/icons-react'
 import type { DiscoveryGroup, DiscoveryMutate, DiscoveryState, DiscoveryView } from '../../../shared/discovery'
-import { discoveryBrowserT as t, discoveryLabel } from '../../messages/discoveryBrowser'
+import { isAppStoreRule } from '../../../shared/discovery'
+import { discoveryBrowserT as t, discoveryName } from '../../messages/discoveryBrowser'
 import { useLocale } from '../../use-locale'
 import { Dropdown } from '../common/Dropdown'
 import { DiscoveryIcon } from './DiscoveryIcon'
 import { DiscoveryMark } from './DiscoveryMark'
+import { isStoreApp } from './sourceIdentity'
 import './browser.css'
 
 const colors = ['#6a68c6', '#df9053', '#3c94c4', '#168962', '#c64b70']
@@ -61,7 +63,9 @@ export function DiscoverySidebar({ state, view, onView, onNewRule, mutate }: Sid
   const sources = new Map<string, number>()
   const groups = new Map<string, number>()
   const saved = new Set(state.items.map(item => item.uid))
+  let savedApps = 0
   for (const item of state.items) {
+    if (isStoreApp(item)) savedApps++
     sources.set(item.src, (sources.get(item.src) ?? 0) + 1)
     for (const id of item.groupIds ?? []) groups.set(id, (groups.get(id) ?? 0) + 1)
   }
@@ -90,7 +94,7 @@ export function DiscoverySidebar({ state, view, onView, onNewRule, mutate }: Sid
         {nav('updates', t('updates'), <IconClock size={17} />, unread)}
         {nav('watching', t('watching'), <IconBell size={17} />, state.items.filter(item => item.subscribed).length)}
         <h3>{t('sources')}</h3>
-        {state.rules.filter(rule => rule.enabled).map(rule => nav('source', discoveryLabel(rule.id, rule.name), <DiscoveryIcon source={rule.id} icon={rule.icon} />, sources.get(rule.id), rule.id))}
+        {state.rules.filter(rule => rule.enabled).map(rule => nav('source', discoveryName(rule), <DiscoveryIcon source={rule.id} rule={rule} />, isAppStoreRule(rule) ? savedApps : sources.get(rule.id), rule.id))}
         <button type="button" className="db-nav db-new-source" onClick={onNewRule}><IconPlus size={16} />{t('newSource')}</button>
         <h3>{t('myGroups')}
           <button type="button" className="db-icon-btn" title={t('newGroup')} aria-label={t('newGroup')}

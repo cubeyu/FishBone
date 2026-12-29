@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { IconAdjustmentsHorizontal, IconChevronDown, IconLayoutGrid, IconLayoutList, IconPlus } from '@tabler/icons-react'
 import type { DiscoveryFilterControl, DiscoveryPage, DiscoveryPageTool, DiscoveryRule } from '../../../shared/discovery'
-import { discoveryBrowserT as t, discoveryLabel } from '../../messages/discoveryBrowser'
+import { discoveryBrowserT as t, discoveryName } from '../../messages/discoveryBrowser'
 import { Dropdown } from '../common/Dropdown'
 import { DiscoveryIcon } from './DiscoveryIcon'
 import './source-page.css'
@@ -15,10 +15,10 @@ interface HeaderProps {
 }
 
 export function SourcePageHeader({ rule, page, onEdit, onAdd, addLabel, accountControl, controls }: HeaderProps) {
-  const title = discoveryLabel(rule.id, rule.name)
+  const title = discoveryName(rule)
   return <header className="source-page-head sa-page-head db-header" data-page-source={rule.id}>
     <h1 className="sa-page-title db-title">
-      <DiscoveryIcon source={rule.id} icon={rule.icon} size={24} />
+      <DiscoveryIcon source={rule.id} rule={rule} size={24} />
       <span className="db-clip" title={title}>{title}</span>
     </h1>
     <div className="sa-page-actions source-actions">

@@ -1,0 +1,956 @@
+{
+  "format": "fishbone-source",
+  "schemaVersion": 1,
+  "rule": {
+    "id": "github",
+    "name": "GitHub",
+    "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSIjZmZmZmZmIiBzdHJva2U9Im5vbmUiPjxyZWN0IHg9IjAiIHk9IjAiIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgcng9IjUiIGZpbGw9IiMyNDI5MmYiIHN0cm9rZT0ibm9uZSIvPjxwYXRoIGQ9Ik01LjMxNSAyLjFjLjc5MSAtLjExMyAxLjkgLjE0NSAzLjMzMyAuOTY2bC4yNzIgLjE2MWwuMTYgLjFsLjM5NyAtLjA4M2ExMy4zIDEzLjMgMCAwIDEgNC41OSAtLjA4bC40NTYgLjA4bC4zOTYgLjA4M2wuMTYxIC0uMWMxLjM4NSAtLjg0IDIuNDg3IC0xLjE3IDMuMzIyIC0xLjE0OGwuMTY0IC4wMDhsLjE0NyAuMDE3bC4wNzYgLjAxNGwuMDUgLjAxMWwuMTQ0IC4wNDdhMSAxIDAgMCAxIC41MyAuNTE0YTUuMiA1LjIgMCAwIDEgLjM5NyAyLjkxbC0uMDQ3IC4yNjdsLS4wNDYgLjE5NmwuMTIzIC4xNjNjLjU3NCAuNzk1IC45MyAxLjcyOCAxLjAzIDIuNzA3bC4wMjMgLjI5NWwuMDA3IC4yNzJjMCAzLjg1NSAtMS42NTkgNS44ODMgLTQuNjQ0IDYuNjhsLS4yNDUgLjA2MWwtLjEzMiAuMDI5bC4wMTQgLjE2MWwuMDA4IC4xNTdsLjAwNCAuMzY1bC0uMDAyIC4yMTNsLS4wMDMgMy44MzRhMSAxIDAgMCAxIC0uODgzIC45OTNsLS4xMTcgLjAwN2gtNmExIDEgMCAwIDEgLS45OTMgLS44ODNsLS4wMDcgLS4xMTd2LS43MzRjLTEuODE4IC4yNiAtMy4wMyAtLjQyNCAtNC4xMSAtMS44NzhsLS41MzUgLS43NjZjLS4yOCAtLjM5NiAtLjQ1NSAtLjU3OSAtLjU4OSAtLjY0NGwtLjA0OCAtLjAxOWExIDEgMCAwIDEgLjU2NCAtMS45MThjLjY0MiAuMTg4IDEuMDc0IC41NjggMS41NyAxLjIzOWwuNTM4IC43NjljLjc2IDEuMDc5IDEuMzYgMS40NTkgMi42MDkgMS4xOTFsLjAwMSAtLjY3OGwtLjAxOCAtLjE2OGE1LjAzIDUuMDMgMCAwIDEgLS4wMjEgLS44MjRsLjAxNyAtLjE4NWwuMDE5IC0uMTJsLS4xMDggLS4wMjRjLTIuOTc2IC0uNzEgLTQuNzAzIC0yLjU3MyAtNC44NzUgLTYuMTM5bC0uMDEgLS4zMWwtLjAwNCAtLjI5MmE1LjYgNS42IDAgMCAxIC45MDggLTMuMDUxbC4xNTIgLS4yMjJsLjEyMiAtLjE2M2wtLjA0NSAtLjE5NmE1LjIgNS4yIDAgMCAxIC4xNDUgLTIuNjQybC4xIC0uMjgybC4xMDYgLS4yNTNhMSAxIDAgMCAxIC41MjkgLS41MTRsLjE0NCAtLjA0N2wuMTU0IC0uMDN6Ij48L3BhdGg+PC9zdmc+",
+    "type": "repo",
+    "domain": "github.com",
+    "version": "1.0.0",
+    "interval": "manual",
+    "enabled": true,
+    "recipeVersion": 3,
+    "path": "/{owner}/{repo}",
+    "apiDomain": "api.github.com",
+    "request": {
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}",
+      "headers": {},
+      "query": {},
+      "body": {},
+      "auth": "none",
+      "credential": "",
+      "pagination": {
+        "kind": "none",
+        "pageKey": "page",
+        "sizeKey": "limit",
+        "size": 20,
+        "nextPath": ""
+      },
+      "dependsOn": ""
+    },
+    "linkPatterns": [
+      "/{owner}/{repo}"
+    ],
+    "searchRequest": {
+      "method": "GET",
+      "path": "/search/repositories",
+      "headers": {},
+      "query": {
+        "q": "{keyword}",
+        "page": "{page}",
+        "per_page": "{limit}"
+      },
+      "body": {},
+      "auth": "none",
+      "credential": "",
+      "pagination": {
+        "kind": "link",
+        "pageKey": "page",
+        "sizeKey": "per_page",
+        "size": 12,
+        "nextPath": ""
+      },
+      "dependsOn": ""
+    },
+    "charts": [
+      {
+        "label": "热门仓库",
+        "enabled": true,
+        "parser": {
+          "root": "items",
+          "fields": [
+            {
+              "key": "id",
+              "type": "string",
+              "path": "id",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "title",
+              "type": "string",
+              "path": "full_name",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "author",
+              "type": "string",
+              "path": "owner.login",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "metric",
+              "type": "number",
+              "path": "stargazers_count",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "lang",
+              "type": "string",
+              "path": "language",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "description",
+              "type": "string",
+              "path": "description",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "url",
+              "type": "string",
+              "path": "html_url",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "forks",
+              "type": "number",
+              "path": "forks_count",
+              "required": false,
+              "fallback": ""
+            }
+          ],
+          "dedupeKey": "id"
+        },
+        "request": {
+          "method": "GET",
+          "path": "/search/repositories",
+          "headers": {},
+          "query": {
+            "q": "stars:>10000",
+            "sort": "stars",
+            "order": "desc",
+            "page": "{page}",
+            "per_page": "{limit}"
+          },
+          "body": {},
+          "auth": "none",
+          "credential": "",
+          "pagination": {
+            "kind": "link",
+            "pageKey": "page",
+            "sizeKey": "per_page",
+            "size": 12,
+            "nextPath": ""
+          },
+          "dependsOn": ""
+        },
+        "chartKey": "trending",
+        "labelEn": "Popular",
+        "mode": "metric",
+        "limit": 100,
+        "path": "/search/repositories"
+      },
+      {
+        "label": "最近更新",
+        "enabled": true,
+        "parser": {
+          "root": "items",
+          "fields": [
+            {
+              "key": "id",
+              "type": "string",
+              "path": "id",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "title",
+              "type": "string",
+              "path": "full_name",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "author",
+              "type": "string",
+              "path": "owner.login",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "metric",
+              "type": "number",
+              "path": "stargazers_count",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "lang",
+              "type": "string",
+              "path": "language",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "description",
+              "type": "string",
+              "path": "description",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "url",
+              "type": "string",
+              "path": "html_url",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "forks",
+              "type": "number",
+              "path": "forks_count",
+              "required": false,
+              "fallback": ""
+            }
+          ],
+          "dedupeKey": "id"
+        },
+        "request": {
+          "method": "GET",
+          "path": "/search/repositories",
+          "headers": {},
+          "query": {
+            "q": "stars:>100",
+            "sort": "updated",
+            "order": "desc",
+            "page": "{page}",
+            "per_page": "{limit}"
+          },
+          "body": {},
+          "auth": "none",
+          "credential": "",
+          "pagination": {
+            "kind": "link",
+            "pageKey": "page",
+            "sizeKey": "per_page",
+            "size": 12,
+            "nextPath": ""
+          },
+          "dependsOn": ""
+        },
+        "chartKey": "recent",
+        "labelEn": "Recently updated",
+        "mode": "recent",
+        "limit": 100,
+        "path": "/search/repositories"
+      },
+      {
+        "label": "我的 Star",
+        "enabled": true,
+        "parser": {
+          "root": "$",
+          "fields": [
+            {
+              "key": "id",
+              "type": "string",
+              "path": "id",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "title",
+              "type": "string",
+              "path": "full_name",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "author",
+              "type": "string",
+              "path": "owner.login",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "metric",
+              "type": "number",
+              "path": "stargazers_count",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "lang",
+              "type": "string",
+              "path": "language",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "description",
+              "type": "string",
+              "path": "description",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "url",
+              "type": "string",
+              "path": "html_url",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "forks",
+              "type": "number",
+              "path": "forks_count",
+              "required": false,
+              "fallback": ""
+            }
+          ],
+          "dedupeKey": "id",
+          "sample": [
+            {
+              "id": 1296269,
+              "name": "Hello-World",
+              "full_name": "octocat/Hello-World",
+              "owner": {
+                "login": "octocat"
+              },
+              "stargazers_count": 4093,
+              "forks_count": 8141,
+              "description": "My first repository on GitHub!",
+              "language": null,
+              "html_url": "https://github.com/octocat/Hello-World"
+            }
+          ]
+        },
+        "request": {
+          "method": "GET",
+          "path": "/user/starred",
+          "headers": {},
+          "query": {
+            "sort": "updated",
+            "direction": "desc",
+            "page": "{page}",
+            "per_page": "{limit}"
+          },
+          "body": {},
+          "auth": "none",
+          "credential": "",
+          "pagination": {
+            "kind": "link",
+            "pageKey": "page",
+            "sizeKey": "per_page",
+            "size": 12,
+            "nextPath": ""
+          },
+          "dependsOn": ""
+        },
+        "chartKey": "stars",
+        "labelEn": "My stars",
+        "mode": "recent",
+        "limit": 100,
+        "path": "/user/starred",
+        "requiresAccount": true
+      },
+      {
+        "label": "我的项目",
+        "enabled": true,
+        "parser": {
+          "root": "$",
+          "fields": [
+            {
+              "key": "id",
+              "type": "string",
+              "path": "id",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "title",
+              "type": "string",
+              "path": "full_name",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "author",
+              "type": "string",
+              "path": "owner.login",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "metric",
+              "type": "number",
+              "path": "stargazers_count",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "lang",
+              "type": "string",
+              "path": "language",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "description",
+              "type": "string",
+              "path": "description",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "url",
+              "type": "string",
+              "path": "html_url",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "forks",
+              "type": "number",
+              "path": "forks_count",
+              "required": false,
+              "fallback": ""
+            }
+          ],
+          "dedupeKey": "id",
+          "sample": [
+            {
+              "id": 1296269,
+              "name": "Hello-World",
+              "full_name": "octocat/Hello-World",
+              "owner": {
+                "login": "octocat"
+              },
+              "stargazers_count": 4093,
+              "forks_count": 8141,
+              "description": "My first repository on GitHub!",
+              "language": null,
+              "html_url": "https://github.com/octocat/Hello-World"
+            }
+          ]
+        },
+        "request": {
+          "method": "GET",
+          "path": "/user/repos",
+          "headers": {},
+          "query": {
+            "affiliation": "owner",
+            "visibility": "all",
+            "sort": "updated",
+            "direction": "desc",
+            "page": "{page}",
+            "per_page": "{limit}"
+          },
+          "body": {},
+          "auth": "none",
+          "credential": "",
+          "pagination": {
+            "kind": "link",
+            "pageKey": "page",
+            "sizeKey": "per_page",
+            "size": 12,
+            "nextPath": ""
+          },
+          "dependsOn": ""
+        },
+        "chartKey": "repos",
+        "labelEn": "My repos",
+        "mode": "recent",
+        "limit": 100,
+        "path": "/user/repos",
+        "requiresAccount": true
+      }
+    ],
+    "categories": [
+      {
+        "label": "TypeScript",
+        "enabled": true,
+        "kind": "filter",
+        "field": "lang",
+        "value": "TypeScript",
+        "param": "TypeScript",
+        "chart": "热门仓库"
+      },
+      {
+        "label": "JavaScript",
+        "enabled": true,
+        "kind": "filter",
+        "field": "lang",
+        "value": "JavaScript",
+        "param": "JavaScript",
+        "chart": "热门仓库"
+      },
+      {
+        "label": "Swift",
+        "enabled": true,
+        "kind": "filter",
+        "field": "lang",
+        "value": "Swift",
+        "param": "Swift",
+        "chart": "热门仓库"
+      },
+      {
+        "label": "Rust",
+        "enabled": true,
+        "kind": "filter",
+        "field": "lang",
+        "value": "Rust",
+        "param": "Rust",
+        "chart": "热门仓库"
+      },
+      {
+        "label": "Python",
+        "enabled": true,
+        "kind": "filter",
+        "field": "lang",
+        "value": "Python",
+        "param": "Python",
+        "chart": "热门仓库"
+      },
+      {
+        "label": "Go",
+        "enabled": true,
+        "kind": "filter",
+        "field": "lang",
+        "value": "Go",
+        "param": "Go",
+        "chart": "热门仓库"
+      },
+      {
+        "label": "TypeScript",
+        "enabled": true,
+        "kind": "filter",
+        "field": "lang",
+        "value": "TypeScript",
+        "param": "TypeScript",
+        "chart": "最近更新"
+      },
+      {
+        "label": "JavaScript",
+        "enabled": true,
+        "kind": "filter",
+        "field": "lang",
+        "value": "JavaScript",
+        "param": "JavaScript",
+        "chart": "最近更新"
+      },
+      {
+        "label": "Swift",
+        "enabled": true,
+        "kind": "filter",
+        "field": "lang",
+        "value": "Swift",
+        "param": "Swift",
+        "chart": "最近更新"
+      },
+      {
+        "label": "Rust",
+        "enabled": true,
+        "kind": "filter",
+        "field": "lang",
+        "value": "Rust",
+        "param": "Rust",
+        "chart": "最近更新"
+      },
+      {
+        "label": "Python",
+        "enabled": true,
+        "kind": "filter",
+        "field": "lang",
+        "value": "Python",
+        "param": "Python",
+        "chart": "最近更新"
+      },
+      {
+        "label": "Go",
+        "enabled": true,
+        "kind": "filter",
+        "field": "lang",
+        "value": "Go",
+        "param": "Go",
+        "chart": "最近更新"
+      }
+    ],
+    "tabs": [
+      {
+        "label": "概览",
+        "enabled": true,
+        "request": {
+          "method": "GET",
+          "path": "",
+          "headers": {},
+          "query": {},
+          "body": {},
+          "auth": "none",
+          "credential": "",
+          "pagination": {
+            "kind": "none",
+            "pageKey": "page",
+            "sizeKey": "limit",
+            "size": 20,
+            "nextPath": ""
+          },
+          "dependsOn": ""
+        },
+        "kind": "overview",
+        "field": "",
+        "path": "",
+        "when": ""
+      },
+      {
+        "label": "README",
+        "enabled": true,
+        "parser": {
+          "root": "$",
+          "fields": [
+            {
+              "key": "description",
+              "type": "string",
+              "path": "content",
+              "required": true,
+              "fallback": "",
+              "transform": "base64",
+              "argument": ""
+            }
+          ]
+        },
+        "request": {
+          "method": "GET",
+          "path": "/repos/{owner}/{repo}/readme",
+          "headers": {},
+          "query": {},
+          "body": {},
+          "auth": "none",
+          "credential": "",
+          "pagination": {
+            "kind": "none",
+            "pageKey": "page",
+            "sizeKey": "limit",
+            "size": 20,
+            "nextPath": ""
+          },
+          "dependsOn": ""
+        },
+        "kind": "readme",
+        "field": "",
+        "path": "/repos/{owner}/{repo}/readme",
+        "when": ""
+      },
+      {
+        "label": "版本发布",
+        "enabled": true,
+        "parser": {
+          "root": "$",
+          "fields": [
+            {
+              "key": "version",
+              "type": "string",
+              "path": "tag_name",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "date",
+              "type": "string",
+              "path": "published_at",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "notes",
+              "type": "string",
+              "path": "body",
+              "required": false,
+              "fallback": ""
+            }
+          ]
+        },
+        "request": {
+          "method": "GET",
+          "path": "/repos/{owner}/{repo}/releases",
+          "headers": {},
+          "query": {
+            "page": "{page}",
+            "per_page": "{limit}"
+          },
+          "body": {},
+          "auth": "none",
+          "credential": "",
+          "pagination": {
+            "kind": "link",
+            "pageKey": "page",
+            "sizeKey": "per_page",
+            "size": 12,
+            "nextPath": ""
+          },
+          "dependsOn": ""
+        },
+        "kind": "release",
+        "field": "",
+        "path": "/repos/{owner}/{repo}/releases",
+        "when": ""
+      },
+      {
+        "label": "Issues",
+        "enabled": true,
+        "parser": {
+          "root": "$",
+          "fields": [
+            {
+              "key": "id",
+              "type": "string",
+              "path": "number",
+              "required": true,
+              "fallback": "",
+              "label": "议题编号"
+            },
+            {
+              "key": "title",
+              "type": "string",
+              "path": "title",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "category",
+              "type": "string",
+              "path": "labels[0].name",
+              "required": false,
+              "fallback": "Issue"
+            },
+            {
+              "key": "count",
+              "type": "number",
+              "path": "comments",
+              "required": false,
+              "fallback": "",
+              "label": "评论数"
+            },
+            {
+              "key": "date",
+              "type": "string",
+              "path": "created_at",
+              "required": false,
+              "fallback": ""
+            }
+          ],
+          "filter": {
+            "op": "missing",
+            "path": "pull_request",
+            "value": ""
+          },
+          "dedupeKey": "id"
+        },
+        "request": {
+          "method": "GET",
+          "path": "/repos/{owner}/{repo}/issues",
+          "headers": {},
+          "query": {
+            "state": "all",
+            "page": "{page}",
+            "per_page": "{limit}"
+          },
+          "body": {},
+          "auth": "none",
+          "credential": "",
+          "pagination": {
+            "kind": "link",
+            "pageKey": "page",
+            "sizeKey": "per_page",
+            "size": 12,
+            "nextPath": ""
+          },
+          "dependsOn": ""
+        },
+        "kind": "issues",
+        "field": "",
+        "path": "/repos/{owner}/{repo}/issues",
+        "when": ""
+      }
+    ],
+    "map": {
+      "title": "full_name",
+      "author": "owner.login",
+      "metric": "stargazers_count"
+    },
+    "sample": {
+      "id": 1296269,
+      "name": "Hello-World",
+      "full_name": "octocat/Hello-World",
+      "owner": {
+        "login": "octocat"
+      },
+      "stargazers_count": 4093,
+      "forks_count": 8141,
+      "description": "My first repository on GitHub!",
+      "language": null,
+      "html_url": "https://github.com/octocat/Hello-World"
+    },
+    "parser": {
+      "root": "$",
+      "fields": [
+        {
+          "key": "id",
+          "type": "string",
+          "path": "id",
+          "required": true,
+          "fallback": ""
+        },
+        {
+          "key": "title",
+          "type": "string",
+          "path": "full_name",
+          "required": true,
+          "fallback": ""
+        },
+        {
+          "key": "author",
+          "type": "string",
+          "path": "owner.login",
+          "required": true,
+          "fallback": ""
+        },
+        {
+          "key": "metric",
+          "type": "number",
+          "path": "stargazers_count",
+          "required": true,
+          "fallback": ""
+        },
+        {
+          "key": "lang",
+          "type": "string",
+          "path": "language",
+          "required": false,
+          "fallback": ""
+        },
+        {
+          "key": "description",
+          "type": "string",
+          "path": "description",
+          "required": false,
+          "fallback": ""
+        },
+        {
+          "key": "url",
+          "type": "string",
+          "path": "html_url",
+          "required": false,
+          "fallback": ""
+        },
+        {
+          "key": "forks",
+          "type": "number",
+          "path": "forks_count",
+          "required": false,
+          "fallback": ""
+        }
+      ]
+    },
+    "page": {
+      "actions": [
+        "configure",
+        "add"
+      ],
+      "toolbar": [
+        "charts",
+        "categories",
+        "search",
+        "status",
+        "refresh",
+        "filter",
+        "sort",
+        "layout"
+      ],
+      "blocks": [
+        {
+          "kind": "filter",
+          "filter": {
+            "id": "view",
+            "widget": "view"
+          }
+        },
+        {
+          "kind": "filter",
+          "filter": {
+            "id": "category",
+            "widget": "category",
+            "control": "select",
+            "zone": "toolbar"
+          }
+        },
+        {
+          "kind": "filter",
+          "filter": {
+            "id": "search",
+            "widget": "search"
+          }
+        },
+        {
+          "kind": "utility",
+          "tool": "status"
+        },
+        {
+          "kind": "utility",
+          "tool": "refresh"
+        },
+        {
+          "kind": "filter",
+          "filter": {
+            "id": "local",
+            "widget": "local"
+          }
+        },
+        {
+          "kind": "utility",
+          "tool": "sort"
+        },
+        {
+          "kind": "utility",
+          "tool": "layout"
+        }
+      ],
+      "categories": "menu",
+      "layout": "list",
+      "detailLayout": "tabs",
+      "columns": [
+        {
+          "field": "title"
+        },
+        {
+          "field": "category"
+        },
+        {
+          "field": "metric",
+          "label": "Star",
+          "labelEn": "Stars"
+        },
+        {
+          "field": "tags"
+        },
+        {
+          "field": "updatedAt"
+        },
+        {
+          "field": "actions"
+        }
+      ]
+    },
+    "auth": {
+      "type": "token",
+      "label": "GitHub 账号",
+      "labelEn": "GitHub account",
+      "loginUrl": "https://github.com/settings/tokens/new",
+      "capabilities": [
+        "profile",
+        "saved",
+        "following",
+        "owned",
+        "write"
+      ]
+    }
+  }
+}

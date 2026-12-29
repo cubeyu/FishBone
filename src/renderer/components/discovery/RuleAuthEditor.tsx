@@ -16,6 +16,22 @@ export function RuleAuthEditor({ rule, auth, onChange }: {
   const [domains, setDomains] = useState(auth?.cookieDomains?.join('\n') ?? '')
   const [names, setNames] = useState(auth?.cookieNames?.join(', ') ?? '')
   const [capabilities, setCapabilities] = useState(auth?.capabilities?.join(', ') ?? '')
+  if (rule.browser || auth?.type === 'browser') {
+    const origin = `https://${rule.domain.toLowerCase()}`
+    const valid = auth?.loginUrl?.startsWith(`${origin}/`) && !/[?#\\]/.test(auth.loginUrl)
+    return <div className="dr-auth-editor">
+      <div className="dr-auth-head">
+        <strong>{t('accountAccess')}</strong>
+        <span>{t(auth?.type === 'browser' ? 'browserSession' : 'accountAccessNone')}</span>
+      </div>
+      {auth?.type === 'browser' && <div className="field">
+        <label>{t('accountAccessLogin')}</label>
+        <input type="url" aria-label={t('accountAccessLogin')} aria-invalid={!valid} value={auth.loginUrl ?? ''} placeholder={`${origin}/login`}
+          onChange={event => onChange({ ...auth, loginUrl: event.target.value })} />
+        <p className={valid ? 'dr-request-hint' : 'dr-error'}>{t('browserLoginOrigin', { domain: rule.domain })}</p>
+      </div>}
+    </div>
+  }
 
   function setType(next: string) {
     if (!next) { onChange(undefined); return }

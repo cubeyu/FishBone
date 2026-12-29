@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { discoveryUid } from '../../shared/discovery'
+import { discoveryUid, isAppStoreRule, isXhsRule } from '../../shared/discovery'
+import { XHS_HOMEFEED_PATH } from '../../shared/discovery-xhs-requests'
+import { normalizeRule } from '../../shared/discovery-engine'
 import { cleanDiscoveryPage, defaultDiscoveryPage } from '../../shared/discovery-page'
 import type {
   DiscoveryAction, DiscoveryChart, DiscoveryEvent, DiscoveryGroup, DiscoveryItem, DiscoveryLog, DiscoveryResult, DiscoveryRule, DiscoveryState,
@@ -91,9 +93,12 @@ class DiscoveryRows {
     else this.memory.get(section)?.delete(id)
   }
 
-  clear(section: Section): void {
-    if (this.db) this.db.prepare('DELETE FROM db_discovery WHERE section = ?').run(section)
-    else this.memory.get(section)?.clear()
+  clear(section: Section, prefix = ''): void {
+    if (this.db) this.db.prepare('DELETE FROM db_discovery WHERE section = ? AND instr(id, ?) = 1').run(section, prefix)
+    else {
+      const entries = this.memory.get(section)
+      if (entries) for (const key of entries.keys()) if (key.startsWith(prefix)) entries.delete(key)
+    }
   }
 }
 
@@ -135,7 +140,7 @@ function withXhsChannels(rule: DiscoveryRule, preset: DiscoveryRule): DiscoveryR
 function withoutXhsHomefeedLogin(rule: DiscoveryRule): DiscoveryRule {
   let changed = false
   const charts = rule.charts.map(chart => {
-    if (!chart.requiresAccount || chart.request?.path !== '/api/sns/web/v1/homefeed') return chart
+    if (!chart.requiresAccount || chart.request?.path !== XHS_HOMEFEED_PATH) return chart
     changed = true
     const { requiresAccount: _requiresAccount, ...rest } = chart
     return rest as DiscoveryChart
@@ -210,13 +215,44 @@ function upgradeAppleRule(rule: DiscoveryRule, preset: DiscoveryRule): Discovery
 
 function effectiveRule(stored: StoredRule | null, preset?: DiscoveryRule): DiscoveryRule | undefined {
   let rule = stored?.rule ?? preset
-  if (stored?.rule && preset?.id === 'apple') rule = upgradeAppleRule(stored.rule, preset)
+  // A prior built-in may only have an on/off row. Never synthesize a missing external source.
+  if (rule && !preset && ((rule.id === 'red' && !rule.provider) || (rule.id === 'twitter' && !rule.browser && !rule.localLink))) {
+    try { rule = normalizeRule(rule) }
+    catch { rule = { ...rule, enabled: false }; stored = { ...stored!, enabled: false } }
+  }
+  if (stored?.rule && preset && isAppStoreRule(preset)) {
+    const upgraded = upgradeAppleRule(stored.rule, preset)
+    rule = { ...upgraded, provider: preset.provider, brand: preset.brand }
+  }
   else if (stored?.rule && preset?.id === 'github') rule = upgradeGithubRule(stored.rule, preset)
-  else if (stored?.rule && preset?.id === 'red') rule = upgradeRedRule(stored.rule, preset)
+  else if (stored?.rule && preset && isXhsRule(preset) && (!stored.rule.provider || (stored.rule.recipeVersion ?? 0) < 4)) {
+    const old = upgradeRedRule(stored.rule, preset)
+    const charts = old.charts.map(chart => {
+      const base = preset.charts.find(c => c.chartKey === chart.chartKey || c.path === chart.path)
+      const next = { ...chart, ...(base && base.label === chart.label && { labelEn: base.labelEn }) }
+      if (base?.defaultCategory && chart.path === XHS_HOMEFEED_PATH && chart.request?.body?.category === base.defaultCategory) {
+        return { ...next, defaultCategory: base.defaultCategory, request: { ...chart.request, body: { ...chart.request.body, category: '{category}' } } }
+      }
+      return next
+    })
+    rule = { ...old, charts, provider: preset.provider, brand: preset.brand, card: preset.card, guest: preset.guest,
+      albumPath: preset.albumPath, ...(old.name === preset.name && { nameEn: preset.nameEn }) }
+  }
+  else if (stored?.rule && preset?.browser && !stored.rule.browser && (stored.rule.recipeVersion ?? 0) < 4) {
+    const old = stored.rule
+    const page = old.page && !old.page.toolbar.includes('charts') && !old.page.blocks?.some(b => b.kind === 'filter' && b.filter.id === 'view') ? {
+      ...old.page, toolbar: ['charts' as const, ...old.page.toolbar],
+      blocks: old.page.blocks && [{ kind: 'filter' as const, filter: { id: 'view', widget: 'view' as const } }, ...old.page.blocks],
+    } : old.page
+    const charts = (old.recipeVersion ?? 0) < 3 ? preset.charts : old.charts.map(c => ({
+      ...preset.charts.find(row => row.chartKey === c.chartKey), ...c,
+    }))
+    rule = { ...old, recipeVersion: 4, auth: preset.auth, charts, page, browser: preset.browser, localLink: preset.localLink }
+  }
   if (!rule) return undefined
   // Older overrides predate params. An explicit [] is a deliberate removal.
   const params = rule.params ?? preset?.params
-  const auth = rule.auth ?? preset?.auth
+  const auth = rule.auth ?? (isXhsRule(stored?.rule) && (stored?.rule?.recipeVersion ?? 0) >= 4 ? undefined : preset?.auth)
   // Inherit the declaration, never a capability-filtered snapshot, including on rollback.
   const page = cleanDiscoveryPage(rule.page ?? preset?.page ?? defaultDiscoveryPage(rule), rule)
   return categoryMigration({ ...rule, ...(params && { params }), ...(auth && { auth }), page, enabled: stored?.enabled ?? rule.enabled })
@@ -266,10 +302,13 @@ export class DiscoveryRepository {
 
   state(presets: DiscoveryRule[], apple: DiscoveryItem[]): DiscoveryState {
     this.reconcileApple(apple)
+    const ruleState = this.ruleState(presets)
+    const browserSources = new Set(ruleState.rules.filter(rule => rule.browser).map(rule => rule.id))
     const items = [...this.rows.list('item'), ...structuredClone([...this.apple.values()])]
+    for (const item of items) if (!item.linkOnly && browserSources.has(item.src)) item.snapshot = true
     items.sort((a, b) => (b.addedAt ?? '').localeCompare(a.addedAt ?? ''))
     return {
-      ...this.ruleState(presets), items, groups: this.rows.list('group'),
+      ...ruleState, items, groups: this.rows.list('group'),
       events: this.rows.list('event').reverse(), logs: this.rows.list('log').reverse(),
     }
   }
@@ -297,7 +336,7 @@ export class DiscoveryRepository {
   }
 
   /** Manual account-module refresh starts a new paging chain and drops old cursor-page results. */
-  clearCache(): void { this.rows.clear('cache') }
+  clearCache(scope = ''): void { this.rows.clear('cache', scope) }
 
   /** Tab snapshots are kept separately from the 15-minute query cache so saved details survive offline. */
   getDetail(uid: string): DiscoverySavedDetail | null {

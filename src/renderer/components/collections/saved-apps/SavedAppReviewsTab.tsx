@@ -16,11 +16,12 @@ import {
 const LONG_REVIEW = 160
 
 /** 详情抽屉 → 评价 tab：按国家 / 排序分页读取 Apple 公开评价（每页 20 条）。 */
-export function SavedAppReviewsTab({ appleId, country, tab, params, countryLabel = countryName(country), snapshot, translateOn, onTranslatingChange }: {
+export function SavedAppReviewsTab({ appleId, country, tab, params, sourceId, countryLabel = countryName(country), snapshot, translateOn, onTranslatingChange }: {
   appleId: string
   country: string
   tab?: string
   params?: DiscoveryParamValues
+  sourceId?: string
   countryLabel?: string
   snapshot: SavedAppStorefrontSnapshot | null
   /** 翻译开关由抽屉底部栏控制；翻译中状态上报给底部按钮。 */
@@ -58,7 +59,7 @@ export function SavedAppReviewsTab({ appleId, country, tab, params, countryLabel
     setError(null)
     setLoadingMore(false)
     try {
-      const result = await api.reviews(appleId, country, { sort, offset: 0, force, tab, params })
+      const result = await api.reviews(appleId, country, { sort, offset: 0, force, tab, params, sourceId })
       if (seq !== seqRef.current) return
       setReviews(result.reviews)
       setStale(Boolean(result.stale))
@@ -70,7 +71,7 @@ export function SavedAppReviewsTab({ appleId, country, tab, params, countryLabel
     } finally {
       if (seq === seqRef.current) setLoading(false)
     }
-  }, [appleId, country, sort, tab, params])
+  }, [appleId, country, sort, tab, params, sourceId])
 
   useEffect(() => {
     setReviews([])
@@ -88,7 +89,7 @@ export function SavedAppReviewsTab({ appleId, country, tab, params, countryLabel
     setLoadingMore(true)
     setError(null)
     try {
-      const result = await api.reviews(appleId, country, { sort, offset: nextOffset, tab, params })
+      const result = await api.reviews(appleId, country, { sort, offset: nextOffset, tab, params, sourceId })
       if (seq !== seqRef.current) return
       if (result.stale) setStale(true)
       setReviews((prev) => {

@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   IconArrowBackUp, IconBraces,
   IconCheck, IconCircleCheckFilled, IconLayoutList, IconPlayerPlay, IconPlus, IconTrash,
@@ -8,11 +8,14 @@ import type {
   DiscoveryParser, DiscoveryRequest, DiscoveryRule, DiscoveryRuleFocus, DiscoveryTab, DiscoveryTabKind,
 } from '../../../shared/discovery'
 import { buildRequestPlan, matchLink, normalizeRule, parseResponse, readMapped } from '../../../shared/discovery-engine'
+import { cleanDiscoveryIcon, RULE_ICON_BYTES } from '../../../shared/discovery-icon'
 import { syncParamFilterBlocks } from '../../../shared/discovery-filters'
+import { DiscoveryTransferError, discoveryRuleConflict, importDiscoveryRule, trialDiscoveryRule } from '../../../shared/discovery-transfer'
 import {
-  defaultDiscoveryParser, discoveryPresets, discoverySample, discoveryTestVars, exampleDiscoveryUrl, testDiscoveryRule,
+  defaultDiscoveryParser, discoveryPresets, discoverySample, discoveryTestVars, exampleDiscoveryUrl,
 } from '../../../shared/discovery-presets'
 import { fieldLabel, intervalKey, intervals, ruleT as t } from '../../messages/discoveryRules'
+import { discoveryChartLabel, discoveryName } from '../../messages/discoveryBrowser'
 import { shellT } from '../../messages/shell'
 import { Select } from '../common/Select'
 import { Modal } from '../Modal'
@@ -23,10 +26,12 @@ import { RequestEditor } from './RequestEditor'
 import { OrderButtons, RulePageEditor } from './RulePageEditor'
 import { RuleParamsEditor } from './RuleParamsEditor'
 import { RuleAuthEditor } from './RuleAuthEditor'
+import { ruleSamples } from './sourceIdentity'
 import './rules.css'
 
 interface RuleEditorProps {
   rule: DiscoveryRule
+  rules: DiscoveryRule[]
   creating: boolean
   focus?: DiscoveryRuleFocus
   items: DiscoveryItem[]
@@ -37,7 +42,7 @@ interface RuleEditorProps {
 type Section = NonNullable<DiscoveryRuleFocus['section']> | 'page'
 type Layout = Exclude<Section, 'base' | 'list' | 'page'>
 type Row = DiscoveryChart | DiscoveryCategory | DiscoveryTab
-type Trial = ReturnType<typeof testDiscoveryRule>
+type Trial = ReturnType<typeof trialDiscoveryRule>
 
 const layoutText = {
   charts: { title: 'chartList', add: 'addChart', label: 'newChart', settings: 'chartSettings' },
@@ -50,7 +55,7 @@ const kinds: DiscoveryTabKind[] = [
   'body', 'article', 'comments', 'author', 'gallery', 'video', 'trend', 'text', 'fields', 'json',
 ]
 const pretty = (value: unknown) => JSON.stringify(value, null, 2)
-const reason = (e: unknown) => e instanceof SyntaxError ? t('badJson') : e instanceof Error ? e.message : t('failed')
+const reason = (e: unknown) => e instanceof DiscoveryTransferError ? t(e.code) : e instanceof SyntaxError ? t('badJson') : e instanceof Error ? e.message : t('failed')
 const fieldName = (f: DiscoveryField) => f.label || fieldLabel(f.key)
 
 function newRow(section: Layout, rows: Row[]): Row {
@@ -139,8 +144,8 @@ function Preview({ rule, section, row, sample, parser, items, item, vars, onSele
     </div>
     <div className="dr-chips" role={onPick ? 'tablist' : undefined}>
       {rule[section].map((r, i) => ({ r, i })).filter(({ r }) => shown(r)).map(({ r, i }) => onPick
-        ? <button key={i} type="button" role="tab" aria-selected={r === row} className={r === row ? 'selected' : ''} onClick={() => onPick(i)}>{r.label || t('untitled')}</button>
-        : <span key={i} className={r === row ? 'selected' : ''}>{r.label || t('untitled')}</span>)}
+        ? <button key={i} type="button" role="tab" aria-selected={r === row} className={r === row ? 'selected' : ''} onClick={() => onPick(i)}>{('mode' in r ? discoveryChartLabel(rule, r) : r.label) || t('untitled')}</button>
+        : <span key={i} className={r === row ? 'selected' : ''}>{('mode' in r ? discoveryChartLabel(rule, r) : r.label) || t('untitled')}</span>)}
     </div>
     {content}
   </div>
@@ -201,8 +206,9 @@ function RowSettings({ row, fields, onChange }: { row: Row; fields: string[]; on
   </>
 }
 
-export function RuleEditor({ rule, creating, focus, items, onClose, onSave }: RuleEditorProps) {
-  const [draft, setDraft] = useState(rule)
+export function RuleEditor({ rule, rules, creating, focus, items, onClose, onSave }: RuleEditorProps) {
+  // The signed media URL belongs only to the installed source, never the portable JSON.
+  const [draft, setDraft] = useState<DiscoveryRule>(() => ({ ...rule, iconPreview: undefined }))
   const [section, setSection] = useState<Section>(focus?.section ?? 'base')
   const [indices, setIndices] = useState<Partial<Record<Section, number>>>({ [section]: focus?.index ?? 0 })
   const [trial, setTrial] = useState<Trial | null>(null)
@@ -210,6 +216,13 @@ export function RuleEditor({ rule, creating, focus, items, onClose, onSave }: Ru
   const [error, setError] = useState('')
   const [previewId, setPreviewId] = useState('')
   const [iconDragOver, setIconDragOver] = useState(false)
+  const iconRead = useRef(0)
+  const iconInput = useMemo(() => {
+    try { return { icon: cleanDiscoveryIcon(draft.icon), invalid: false } }
+    catch { return { icon: undefined, invalid: true } }
+  }, [draft.icon])
+  const iconRule = { ...draft, icon: iconInput.icon,
+    iconPreview: draft.id === rule.id && draft.icon === rule.icon ? rule.iconPreview : undefined }
   const [requestKind, setRequestKind] = useState<'base' | 'search'>('base')
   const [rightTab, setRightTab] = useState<'info' | 'verify' | 'result'>('info')
   const [pageTab, setPageTab] = useState<'filters' | 'list'>('filters')
@@ -224,7 +237,7 @@ export function RuleEditor({ rule, creating, focus, items, onClose, onSave }: Ru
   const row = rows[index]
   const parser = !isBlock ? draft.parser ?? defaultDiscoveryParser('base', draft)
     : row?.parser ?? (row && defaultDiscoveryParser(section, draft, index))
-  const samples = useMemo(() => items.filter(i => i.src === draft.id), [items, draft.id])
+  const samples = useMemo(() => ruleSamples(draft, items), [items, draft.id, draft.provider])
   const previewItem = section === 'tabs' ? samples.find(i => i.uid === previewId) : undefined
   const sample = useMemo(() => {
     if (!isBlock) return draft.sample
@@ -281,6 +294,7 @@ export function RuleEditor({ rule, creating, focus, items, onClose, onSave }: Ru
     const list = base[target] as Row[]
     if (list.length >= 60) return
     const next = newRow(target, list)
+    if (base.browser && 'mode' in next) next.path = '/'
     if (target === 'categories' && chartLabel) (next as DiscoveryCategory).chart = chartLabel
     writeRows(target, [...list, next], list.length, base)
     selectBlock(target, list.length)
@@ -360,25 +374,32 @@ export function RuleEditor({ rule, creating, focus, items, onClose, onSave }: Ru
     } catch { /* Keep the last valid fixture while typing. */ }
   }
 
+  function changeIcon(icon?: string) {
+    iconRead.current++
+    dirty()
+    setDraft(current => ({ ...current, icon: icon || undefined, iconPreview: undefined }))
+  }
   function pickRuleIcon() {
+    const ticket = ++iconRead.current
     window.desktopApi?.dialog.pickImage().then(res => {
-      if (!res) return
+      if (!res || ticket !== iconRead.current) return
       if ('error' in res && res.error) { setError(res.error); return }
-      if ('dataUrl' in res && res.dataUrl) update({ icon: res.dataUrl })
-    }).catch(() => undefined)
+      if ('dataUrl' in res && res.dataUrl) changeIcon(res.dataUrl)
+    }).catch(() => { if (ticket === iconRead.current) setError(shellT('dropImage')) })
   }
   function dropRuleIcon(file?: File) {
     if (!file) return
+    const ticket = ++iconRead.current
     if (!file.type.startsWith('image/')) { setError(shellT('dropImage')); return }
-    if (file.size > 512 * 1024) { setError(shellT('imageTooLarge')); return }
+    if (file.size > RULE_ICON_BYTES) { setError(shellT('imageTooLarge')); return }
     const reader = new FileReader()
-    reader.onload = () => update({ icon: String(reader.result) })
-    reader.onerror = () => setError(shellT('dropImage'))
+    reader.onload = () => { if (ticket === iconRead.current) changeIcon(String(reader.result)) }
+    reader.onerror = () => { if (ticket === iconRead.current) setError(shellT('dropImage')) }
     reader.readAsDataURL(file)
   }
 
   function candidate() {
-    const next = normalizeRule(json === null ? { ...draft, sample: JSON.parse(sampleText) } : JSON.parse(json))
+    const next = json === null ? normalizeRule({ ...draft, sample: JSON.parse(sampleText) }) : importDiscoveryRule(json, [draft])
     if (!creating && next.id !== rule.id) throw new Error(t('lockedId'))
     return next
   }
@@ -401,7 +422,8 @@ export function RuleEditor({ rule, creating, focus, items, onClose, onSave }: Ru
   function navigate(target: Section | null) {
     try {
       if (target === null && json === null) {
-        setJson(pretty({ ...draft, sample: JSON.parse(sampleText) }))
+        iconRead.current++
+        setJson(pretty({ ...draft, icon: iconInput.invalid ? draft.icon : iconInput.icon, sample: JSON.parse(sampleText) }))
         return
       }
       if (json !== null && !exitJson()) return
@@ -413,17 +435,10 @@ export function RuleEditor({ rule, creating, focus, items, onClose, onSave }: Ru
 
   function buildTrial(): Trial {
     const next = candidate()
-    const result = testDiscoveryRule(next, (customLink ?? exampleDiscoveryUrl(next)).trim())
-    if (next.searchRequest?.path) buildRequestPlan(next.apiDomain, next.searchRequest, discoveryTestVars(next))
-    for (const block of [...next.charts, ...next.tabs, ...next.categories.filter(c => c.kind === 'list')]) {
-      const path = 'path' in block ? block.path : block.request?.path
-      if (!path) continue
-      try {
-        const vars = { ...variables(next, block), ...result.vars }
-        buildRequestPlan(block.apiDomain || next.apiDomain, requestFor(block), vars)
-      } catch (e) { throw new Error(`${block.label}: ${reason(e)}`) }
-    }
-    return result
+    if (creating && rules.some(r => r.id === next.id)) throw new Error(t('duplicate', { id: next.id }))
+    const conflict = discoveryRuleConflict(next, rules)
+    if (conflict) throw new Error(t(conflict.code, { id: conflict.existing.id, domain: conflict.existing.domain }))
+    return trialDiscoveryRule(next, json === null ? customLink : undefined)
   }
   function validate() {
     dirty()
@@ -432,17 +447,17 @@ export function RuleEditor({ rule, creating, focus, items, onClose, onSave }: Ru
       setRightTab('result')
     } catch (e) { setError(reason(e)) }
   }
+  const validateOnSave = section === 'base' || section === 'page' || json !== null
   async function save() {
     if (saving) return
     let ready = trial
-    // 页面布局不再单独放「运行测试」：保存时按当前规则自动校验并保存。
-    if (section === 'page') {
+    if (validateOnSave) {
       dirty()
       try { ready = buildTrial(); setTrial(ready) } catch (e) { setError(reason(e)); return }
     }
     if (!ready) return
     setSaving(true)
-    try { await onSave(creating ? { ...ready.rule, enabled: true } : ready.rule) }
+    try { await onSave(ready.rule) }
     catch (e) { setError(reason(e)) }
     finally { setSaving(false) }
   }
@@ -475,16 +490,16 @@ export function RuleEditor({ rule, creating, focus, items, onClose, onSave }: Ru
     else if (row && 'path' in row) setRow({ ...row, path: request.path, request })
   }
   const title = <div className="dr-bar dr-title">
-    <DiscoveryIcon source={draft.id} icon={draft.icon} size={18} /><h3>{t(creating ? 'newRule' : 'editRule')}</h3>
-    <span>/</span><span>{draft.name}</span>
+    <DiscoveryIcon source={draft.id} rule={iconRule} size={18} /><h3>{t(creating ? 'newRule' : 'editRule')}</h3>
+    <span>/</span><span>{discoveryName(draft)}</span>
   </div>
   const footer = <>
     <span role="status" className={error ? 'dr-error' : trial ? 'dr-success' : ''} title={error}>
       {error || t(trial ? 'passed' : 'pending')}
     </span>
     <button className="dr-btn" disabled={saving} onClick={onClose}>{t('cancel')}</button>
-    <button className="dr-btn primary" disabled={saving || (!trial && section !== 'page')} onClick={save}>
-      <IconCheck size={15} />{t(saving ? 'saving' : creating ? 'create' : 'save')}
+    <button className="dr-btn primary" disabled={saving || (!trial && !validateOnSave) || (json === null && iconInput.invalid)} onClick={save}>
+      <IconCheck size={15} />{t(saving ? 'saving' : creating ? 'saveRule' : 'save')}
     </button>
   </>
 
@@ -496,6 +511,7 @@ export function RuleEditor({ rule, creating, focus, items, onClose, onSave }: Ru
         <div className="icon-drop-row">
           <div
             className={`icon-drop${iconDragOver ? ' over' : ''}`}
+            data-rule-icon-preview
             role="button"
             tabIndex={0}
             aria-label={t('sourceIcon')}
@@ -506,12 +522,18 @@ export function RuleEditor({ rule, creating, focus, items, onClose, onSave }: Ru
             onDragLeave={() => setIconDragOver(false)}
             onDrop={e => { e.preventDefault(); setIconDragOver(false); dropRuleIcon(e.dataTransfer.files?.[0]) }}
           >
-            {draft.icon ? <img src={draft.icon} alt="" draggable={false} /> : <DiscoveryIcon source={draft.id} size={42} />}
+            <DiscoveryIcon source={draft.id} rule={iconRule} size={42} />
           </div>
-          <div className="icon-drop-hint">
-            <strong>{shellT('dropOrClick')}</strong>
-            <span>{shellT('imageFormats')}</span>
-            {draft.icon && <button type="button" className="btn-soft" onClick={e => { e.stopPropagation(); update({ icon: undefined }) }}>{shellT('removeImage')}</button>}
+          <div className="icon-drop-hint dr-icon-fields">
+            <div className="dr-bar dr-spread">
+              <strong>{shellT('dropOrClick')}</strong>
+              {draft.icon && <button type="button" data-rule-icon-remove className="btn-soft" onClick={() => changeIcon()}><IconTrash size={14} />{shellT('removeImage')}</button>}
+            </div>
+            <input className="dr-icon-input" data-rule-icon-input value={draft.icon ?? ''} spellCheck={false} autoComplete="off"
+              aria-label={t('sourceIconInput')} placeholder={t('sourceIconInput')} aria-invalid={iconInput.invalid}
+              onChange={event => changeIcon(event.currentTarget.value)} />
+            {iconInput.invalid ? <span className="dr-error" role="alert">{t('sourceIconInvalid')}</span>
+              : <span>{iconInput.icon?.startsWith('https://') && !iconRule.iconPreview ? t('sourceIconHint') : t('sourceIconFormats')}</span>}
           </div>
         </div>
       </div>
@@ -765,7 +787,9 @@ export function RuleEditor({ rule, creating, focus, items, onClose, onSave }: Ru
         <div className="dr-workbench-main">
           <div className="dr-workbench-body dr-json-body">
             <div className="dr-json-view">
-              <div className="dr-base-head"><strong>JSON</strong></div>
+              <div className="dr-base-head dr-spread"><strong>JSON</strong>
+                <button type="button" className="dr-btn small dr-json-validate" disabled={saving} onClick={validate}><IconPlayerPlay size={15} />{t('validateJson')}</button>
+              </div>
               <JsonCodeEditor ariaLabel={t('ruleJson')} value={json} onChange={next => { dirty(); setJson(next) }} />
             </div>
           </div>

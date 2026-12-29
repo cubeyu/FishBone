@@ -33,8 +33,13 @@ export interface SavedAppsState {
 const COUNTRY_KEY = 'fb.savedApps.country'
 const CHART_KEY = 'fb.savedApps.chart'
 
-function savedAppsCountryPreference(): string | null {
-  try { return localStorage.getItem(COUNTRY_KEY) } catch { return null }
+// Preserve the old standalone / built-in preference keys; imported sources get their own namespace.
+function preferenceKey(key: string, sourceId?: string): string {
+  return sourceId && sourceId !== 'apple' ? `${key}.${sourceId}` : key
+}
+
+function savedAppsCountryPreference(sourceId?: string): string | null {
+  try { return localStorage.getItem(preferenceKey(COUNTRY_KEY, sourceId)) } catch { return null }
 }
 
 export function savedAppsCountryParam(rule?: DiscoveryRule) {
@@ -44,25 +49,25 @@ export function savedAppsCountryParam(rule?: DiscoveryRule) {
 /** 榜单首帧和导入入口共用；规则缺省值不代表用户已选择，不能写回偏好。 */
 export function savedAppsRuleCountry(rule?: DiscoveryRule): string {
   const param = savedAppsCountryParam(rule)
-  if (!param?.options?.length) return state.country
-  const saved = param.persist === true ? savedAppsCountryPreference() : null
+  if (!param?.options?.length) return rule ? readCountry(rule.id) : state.country
+  const saved = param.persist === true ? savedAppsCountryPreference(rule?.id) : null
   if (saved && param.options.some(option => option.value === saved)) return saved
   return param.options.find(option => option.value === param.default)?.value ?? param.options[0].value
 }
 
-export function clearSavedAppsCountryPreference(): void {
-  try { localStorage.removeItem(COUNTRY_KEY) } catch { /* ignore */ }
+export function clearSavedAppsCountryPreference(sourceId?: string): void {
+  try { localStorage.removeItem(preferenceKey(COUNTRY_KEY, sourceId)) } catch { /* ignore */ }
 }
 
-function readCountry(): string {
-  const saved = savedAppsCountryPreference()
+function readCountry(sourceId?: string): string {
+  const saved = savedAppsCountryPreference(sourceId)
   if (saved && APP_STORE_STOREFRONTS.some((item) => item.code === saved)) return saved
   return 'us'
 }
 
-function readChart(): SavedAppChartType {
+export function savedAppsRuleChart(rule?: DiscoveryRule): SavedAppChartType {
   try {
-    const saved = localStorage.getItem(CHART_KEY)
+    const saved = localStorage.getItem(preferenceKey(CHART_KEY, rule?.id))
     if (isSavedAppChartType(saved)) return saved
   } catch { /* 同上 */ }
   return 'top-free'
@@ -76,7 +81,7 @@ let state: SavedAppsState = {
   listLoading: false,
   listError: null,
   country: readCountry(),
-  chart: readChart(),
+  chart: savedAppsRuleChart(),
   resetTick: 0,
 }
 
@@ -129,15 +134,16 @@ export function setSavedAppsTag(tag: string | null): void {
   setState({ tag })
 }
 
-export function setSavedAppsCountry(country: string): void {
-  try { localStorage.setItem(COUNTRY_KEY, country) } catch { /* ignore */ }
-  if (state.country !== country) setState({ country })
+export function setSavedAppsCountry(country: string, sourceId?: string): void {
+  const key = preferenceKey(COUNTRY_KEY, sourceId)
+  try { localStorage.setItem(key, country) } catch { /* ignore */ }
+  if (key === COUNTRY_KEY && state.country !== country) setState({ country })
 }
 
-export function setSavedAppsChart(chart: SavedAppChartType): void {
-  if (state.chart === chart) return
-  try { localStorage.setItem(CHART_KEY, chart) } catch { /* ignore */ }
-  setState({ chart })
+export function setSavedAppsChart(chart: SavedAppChartType, sourceId?: string): void {
+  const key = preferenceKey(CHART_KEY, sourceId)
+  try { localStorage.setItem(key, chart) } catch { /* ignore */ }
+  if (key === CHART_KEY && state.chart !== chart) setState({ chart })
 }
 
 export function patchSavedAppsList(patch: Partial<Pick<SavedAppsState, 'saved' | 'listLoaded' | 'listLoading' | 'listError'>>): void {

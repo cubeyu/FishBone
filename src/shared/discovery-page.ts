@@ -1,37 +1,34 @@
-import type { DiscoveryPage, DiscoveryPageBlock, DiscoveryPageTool, DiscoveryRequest, DiscoveryRule } from './discovery'
+import { hasLocalDiscoveryLinks, isAppStoreRule, isXhsRule, type DiscoveryChart, type DiscoveryPage, type DiscoveryPageBlock, type DiscoveryPageTool, type DiscoveryRequest, type DiscoveryRule } from './discovery'
+import { xhsRequestAllowed } from './discovery-xhs-requests'
 import { checkData, choice, object, reserved, text, type Dict } from './discovery-parser'
 import { applyDefaultXhsBlockLayout, blockTool, blocksFromToolbar, cleanDiscoveryBlocks, toolbarFromBlocks, withMissingParamBlocks } from './discovery-filters'
 
 const actionKinds = ['configure', 'add'] as const
 const tools = ['params', 'charts', 'categories', 'search', 'status', 'refresh', 'bulk', 'filter', 'sort', 'layout'] as const
 const commonFields = ['title', 'category', 'metric', 'rating', 'rank', 'price', 'tags', 'updatedAt', 'actions']
-const linkOnly = (rule: DiscoveryRule) => rule.id === 'play'
-const xhsMethods: Record<string, string> = {
-  '/api/sns/web/v1/search/notes': 'POST', '/api/sns/web/v2/search/notes': 'POST',
-  '/api/sns/web/v1/feed': 'POST', '/api/sns/web/v1/homefeed': 'POST', '/api/sns/web/v2/comment/page': 'GET',
-  '/api/sns/web/v2/note/collect/page': 'GET', '/api/sns/web/v1/note/like/page': 'GET',
-  '/api/sns/web/v1/board/user': 'GET', '/api/sns/web/v1/board/note': 'GET',
-}
 
 // Keep the declaration independent of current requests: adding a chart to an old rule
 // should not require another trip through the page editor.
 export function defaultDiscoveryPage(rule: DiscoveryRule): DiscoveryPage {
-  const apple = rule.id === 'apple'
+  const apple = isAppStoreRule(rule)
+  const notes = rule.card === 'note'
   const fields = apple
     ? ['rank', 'title', 'category', 'rating', 'price', 'actions']
-    : rule.id === 'red' ? ['title', 'author', 'metric', 'category', 'actions']
+    : rule.browser ? ['title', 'tags', 'updatedAt', 'actions']
+    : notes ? ['title', 'author', 'metric', 'category', 'actions']
       : ['title', 'category', 'metric', 'tags', 'updatedAt', 'actions']
   const page: DiscoveryPage = {
     actions: [...actionKinds],
-    toolbar: linkOnly(rule) ? ['search', 'sort', 'layout'] : tools.filter(tool => tool !== (apple ? 'layout' : 'bulk')),
-    categories: apple || rule.id === 'red' ? 'tabs' : 'menu',
-    layout: rule.id === 'red' ? 'grid' : 'list',
+    toolbar: rule.browser ? ['charts', 'search', 'refresh', 'sort', 'layout']
+      : hasLocalDiscoveryLinks(rule) ? ['search', 'sort', 'layout'] : tools.filter(tool => tool !== (apple ? 'layout' : 'bulk')),
+    categories: apple || notes ? 'tabs' : 'menu',
+    layout: notes ? 'grid' : 'list',
     detailLayout: 'tabs',
     columns: fields.map(field => {
       if (rule.id === 'github' && field === 'metric') return { field, label: 'Star', labelEn: 'Stars' }
-      if (rule.id === 'red' && field === 'author') return { field, label: '作者', labelEn: 'Author' }
-      if (rule.id === 'red' && field === 'metric') return { field, label: '赞', labelEn: 'Likes' }
-      if (rule.id === 'red' && field === 'category') return { field, label: '类型', labelEn: 'Type' }
+      if (notes && field === 'author') return { field, label: '作者', labelEn: 'Author' }
+      if (notes && field === 'metric') return { field, label: '赞', labelEn: 'Likes' }
+      if (notes && field === 'category') return { field, label: '类型', labelEn: 'Type' }
       return { field }
     }),
   }
@@ -115,24 +112,28 @@ export function discoveryPageFields(rule: DiscoveryRule): string[] {
 
 /** UI eligibility only. The main process still validates the resolved host, path and permissions. */
 export function discoveryPageRequest(rule: DiscoveryRule, request?: DiscoveryRequest): boolean {
-  if (rule.id === 'red') {
-    return rule.enabled && !!request?.path && xhsMethods[request.path] === request.method
-      && (!request.auth || request.auth === 'none') && !request.credential
+  if (isXhsRule(rule)) {
+    return rule.enabled && !!request && xhsRequestAllowed(request)
+      && (!request.auth || request.auth === 'none') && !request.credential && !Object.keys(request.headers ?? {}).length
   }
-  return rule.enabled && !linkOnly(rule) && !!request?.path && request.method === 'GET'
+  return rule.enabled && !hasLocalDiscoveryLinks(rule) && !!request?.path && request.method === 'GET'
     && (!request.auth || request.auth === 'none') && !request.credential
     && !Object.keys(request.headers ?? {}).length && !Object.keys(request.body ?? {}).length
     && (rule.id !== 'github' || ['none', 'link'].includes(request.pagination?.kind ?? 'none'))
 }
 
+export function discoveryChartEnabled(rule: DiscoveryRule, chart: DiscoveryChart) {
+  return rule.enabled && chart.enabled && (!!rule.browser || discoveryPageRequest(rule, chart.request))
+}
+
 /** Intersect the declaration with live capabilities. This result is for rendering, never for saving. */
 export function discoveryPage(rule: DiscoveryRule): DiscoveryPage {
   const page = cleanDiscoveryPage(rule.page, rule)
-  const apple = rule.id === 'apple'
-  const charts = page.toolbar.includes('charts') ? rule.charts.filter(c => c.enabled && discoveryPageRequest(rule, c.request)) : []
+  const apple = isAppStoreRule(rule)
+  const charts = page.toolbar.includes('charts') ? rule.charts.filter(c => discoveryChartEnabled(rule, c)) : []
   const search = page.toolbar.includes('search') && discoveryPageRequest(rule, rule.searchRequest)
   const browse = charts.length > 0 || search
-  const local = linkOnly(rule)
+  const local = hasLocalDiscoveryLinks(rule)
   const categories = rule.categories.some(c => c.enabled && (!c.chart || charts.some(chart => chart.label === c.chart))
     && (c.kind !== 'list' || (charts.length > 0 && discoveryPageRequest(rule, c.request))))
   const supported: Record<DiscoveryPageTool, boolean> = {

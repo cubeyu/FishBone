@@ -164,7 +164,7 @@ export function SavedView({ header, options, layout, layoutControl, onBrowse, co
     if (busyId) return
     setBusyId(app.id)
     try {
-      await window.desktopApi.savedApps.refresh(app.id)
+      await window.desktopApi.savedApps.refresh(app.id, undefined, options?.rule.id, options?.params)
       toast(t('refreshOneDone', { name: app.name }))
       await onListChanged()
     } catch (err) {

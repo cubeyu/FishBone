@@ -6,6 +6,7 @@
     "strict": true,
     "jsx": "react-jsx",
     "esModuleInterop": true,
+    "resolveJsonModule": true,
     "skipLibCheck": true,
     "noEmit": false,
     "rootDir": "src",

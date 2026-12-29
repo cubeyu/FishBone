@@ -11,17 +11,18 @@ import type {
 } from '../../../shared/discovery'
 import { getLocale } from '../../i18n'
 import { discoveryParamValue } from '../../../shared/discovery-params'
-import { discoveryPage, discoveryPageRequest } from '../../../shared/discovery-page'
+import { discoveryChartEnabled, discoveryPage, discoveryPageRequest } from '../../../shared/discovery-page'
 import { fieldLabel } from '../../messages/discoveryRules'
 import { SourcePageHeader, SourceCategoryControl, SourceChartControl, SourceLayoutControl } from './SourcePage'
 import { blockTool, chartKeyOf, resolveDiscoveryBlocks } from '../../../shared/discovery-filters'
 import { AppleWorkspace } from './AppleWorkspace'
 import { ParamChoice } from './ParamChoice'
 import { useLocale } from '../../use-locale'
-import { discoveryBrowserT as t, discoveryLabel } from '../../messages/discoveryBrowser'
+import { discoveryBrowserT as t, discoveryChartLabel, discoveryName } from '../../messages/discoveryBrowser'
 import { Dropdown, type DropdownItem } from '../common/Dropdown'
 import { toast } from '../common/Toast'
 import { DiscoveryIcon } from './DiscoveryIcon'
+import { isAlbumItem, matchesSource, storeRule } from './sourceIdentity'
 import type { AccountControlProps } from './AccountControl'
 import './browser.css'
 
@@ -30,8 +31,7 @@ type Sort = typeof order[number]
 const itemTypes: DiscoveryType[] = ['app', 'repo', 'note', 'post', 'article']
 type Layout = 'list' | 'grid'
 type NameOf = (src: string) => string
-
-const isAlbumItem = (item: DiscoveryItem) => item.src === 'red' && !!item.extra?.some(field => field.key === 'albumId')
+type RuleOf = (src: string) => DiscoveryRule | undefined
 
 function dayLabel(date: Date) {
   const today = new Date()
@@ -60,8 +60,8 @@ function option(key: string, label: string, checked: boolean, onSelect: () => vo
   return { key, label, title: label, checked, checkRight: true, onSelect }
 }
 
-function SourceTag({ item, name, icon }: { item: DiscoveryItem; name: string; icon?: string }) {
-  return <span className="db-source" title={name}><DiscoveryIcon source={item.src} icon={icon} size={17} /><span className="db-clip">{name}</span></span>
+function SourceTag({ item, name, rule }: { item: DiscoveryItem; name: string; rule?: DiscoveryRule }) {
+  return <span className="db-source" title={name}><DiscoveryIcon source={item.src} rule={rule} size={17} /><span className="db-clip">{name}</span></span>
 }
 
 function ItemActions({ item, saved, enabled, groups, onOpen, onRefresh, mutate }: Pick<DiscoveryBrowserProps, 'onOpen' | 'onRefresh' | 'mutate'> & {
@@ -86,7 +86,7 @@ function ItemActions({ item, saved, enabled, groups, onOpen, onRefresh, mutate }
     ? run(() => mutate({ type: 'edit', uid, patch: { subscribed: !subscribed } }))
     : run(() => mutate({ type: 'save', item }), t('saved'))
   const groupIds = saved?.groupIds ?? []
-  const noSubscription = (saved?.linkOnly || !enabled) && !subscribed
+  const noSubscription = saved?.snapshot || ((saved?.linkOnly || !enabled) && !subscribed)
   const items: DropdownItem[] = [
     { key: 'details', label: t('details'), icon: <IconEye size={15} />, onSelect: () => onOpen(item) },
     { key: 'copy', label: t('copy'), icon: <IconLink size={15} />, disabled: !item.url, onSelect: () => {
@@ -95,7 +95,7 @@ function ItemActions({ item, saved, enabled, groups, onOpen, onRefresh, mutate }
     { key: 'toggle', label, icon: <Primary size={15} />, hidden: noSubscription, disabled: busy, onSelect: toggle },
   ]
   if (saved) {
-    if (enabled && !saved.linkOnly && saved.raw?.guest !== true) items.push({ key: 'refresh', label: t('refresh'), icon: <IconRefresh size={15} />, disabled: busy,
+    if (enabled && !saved.linkOnly && !saved.snapshot && saved.raw?.guest !== true) items.push({ key: 'refresh', label: t('refresh'), icon: <IconRefresh size={15} />, disabled: busy,
       onSelect: () => run(() => onRefresh(saved)) })
     groups.forEach((group, index) => {
       const checked = groupIds.includes(group.id)
@@ -127,7 +127,7 @@ function updatedAt(item: DiscoveryItem) {
 }
 
 function Metric({ item }: { item: DiscoveryItem }) {
-  const count = item.src === 'apple' ? item.raw?.ratingCount : undefined
+  const count = item.type === 'app' ? item.raw?.ratingCount : undefined
   const Glyph = item.type === 'app' ? IconStarFilled : item.type === 'repo' ? IconStar : item.type === 'note' ? IconHeart : item.type === 'post' ? IconArrowUp : IconEye
   return item.metric ? (
     <span className="db-metric" title={item.metric}>
@@ -164,7 +164,7 @@ function columnValue(item: DiscoveryItem, field: string) {
 
 const libraryColumns = ['title', 'category', 'metric', 'tags', 'updatedAt', 'actions'].map(field => ({ field }))
 
-function xhsCoverAspect(item: DiscoveryItem): string | number {
+function noteCoverAspect(item: DiscoveryItem): string | number {
   const card = item.raw?.note_card as Record<string, unknown> | undefined
   const cover = (card?.cover ?? item.raw?.cover) as Record<string, unknown> | undefined
   const width = Number(cover?.width), height = Number(cover?.height)
@@ -174,7 +174,7 @@ function xhsCoverAspect(item: DiscoveryItem): string | number {
   return '3 / 4'
 }
 
-function XhsAuthorAvatar({ item }: { item: DiscoveryItem }) {
+function NoteAuthorAvatar({ item }: { item: DiscoveryItem }) {
   const [failed, setFailed] = useState('')
   useEffect(() => setFailed(''), [item.authorAvatar])
   const src = item.authorAvatar && item.authorAvatar !== failed ? item.authorAvatar : ''
@@ -184,9 +184,9 @@ function XhsAuthorAvatar({ item }: { item: DiscoveryItem }) {
   </span>
 }
 
-function Items({ items, byUid, enabled, source, page, ranked, nameOf, iconOf, layout, groups, onOpen, onRefresh, mutate }: Pick<DiscoveryBrowserProps, 'onOpen' | 'onRefresh' | 'mutate'> & {
+function Items({ items, byUid, enabled, source, page, ranked, nameOf, ruleOf, layout, groups, onOpen, onRefresh, mutate }: Pick<DiscoveryBrowserProps, 'onOpen' | 'onRefresh' | 'mutate'> & {
   items: DiscoveryItem[]; byUid: Map<string, DiscoveryItem>; enabled: Set<string>; source?: DiscoveryRule; page?: DiscoveryPage; ranked?: boolean
-  nameOf: NameOf; iconOf: (src: string) => string | undefined; layout: Layout; groups: DiscoveryGroup[]
+  nameOf: NameOf; ruleOf: RuleOf; layout: Layout; groups: DiscoveryGroup[]
 }) {
   const grid = layout === 'grid'
   const fields = page?.columns.filter(c => c.field !== 'rank' || ranked) ?? libraryColumns
@@ -194,7 +194,7 @@ function Items({ items, byUid, enabled, source, page, ranked, nameOf, iconOf, la
   const shown = new Set(fields.map(c => c.field))
   const style = page && !grid ? { gridTemplateColumns: columns.map(c => columnSize(c.field)).join(' ') } : undefined
   const headerClass: Record<string, string> = { category: 'db-origin', tags: 'db-tags', updatedAt: 'db-date', actions: 'db-actions' }
-  if (source?.id === 'red' && grid && page) return (
+  if (source?.card === 'note' && grid && page) return (
     <div className="db-xhs-grid">
       {items.map(item => {
         const saved = byUid.get(item.uid)
@@ -202,15 +202,15 @@ function Items({ items, byUid, enabled, source, page, ranked, nameOf, iconOf, la
         const album = isAlbumItem(item)
         const video = card?.type === 'video' || item.raw?.type === 'video'
         return <article key={item.uid} className={`db-xhs-card${album ? ' db-xhs-album' : ''}`}>
-          <div className="db-xhs-cover" style={{ aspectRatio: xhsCoverAspect(item) }}>
-            <span className="db-xhs-cover-fallback"><DiscoveryIcon source={item.src} icon={iconOf(item.src)} size={56} /></span>
+          <div className="db-xhs-cover" style={{ aspectRatio: noteCoverAspect(item) }}>
+            <span className="db-xhs-cover-fallback"><DiscoveryIcon source={item.src} rule={source} size={56} /></span>
             {item.iconUrl && <img src={item.iconUrl} alt="" loading="lazy" draggable={false} onError={event => { event.currentTarget.style.display = 'none' }} />}
             {video && !album && <span className="db-xhs-play" aria-hidden="true"><IconPlayerPlay size={14} /></span>}
             {!album && <div className="db-xhs-actions"><ItemActions item={item} saved={saved} enabled={enabled.has(item.src)} groups={groups} onOpen={onOpen} onRefresh={onRefresh} mutate={mutate} /></div>}
           </div>
           <button type="button" className="db-open db-xhs-title" title={item.title} aria-label={t('open', { name: item.title })} onClick={() => onOpen(item)}>{item.title}</button>
           <div className="db-xhs-meta">
-            <span className="db-xhs-author">{album ? <span className="db-xhs-avatar" aria-hidden="true"><IconFolder size={14} /></span> : <XhsAuthorAvatar item={item} />}<span className="db-clip" title={item.author}>{item.author}</span></span>
+            <span className="db-xhs-author">{album ? <span className="db-xhs-avatar" aria-hidden="true"><IconFolder size={14} /></span> : <NoteAuthorAvatar item={item} />}<span className="db-clip" title={item.author}>{item.author}</span></span>
             {item.metric && (album
               ? <span className="db-xhs-likes" title={t('albumNoteCount', { count: item.metric })}><span>{t('albumNoteCount', { count: item.metric })}</span></span>
               : <span className="db-xhs-likes" title={item.metric}><IconHeart size={14} /><span>{item.metric}</span></span>)}
@@ -232,11 +232,13 @@ function Items({ items, byUid, enabled, source, page, ranked, nameOf, iconOf, la
           .filter(Boolean).join(' · ') || (!item.author && !shown.has('url') ? item.url : '')
         const extras = !page && item.extra?.map(field => `${field.label || field.key}: ${field.value}`).join(' · ')
         const updated = updatedAt(item)
+        const rule = ruleOf(item.src)
+        const cover = (item.card ?? rule?.card) === 'note' && item.iconUrl
         function cell(field: string) {
           switch (field) {
             case 'title': return <div className="db-identity">
-              <span className={`db-avatar${item.src === 'red' && item.iconUrl ? ' db-avatar-cover' : ''}`}><DiscoveryIcon source={item.src} item={item} icon={iconOf(item.src)} size={item.src === 'red' && item.iconUrl ? (grid ? 64 : 52) : 40} />
-                <span className="db-corner"><DiscoveryIcon source={item.src} icon={iconOf(item.src)} size={14} /></span>
+              <span className={`db-avatar${cover ? ' db-avatar-cover' : ''}`}><DiscoveryIcon source={item.src} item={item} rule={rule} size={cover ? (grid ? 64 : 52) : 40} />
+                <span className="db-corner"><DiscoveryIcon source={item.src} rule={rule} size={14} /></span>
               </span>
               <div className="db-text">
                 <button type="button" className="db-open db-clip" title={item.title} aria-label={t('open', { name: item.title })}
@@ -246,7 +248,7 @@ function Items({ items, byUid, enabled, source, page, ranked, nameOf, iconOf, la
               </div>
             </div>
             case 'category': return source ? <span className="db-clip">{item.lang || item.category || t(item.type)}</span>
-              : grid ? <p>{saved?.note || item.description || item.url}</p> : <span className="db-origin db-clip"><SourceTag item={item} name={nameOf(item.src)} icon={iconOf(item.src)} /></span>
+              : grid ? <p>{saved?.note || item.description || item.url}</p> : <span className="db-origin db-clip"><SourceTag item={item} name={nameOf(item.src)} rule={rule} /></span>
             case 'metric': return <Metric item={item} />
             case 'tags': return <span className="db-tags" title={tags.join(' · ')}>
               {tags.length ? tags.map((tag, i) => <span className="db-clip" key={i}>{tag}</span>) : (!grid || page) && '–'}
@@ -271,8 +273,8 @@ function Items({ items, byUid, enabled, source, page, ranked, nameOf, iconOf, la
   )
 }
 
-function Events({ events, byUid, nameOf, iconOf, onOpen, mutate }: Pick<DiscoveryBrowserProps, 'onOpen' | 'mutate'> & {
-  events: DiscoveryEvent[]; byUid: Map<string, DiscoveryItem>; nameOf: NameOf; iconOf: (src: string) => string | undefined
+function Events({ events, byUid, nameOf, ruleOf, onOpen, mutate }: Pick<DiscoveryBrowserProps, 'onOpen' | 'mutate'> & {
+  events: DiscoveryEvent[]; byUid: Map<string, DiscoveryItem>; nameOf: NameOf; ruleOf: RuleOf
 }) {
   let previous = ''
   return events.map(event => {
@@ -288,12 +290,12 @@ function Events({ events, byUid, nameOf, iconOf, onOpen, mutate }: Pick<Discover
           if (!event.read) void mutate({ type: 'read', uid: event.uid }).catch(() => {})
           onOpen(item)
         }}>
-          <DiscoveryIcon source={item.src} item={item} icon={iconOf(item.src)} size={38} />
+          <DiscoveryIcon source={item.src} item={item} rule={ruleOf(item.src)} size={38} />
           <span className="db-text">
             <strong>{!event.read && <i aria-label={t('unread')} />}{event.title || item.title}</strong>
             <span>{event.detail}</span>
           </span>
-          <span className="db-event-meta"><SourceTag item={item} name={nameOf(item.src)} icon={iconOf(item.src)} />
+          <span className="db-event-meta"><SourceTag item={item} name={nameOf(item.src)} rule={ruleOf(item.src)} />
             <time dateTime={event.at}>{timeLabel(event.at, true)}</time>
           </span>
         </button>
@@ -330,13 +332,17 @@ function useSourcePages(query: DiscoveryQueryFn) {
     setLoading(true)
     setError('')
     setRequest(params)
-    if (!params.cursor) setResult(undefined)
+    // Keep the parent selector when opening a collection, never the previous chart's items.
+    const parent = request?.source === params.source && request.chart === params.chart && request.accountId === params.accountId
+      && request.category === params.category && (params.collectionId || params.cursor) ? result?.collections : undefined
+    if (!params.cursor) setResult(parent?.length ? { items: [], collections: parent } : undefined)
     try {
       const page = await query({ ...params, requestId: id })
       if (pending.current !== id) return
       const items = new Map((params.cursor ? result?.items : [])?.map(item => [item.uid, item]))
       for (const item of page.items) items.set(item.uid, item)
-      setResult({ ...page, items: [...items.values()], filtered: (params.cursor ? result?.filtered ?? 0 : 0) + (page.filtered ?? 0) })
+      const collections = parent?.length ? parent : page.collections
+      setResult({ ...page, collections, items: [...items.values()], filtered: (params.cursor ? result?.filtered ?? 0 : 0) + (page.filtered ?? 0) })
     } catch (reason) {
       if (pending.current === id) setError(reason instanceof Error && reason.message ? reason.message : t('failed'))
     } finally {
@@ -384,7 +390,7 @@ export function ParamControl({ param, value, onChange }: {
 }
 
 // An adapter can supply native data operations, but it receives the same resolved page as every other source.
-const sourceAdapters = new Map([['apple', AppleWorkspace]])
+const sourceAdapters = new Map([['app-store', AppleWorkspace]])
 
 function sourceParams(rule: DiscoveryRule, values: DiscoveryParamValues, onChange: (name: string, value: string | string[]) => void, except?: string, hide?: string[]) {
   const params = rule.params?.filter(param => param.name !== except && !hide?.includes(param.name))
@@ -402,11 +408,12 @@ export function DiscoveryBrowser(props: DiscoveryBrowserProps & ParamProps & Acc
   const page = useMemo(() => source && discoveryPage(source), [source])
   if (view.kind === 'rules' || (view.kind === 'source' && !source)) return null
   if (source && page) {
-    const Adapter = sourceAdapters.get(source.id)
+    const Adapter = source.provider && sourceAdapters.get(source.provider)
     if (Adapter) return <Adapter key={source.id} {...props} rule={source} page={page}
       paramControls={page.toolbar.includes('params') && sourceParams(source, paramValues, selectParam, 'country')} />
   }
-  const key = JSON.stringify([view.kind, view.id, source?.version, source?.apiDomain, source?.charts, source?.categories,
+  const browserScope = source?.browser && [source.domain, source.browser, source.auth, props.accountVersion, props.accountActive]
+  const key = JSON.stringify([view.kind, view.id, browserScope, source?.version, source?.apiDomain, source?.charts, source?.categories,
     source?.parser, source?.searchRequest, source?.params, page?.blocks, page?.categories,
     page?.toolbar.filter(tool => ['params','search','charts','categories','filter','sort'].includes(tool)).sort()])
   return <BrowserPage key={key} {...props} source={source} page={page} />
@@ -424,9 +431,10 @@ function BrowserPage({ state, view, source, page, onView, onRefresh, onRule, onA
   const [category, setCategory] = useState('')
   const [chartChoice, setChartChoice] = useState('')
   const { request, result, error, loading, load, more, reset } = useSourcePages(query)
+  const browser = !!source?.browser
   const accountVersionRef = useRef(accountVersion)
   useEffect(() => {
-    if (accountVersionRef.current === accountVersion) return
+    if (browser || accountVersionRef.current === accountVersion) return
     accountVersionRef.current = accountVersion
     if (request && (!request.chart || charts.some(c => c.label === request.chart))) {
       const context = request.kind === 'search' ? 'search' : request.kind === 'tab' ? 'tab' : 'list'
@@ -438,17 +446,19 @@ function BrowserPage({ state, view, source, page, onView, onRefresh, onRule, onA
     }
   }, [accountVersion])
   const scroller = useRef<HTMLDivElement>(null)
-  const xhsGuest = !!source && source.id === 'red' && !accountActive
+  const guestExplore = source?.guest === 'explore' && !accountActive
   const group = state.groups.find(g => view.kind === 'group' && g.id === view.id)
   const updates = view.kind === 'updates'
   const watching = view.kind === 'watching'
   const hasViewBlock = pageBlocks.some(block => block.kind === 'filter' && block.filter.widget === 'view')
   const charts = source && hasViewBlock
-    ? source.charts.filter(c => c.enabled && discoveryPageRequest(source, c.request) && (!c.requiresAccount || accountActive))
+    ? source.charts.filter(c => discoveryChartEnabled(source, c) && (!c.requiresAccount || accountActive))
     : []
-  const tabCharts = charts.filter(c => !c.requiresAccount)
-  const activeChart = request?.chart || chartChoice || charts[0]?.label || ''
+  const tabCharts = browser ? [] : charts.filter(c => !c.requiresAccount)
+  const activeChart = request?.chart || (browser ? '' : chartChoice || charts[0]?.label || '')
   const activeChartDef = source?.charts.find(chart => chart.label === activeChart)
+  const collection = activeChartDef?.browser?.collection
+  const collectionLabel = collection && (getLocale() === 'en' ? collection.labelEn || collection.label : collection.label)
   const resolvedBlocks = resolveDiscoveryBlocks(pageBlocks, {
     context: request?.kind === 'search' ? 'search' : request?.kind === 'tab' ? 'tab' : 'list',
     chartKey: activeChartDef ? chartKeyOf(activeChartDef) : activeChart, chartLabel: activeChart, signedIn: !!accountActive,
@@ -463,16 +473,18 @@ function BrowserPage({ state, view, source, page, onView, onRefresh, onRule, onA
     const names = new Set(shown.flatMap(block => block.kind === 'filter' && block.filter.widget === 'param' ? [block.filter.ref] : []))
     return Object.fromEntries(Object.entries(values).filter(([name]) => names.has(name))) as DiscoveryParamValues
   }
-  const canSearch = !!source && hasFilterBlock('search') && discoveryPageRequest(source, source.searchRequest)
-  const linkOnly = !!source && !discoveryPageRequest(source, source.request) && charts.length === 0 && !canSearch
+  const canSearch = !!source && !browser && hasFilterBlock('search') && discoveryPageRequest(source, source.searchRequest)
+  const linkOnly = browser ? !request : !!source && !discoveryPageRequest(source, source.request) && charts.length === 0 && !canSearch
   const categories = source && hasFilterBlock('category')
     ? source.categories.filter(c => c.enabled && (!c.chart || c.chart === activeChart)
       && (c.kind !== 'list' || discoveryPageRequest(source, c.request))) : []
   const byUid = useMemo(() => new Map(state.items.map(item => [item.uid, item])), [state.items])
-  const names = new Map(state.rules.map(rule => [rule.id, discoveryLabel(rule.id, rule.name)]))
-  const icons = new Map(state.rules.map(rule => [rule.id, rule.icon]))
-  const iconOf = (src: string) => icons.get(src)
+  const names = new Map(state.rules.map(rule => [rule.id, discoveryName(rule)]))
+  const rules = new Map(state.rules.map(rule => [rule.id, rule]))
+  const ruleOf = (src: string) => rules.get(src)
   const enabled = new Set(state.rules.filter(rule => rule.enabled).map(rule => rule.id))
+  const store = storeRule(state.rules)
+  if (store) for (const rule of state.rules) if (rule.provider === store.provider) enabled.add(rule.id)
   const nameOf = (src: string) => names.get(src) ?? src
   const title = source ? nameOf(source.id) : group?.name || t(updates ? 'updates' : watching ? 'watching' : 'library')
   const types = itemTypes.filter(type => !['post', 'article'].includes(type) || state.items.some(item => item.type === type))
@@ -481,7 +493,7 @@ function BrowserPage({ state, view, source, page, onView, onRefresh, onRule, onA
   const matches = (item: DiscoveryItem, event?: DiscoveryEvent) => {
     if (!needle) return true
     const saved = byUid.get(item.uid)
-    return [item.title, item.author, item.id, item.url, item.lang, item.category, nameOf(item.src), saved?.note,
+    return [item.title, item.author, item.id, item.url, item.lang, item.category, nameOf(item.src), saved?.note, item.snapshot ? item.description : '',
       saved?.tags?.join(' '), item.extra?.map(f => `${f.label} ${f.value}`).join(' '), event?.title, event?.detail]
       .join(' ').toLowerCase().includes(needle)
   }
@@ -491,11 +503,13 @@ function BrowserPage({ state, view, source, page, onView, onRefresh, onRule, onA
   }).sort((a, b) => b.at.localeCompare(a.at)) : []
   const unread = updates ? state.events.filter(e => byUid.has(e.uid) && !e.read).length : 0
   const browsing = !!source && !linkOnly
+  const sourceFilter = filter.startsWith('src:') ? filter.slice(4) : ''
+  const filteredRule = rules.get(sourceFilter)
   const items = updates ? [] : (browsing ? result?.items ?? [] : state.items).filter(item => {
     if (source && item.src !== source.id || watching && !item.subscribed || group && !item.groupIds?.includes(group.id)) return false
     if (kind !== 'all' && item.type !== kind) return false
     if (filter === 'watch' && !byUid.get(item.uid)?.subscribed || filter === 'saved' && !byUid.has(item.uid)) return false
-    if (filter.startsWith('src:') && item.src !== filter.slice(4)) return false
+    if (sourceFilter && !(filteredRule ? matchesSource(item, filteredRule) : item.src === sourceFilter)) return false
     return matches(item)
   })
   if (!request) {
@@ -505,37 +519,41 @@ function BrowserPage({ state, view, source, page, onView, onRefresh, onRule, onA
   }
   useEffect(() => {
     if (scroller.current) scroller.current.scrollTop = 0
-  }, [sort, filter, kind, needle, category, request?.chart, request?.keyword, request?.params, layout])
+  }, [sort, filter, kind, needle, category, request?.chart, request?.collectionId, request?.keyword, request?.params, layout])
 
   const runList = (chart: string, nextCategory = category) => {
+    if (browser && !chart) { reset(); setText(''); setChartChoice(''); setCategory(''); setFilter(''); return }
     if (!source || !charts.some(c => c.label === chart)) return
     setText('')
+    if (browser) { setSort('newest'); setFilter('') }
     setChartChoice(chart)
     void load({ source: source.id, kind: 'list', chart, category: nextCategory || undefined, params: visibleParamValues('list', chart) })
   }
   const requestUnavailable = !!request?.chart && !charts.some(c => c.label === request.chart)
   useEffect(() => {
     if (!requestUnavailable) return
-    if (charts[0]) runList(charts[0].label, '')
+    if (charts[0] && !browser) runList(charts[0].label, '')
     else { reset(); setChartChoice(''); setCategory('') }
   }, [requestUnavailable, charts.length])
   const accountMenu = isValidElement(accountControl)
     ? cloneElement(accountControl as ReactElement<AccountControlProps>, {
         modules: charts.filter(c => c.requiresAccount).map(c => ({
           key: c.label,
-          label: discoveryLabel(source?.id ?? '', c.label),
+          label: discoveryChartLabel(source!, c),
           active: request?.chart === c.label,
           onSelect: () => runList(c.label, ''),
         })),
       })
     : accountControl
-  // Mounting a configured source is the only automatic request. Merely editing a column is not.
+  // Browser views always open local favorites first, including after account switches.
   useEffect(() => {
-    if (charts.length) runList(charts[0].label, '')
+    if (!browser && charts.length) runList(charts[0].label, '')
   }, [])
   useEffect(() => setLayout(undefined), [page?.layout])
   const clear = () => {
-    if (linkOnly) {
+    if (browser) {
+      setText(''); setFilter('')
+    } else if (linkOnly) {
       reset(); setText(''); setFilter(''); setCategory('')
     } else {
       setText(''); setFilter(''); setCategory('')
@@ -588,7 +606,7 @@ function BrowserPage({ state, view, source, page, onView, onRefresh, onRule, onA
     }))
   }
   const filterName = filters.find(f => f.key === filter)?.label
-  const searchHint = updates ? t('searchUpdates') : xhsGuest ? t('searchXhsGuest') : source ? !canSearch ? t('searchLocal') : source.type === 'repo' ? t('searchRepos') : t('searchSource') : t('search')
+  const searchHint = browser && request ? t('browserLoadedSearch') : updates ? t('searchUpdates') : guestExplore ? t('searchGuest', { source: title }) : source ? !canSearch ? t('searchLocal') : source.type === 'repo' ? t('searchRepos') : t('searchSource') : t('search')
   const search = (
     <form className="db-search" role="search" onSubmit={e => { e.preventDefault(); runSearch() }}>
       <div className="task-search">
@@ -611,19 +629,22 @@ function BrowserPage({ state, view, source, page, onView, onRefresh, onRule, onA
       className={`db-icon-btn${sort !== 'newest' ? ' db-accent' : ''}`}><IconArrowsSort size={16} /></button>
   )} />
   const layoutButton = <SourceLayoutControl value={layout} onChange={setLayout} />
+  const displayDomain = browser ? source.domain : source?.apiDomain
   const status = request && source && <div className="db-status" role="status">
-    <IconCloudDownload size={15} /><strong className="db-clip" title={source.apiDomain}>{source.apiDomain}</strong>
+    <IconCloudDownload size={15} /><strong className="db-clip" title={displayDomain}>{displayDomain}</strong>
     {result && <span>{t('fetched', { count: result.items.length })}</span>}
     {result?.cached && <span>{t(result.status === 'stale' ? 'stale' : 'cached')}</span>}
     {!!result?.filtered && <span>{t('filtered', { count: result.filtered })}</span>}
     {loading && <><span>{t('loading')}</span><button type="button" onClick={() => reset()}>{t('cancel')}</button></>}
   </div>
-  const filtered = !!(needle || filter || kind !== 'all' || request)
+  const filtered = !!(needle || filter || kind !== 'all' || (request && !browser))
   const noItems = !loading && !error && !(updates ? events.length : items.length)
-  const guestSearchOnly = xhsGuest && !request
-  const emptyTitle = filtered ? t('noMatch') : updates ? t('noUpdates') : watching ? t('noSubscriptions') : guestSearchOnly ? t('xhsGuestTitle') : t('empty')
+  const guestSearchOnly = guestExplore && !request
+  const collectionIndex = collection?.indexOnly && !request?.collectionId
+  const emptyTitle = filtered ? t('noMatch') : collectionIndex ? (result?.collections?.length ? collectionLabel : t('browserNoCollections'))
+    : browser && request ? t('browserEmpty') : updates ? t('noUpdates') : watching ? t('noSubscriptions') : guestSearchOnly ? searchHint : t('empty')
   const addLabel = linkOnly ? t('addLink') : t('add')
-  const last = result?.fetchedAt || state.logs.find(entry => entry.ok && (!source || entry.source === source.id))?.at
+  const last = result?.fetchedAt || (!browser && state.logs.find(entry => entry.ok && (!source || entry.source === source.id))?.at)
   const headerTools = resolvedBlocks.filter(block => block.kind === 'utility' && (block.tool === 'status' || block.tool === 'refresh'))
     .map(block => (block as { kind: 'utility'; tool: 'status' | 'refresh' }).tool)
   const isRowBlock = (block: DiscoveryPageBlock) => block.kind === 'filter' && (block.filter.zone === 'row'
@@ -637,10 +658,11 @@ function BrowserPage({ state, view, source, page, onView, onRefresh, onRule, onA
     }
     const filter = block.filter
     if (filter.widget === 'view') return tabCharts.length ? <SourceChartControl value={request?.chart ?? ''} onChange={chooseChart} control={filter.control}
-      items={tabCharts.map(c => ({ value: c.label, label: discoveryLabel(source!.id, c.label) }))} /> : null
+      items={tabCharts.map(c => ({ value: c.label, label: discoveryChartLabel(source!, c) }))} /> : null
     if (filter.widget === 'category') {
       const style = filter.control === 'tabs' ? 'tabs' : filter.control && filter.control !== 'auto' ? 'menu' : page!.categories
-      return categories.length ? <SourceCategoryControl page={{ ...page!, categories: style }} value={category} onChange={selectCategory} allLabel={filter.allLabel}
+      const allLabel = activeChartDef && filter.allLabel === activeChartDef.label ? discoveryChartLabel(source!, activeChartDef) : filter.allLabel
+      return categories.length ? <SourceCategoryControl page={{ ...page!, categories: style }} value={category} onChange={selectCategory} allLabel={allLabel}
         items={categories.map(c => ({ value: c.label, label: c.label }))} /> : null
     }
     if (filter.widget === 'search') return search
@@ -659,7 +681,7 @@ function BrowserPage({ state, view, source, page, onView, onRefresh, onRule, onA
   })
   const rowBlocks = renderedBlocks.filter(({ block }) => isRowBlock(block))
   const inlineBlocks = renderedBlocks.filter(({ block }) => !isRowBlock(block))
-  const headerControls = headerTools.length
+  const headerControls = browser ? (request ? <>{status}{headerTools.includes('refresh') && refreshButton}</> : undefined) : headerTools.length
     ? headerTools.map(tool => <Fragment key={tool}>{tool === 'status' ? status : refreshButton}</Fragment>)
     : undefined
   return (
@@ -669,6 +691,14 @@ function BrowserPage({ state, view, source, page, onView, onRefresh, onRule, onA
           onEdit={() => onRule(source)} onAdd={onAdd} addLabel={addLabel} accountControl={accountMenu} controls={headerControls} />
         {inlineBlocks.length > 0 && <div className="source-tools db-tools">
           {inlineBlocks.map(({ block, node, key }) => <div key={key} data-page-tool={blockTool(block)}>{node}</div>)}
+        </div>}
+        {browser && hasFilterBlock('view') && charts.length > 0 && <div className="source-category-row" data-browser-views>
+          <SourceCategoryControl page={{ ...page, categories: 'tabs' }} value={activeChart} allLabel={t('local')}
+            items={charts.map(c => ({ value: c.label, label: discoveryChartLabel(source, c) }))} onChange={chooseChart} />
+          {collection && !!result?.collections?.length && request && <SourceCategoryControl page={{ ...page, categories: 'menu' }}
+            items={result.collections.map(row => ({ value: row.id, label: row.label }))} value={request.collectionId || ''}
+            allLabel={collectionLabel}
+            onChange={id => { setText(''); void load({ ...request, collectionId: id || undefined, page: 1, cursor: undefined }) }} />}
         </div>}
         {rowBlocks.length > 0 && <div className="source-category-row" data-page-tool="categories">
           {rowBlocks.map(({ node, key }) => <Fragment key={key}>{node}</Fragment>)}
@@ -696,24 +726,24 @@ function BrowserPage({ state, view, source, page, onView, onRefresh, onRule, onA
         {!request && sort !== 'newest' && <button type="button" onClick={() => setSort('newest')}><IconX size={13} />{t('sort', { name: t(sort) })}</button>}
       </div>}
       <div ref={scroller} className="db-scroller" aria-busy={loading}>
-        {updates && <Events events={events} byUid={byUid} nameOf={nameOf} iconOf={iconOf} onOpen={onOpen} mutate={mutate} />}
-        {items.length > 0 && <Items items={items} byUid={byUid} enabled={enabled} nameOf={nameOf} iconOf={iconOf} layout={layout} groups={state.groups}
+        {updates && <Events events={events} byUid={byUid} nameOf={nameOf} ruleOf={ruleOf} onOpen={onOpen} mutate={mutate} />}
+        {items.length > 0 && <Items items={items} byUid={byUid} enabled={enabled} nameOf={nameOf} ruleOf={ruleOf} layout={layout} groups={state.groups}
           source={source} page={page} ranked={request?.kind === 'list' && !categories.some(c => c.label === category && c.kind === 'list')} mutate={mutate} onOpen={onOpen} onRefresh={onRefresh} />}
         {error && request && <div className="db-error" role="alert">{error}
           <button type="button" className="db-btn" onClick={() => void load({ ...request, force: true })}>{t('retry')}</button>
         </div>}
         {noItems && <div className="db-empty">
-          {source ? <span className="db-empty-source-icon" aria-hidden="true"><DiscoveryIcon source={source.id} icon={source.icon} size={40} /></span> : <IconInbox size={32} stroke={1.5} />}<strong>{emptyTitle}</strong>
-          {guestSearchOnly && <p className="db-empty-hint">{t('xhsGuestHint')}</p>}
+          {source ? <span className="db-empty-source-icon" aria-hidden="true"><DiscoveryIcon source={source.id} rule={source} size={40} /></span> : <IconInbox size={32} stroke={1.5} />}<strong>{emptyTitle}</strong>
+          {guestSearchOnly && <p className="db-empty-hint">{t('guestHint')}</p>}
           {filtered ? <button type="button" className="db-btn" onClick={clear}>{t('reset')}</button>
             : updates || watching || group ? <button type="button" className="db-btn" onClick={() => onView({ kind: 'library' })}>{t('browse')}</button>
-            : guestSearchOnly ? null
+            : guestSearchOnly || (browser && request) ? null
             : (!page || page.actions.includes('add')) && <button type="button" className="db-btn" onClick={onAdd}><IconPlus size={15} />{addLabel}</button>}
         </div>}
         {result?.next && !error && <button type="button" className="db-btn db-more" disabled={loading} onClick={more}>{loading ? t('loading') : t('next')}</button>}
       </div>
       <footer className="db-footer">
-        <span className="db-clip">{linkOnly ? t('fromLinks') : last ? t('lastFetch', { time: timeLabel(last) }) : t('local')}</span>
+        <span className="db-clip">{linkOnly && !browser ? t('fromLinks') : last ? t('lastFetch', { time: timeLabel(last) }) : t('local')}</span>
         <button type="button" className="db-clip" onClick={() => onView({ kind: 'rules' })}>
           {t('enabled', { count: enabled.size })}
         </button>

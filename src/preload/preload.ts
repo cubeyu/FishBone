@@ -232,17 +232,17 @@ const api: DesktopApi = {
   savedApps: {
     list: () => ipcRenderer.invoke('savedApps:list'),
     detail: (id) => ipcRenderer.invoke('savedApps:detail', id),
-    previewApp: (appleId, country, params) => ipcRenderer.invoke('savedApps:preview-app', appleId, country, params),
+    previewApp: (appleId, country, params, sourceId) => ipcRenderer.invoke('savedApps:preview-app', appleId, country, params, sourceId),
     chart: (country, chart, options) => ipcRenderer.invoke('savedApps:chart', country, chart, options),
     reviews: (appleId, country, options) => ipcRenderer.invoke('savedApps:reviews', appleId, country, options),
     versions: (appleId, country, options) => ipcRenderer.invoke('savedApps:versions', appleId, country, options),
     translateTexts: (texts, target) => ipcRenderer.invoke('savedApps:translate', texts, target),
     search: (term, country) => ipcRenderer.invoke('savedApps:search', term, country),
-    previewLinks: (text, defaultCountry) => ipcRenderer.invoke('savedApps:preview-links', text, defaultCountry),
+    previewLinks: (text, defaultCountry, sourceId, params) => ipcRenderer.invoke('savedApps:preview-links', text, defaultCountry, sourceId, params),
     addMany: (items) => ipcRenderer.invoke('savedApps:add-many', items),
     update: (id, input) => ipcRenderer.invoke('savedApps:update', id, input),
     remove: (id) => ipcRenderer.invoke('savedApps:remove', id),
-    refresh: (id, countries) => ipcRenderer.invoke('savedApps:refresh', id, countries),
+    refresh: (id, countries, sourceId, params) => ipcRenderer.invoke('savedApps:refresh', id, countries, sourceId, params),
     onChanged: (callback) => {
       const listener = () => callback()
       ipcRenderer.on('savedApps:changed', listener)

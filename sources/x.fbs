@@ -1,0 +1,829 @@
+{
+  "format": "fishbone-source",
+  "schemaVersion": 1,
+  "rule": {
+    "id": "twitter",
+    "name": "X",
+    "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cmVjdCB4PSIwIiB5PSIwIiB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHJ4PSI1IiBmaWxsPSIjMTAxMTEzIiBzdHJva2U9Im5vbmUiLz48cGF0aCBkPSJNNCA0bDExLjczMyAxNmg0LjI2N2wtMTEuNzMzIC0xNmwtNC4yNjcgMCI+PC9wYXRoPjxwYXRoIGQ9Ik00IDIwbDYuNzY4IC02Ljc2OG0yLjQ2IC0yLjQ2bDYuNzcyIC02Ljc3MiI+PC9wYXRoPjwvc3ZnPg==",
+    "type": "post",
+    "domain": "x.com",
+    "version": "1.1.0",
+    "interval": "manual",
+    "enabled": true,
+    "recipeVersion": 4,
+    "browser": {
+      "version": 1,
+      "item": "article[data-testid=\"tweet\"]",
+      "link": "time,a[href*=\"/status/\"]",
+      "description": "[data-testid=\"tweetText\"]",
+      "date": "time",
+      "image": "[data-testid=\"tweetPhoto\"] img",
+      "root": "[data-testid=\"primaryColumn\"],main",
+      "exclude": "[data-testid=\"placementTracking\"],[data-testid=\"promotedIndicator\"]",
+      "empty": "[data-testid=\"emptyState\"],[data-testid=\"empty_state_header_text\"]",
+      "loading": "[role=\"progressbar\"]",
+      "error": "[data-testid=\"error-detail\"],[data-testid=\"retry\"]",
+      "pagination": "scroll",
+      "pageSize": 12,
+      "profile": {
+        "selector": "a[data-testid=\"AppTabBar_Profile_Link\"]",
+        "path": "/{account}",
+        "signedOut": "[data-testid=\"loginButton\"]",
+        "loginPaths": [
+          "/login",
+          "/i/flow/login"
+        ]
+      }
+    },
+    "localLink": {
+      "titlePrefix": "X ·",
+      "idFormat": "number",
+      "handleMaxLength": 15,
+      "ignoreHandles": [
+        "i"
+      ],
+      "stripSuffixes": [
+        "/photo/1",
+        "/photo/2",
+        "/photo/3",
+        "/photo/4",
+        "/video/1",
+        "/video/2",
+        "/video/3",
+        "/video/4"
+      ]
+    },
+    "path": "/{handle}/status/{id}",
+    "apiDomain": "x.com",
+    "request": {
+      "method": "GET",
+      "path": "/i/status/{id}",
+      "headers": {},
+      "query": {},
+      "body": {},
+      "auth": "none",
+      "credential": "",
+      "pagination": {
+        "kind": "none",
+        "pageKey": "page",
+        "sizeKey": "limit",
+        "size": 20,
+        "nextPath": ""
+      },
+      "dependsOn": ""
+    },
+    "linkPatterns": [
+      "/{handle}/status/{id}",
+      "/i/web/status/{id}",
+      "https://twitter.com/{handle}/status/{id}",
+      "https://twitter.com/i/web/status/{id}",
+      "https://mobile.x.com/{handle}/status/{id}",
+      "https://mobile.x.com/i/web/status/{id}",
+      "https://mobile.twitter.com/{handle}/status/{id}",
+      "https://mobile.twitter.com/i/web/status/{id}"
+    ],
+    "charts": [
+      {
+        "label": "我的书签",
+        "enabled": true,
+        "parser": {
+          "root": "items",
+          "fields": [
+            {
+              "key": "id",
+              "type": "string",
+              "path": "id",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "title",
+              "type": "string",
+              "path": "title",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "author",
+              "type": "string",
+              "path": "author",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "description",
+              "type": "string",
+              "path": "description",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "date",
+              "type": "string",
+              "path": "date",
+              "required": false,
+              "fallback": ""
+            }
+          ]
+        },
+        "request": {
+          "method": "GET",
+          "path": "/i/bookmarks",
+          "headers": {},
+          "query": {},
+          "body": {},
+          "auth": "none",
+          "credential": "",
+          "pagination": {
+            "kind": "none",
+            "pageKey": "page",
+            "sizeKey": "limit",
+            "size": 20,
+            "nextPath": ""
+          },
+          "dependsOn": ""
+        },
+        "chartKey": "bookmarks",
+        "labelEn": "Bookmarks",
+        "mode": "source",
+        "limit": 500,
+        "path": "/i/bookmarks",
+        "browser": {
+          "collection": {
+            "selector": "a[href]",
+            "label": "全部书签",
+            "labelEn": "All bookmarks",
+            "paths": [
+              "/i/bookmarks/{id}",
+              "/i/bookmarks/folder/{id}"
+            ],
+            "numeric": true
+          }
+        },
+        "requiresAccount": true
+      },
+      {
+        "label": "我的点赞",
+        "enabled": true,
+        "parser": {
+          "root": "items",
+          "fields": [
+            {
+              "key": "id",
+              "type": "string",
+              "path": "id",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "title",
+              "type": "string",
+              "path": "title",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "author",
+              "type": "string",
+              "path": "author",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "description",
+              "type": "string",
+              "path": "description",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "date",
+              "type": "string",
+              "path": "date",
+              "required": false,
+              "fallback": ""
+            }
+          ]
+        },
+        "request": {
+          "method": "GET",
+          "path": "/{account}/likes",
+          "headers": {},
+          "query": {},
+          "body": {},
+          "auth": "none",
+          "credential": "",
+          "pagination": {
+            "kind": "none",
+            "pageKey": "page",
+            "sizeKey": "limit",
+            "size": 20,
+            "nextPath": ""
+          },
+          "dependsOn": ""
+        },
+        "chartKey": "likes",
+        "labelEn": "Likes",
+        "mode": "source",
+        "limit": 500,
+        "path": "/{account}/likes",
+        "requiresAccount": true
+      },
+      {
+        "label": "我的帖子",
+        "enabled": true,
+        "parser": {
+          "root": "items",
+          "fields": [
+            {
+              "key": "id",
+              "type": "string",
+              "path": "id",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "title",
+              "type": "string",
+              "path": "title",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "author",
+              "type": "string",
+              "path": "author",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "description",
+              "type": "string",
+              "path": "description",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "date",
+              "type": "string",
+              "path": "date",
+              "required": false,
+              "fallback": ""
+            }
+          ]
+        },
+        "request": {
+          "method": "GET",
+          "path": "/{account}",
+          "headers": {},
+          "query": {},
+          "body": {},
+          "auth": "none",
+          "credential": "",
+          "pagination": {
+            "kind": "none",
+            "pageKey": "page",
+            "sizeKey": "limit",
+            "size": 20,
+            "nextPath": ""
+          },
+          "dependsOn": ""
+        },
+        "chartKey": "posts",
+        "labelEn": "Posts",
+        "mode": "source",
+        "limit": 500,
+        "path": "/{account}",
+        "requiresAccount": true
+      },
+      {
+        "label": "帖子与回复",
+        "enabled": true,
+        "parser": {
+          "root": "items",
+          "fields": [
+            {
+              "key": "id",
+              "type": "string",
+              "path": "id",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "title",
+              "type": "string",
+              "path": "title",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "author",
+              "type": "string",
+              "path": "author",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "description",
+              "type": "string",
+              "path": "description",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "date",
+              "type": "string",
+              "path": "date",
+              "required": false,
+              "fallback": ""
+            }
+          ]
+        },
+        "request": {
+          "method": "GET",
+          "path": "/{account}/with_replies",
+          "headers": {},
+          "query": {},
+          "body": {},
+          "auth": "none",
+          "credential": "",
+          "pagination": {
+            "kind": "none",
+            "pageKey": "page",
+            "sizeKey": "limit",
+            "size": 20,
+            "nextPath": ""
+          },
+          "dependsOn": ""
+        },
+        "chartKey": "replies",
+        "labelEn": "Posts & replies",
+        "mode": "source",
+        "limit": 500,
+        "path": "/{account}/with_replies",
+        "requiresAccount": true
+      },
+      {
+        "label": "我的媒体",
+        "enabled": true,
+        "parser": {
+          "root": "items",
+          "fields": [
+            {
+              "key": "id",
+              "type": "string",
+              "path": "id",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "title",
+              "type": "string",
+              "path": "title",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "author",
+              "type": "string",
+              "path": "author",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "description",
+              "type": "string",
+              "path": "description",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "date",
+              "type": "string",
+              "path": "date",
+              "required": false,
+              "fallback": ""
+            }
+          ]
+        },
+        "request": {
+          "method": "GET",
+          "path": "/{account}/media",
+          "headers": {},
+          "query": {},
+          "body": {},
+          "auth": "none",
+          "credential": "",
+          "pagination": {
+            "kind": "none",
+            "pageKey": "page",
+            "sizeKey": "limit",
+            "size": 20,
+            "nextPath": ""
+          },
+          "dependsOn": ""
+        },
+        "chartKey": "media",
+        "labelEn": "Media",
+        "mode": "source",
+        "limit": 500,
+        "path": "/{account}/media",
+        "browser": {
+          "item": "article[data-testid=\"tweet\"],a[href*=\"/status/\"]",
+          "image": "img"
+        },
+        "requiresAccount": true
+      },
+      {
+        "label": "提及我的",
+        "enabled": true,
+        "parser": {
+          "root": "items",
+          "fields": [
+            {
+              "key": "id",
+              "type": "string",
+              "path": "id",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "title",
+              "type": "string",
+              "path": "title",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "author",
+              "type": "string",
+              "path": "author",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "description",
+              "type": "string",
+              "path": "description",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "date",
+              "type": "string",
+              "path": "date",
+              "required": false,
+              "fallback": ""
+            }
+          ]
+        },
+        "request": {
+          "method": "GET",
+          "path": "/notifications/mentions",
+          "headers": {},
+          "query": {},
+          "body": {},
+          "auth": "none",
+          "credential": "",
+          "pagination": {
+            "kind": "none",
+            "pageKey": "page",
+            "sizeKey": "limit",
+            "size": 20,
+            "nextPath": ""
+          },
+          "dependsOn": ""
+        },
+        "chartKey": "mentions",
+        "labelEn": "Mentions",
+        "mode": "source",
+        "limit": 500,
+        "path": "/notifications/mentions",
+        "requiresAccount": true
+      },
+      {
+        "label": "为你推荐",
+        "enabled": true,
+        "parser": {
+          "root": "items",
+          "fields": [
+            {
+              "key": "id",
+              "type": "string",
+              "path": "id",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "title",
+              "type": "string",
+              "path": "title",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "author",
+              "type": "string",
+              "path": "author",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "description",
+              "type": "string",
+              "path": "description",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "date",
+              "type": "string",
+              "path": "date",
+              "required": false,
+              "fallback": ""
+            }
+          ]
+        },
+        "request": {
+          "method": "GET",
+          "path": "/home",
+          "headers": {},
+          "query": {},
+          "body": {},
+          "auth": "none",
+          "credential": "",
+          "pagination": {
+            "kind": "none",
+            "pageKey": "page",
+            "sizeKey": "limit",
+            "size": 20,
+            "nextPath": ""
+          },
+          "dependsOn": ""
+        },
+        "chartKey": "for-you",
+        "labelEn": "For you",
+        "mode": "source",
+        "limit": 500,
+        "path": "/home",
+        "browser": {
+          "tabIndex": 0
+        },
+        "requiresAccount": true
+      },
+      {
+        "label": "正在关注",
+        "enabled": true,
+        "parser": {
+          "root": "items",
+          "fields": [
+            {
+              "key": "id",
+              "type": "string",
+              "path": "id",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "title",
+              "type": "string",
+              "path": "title",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "author",
+              "type": "string",
+              "path": "author",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "description",
+              "type": "string",
+              "path": "description",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "date",
+              "type": "string",
+              "path": "date",
+              "required": false,
+              "fallback": ""
+            }
+          ]
+        },
+        "request": {
+          "method": "GET",
+          "path": "/home",
+          "headers": {},
+          "query": {},
+          "body": {},
+          "auth": "none",
+          "credential": "",
+          "pagination": {
+            "kind": "none",
+            "pageKey": "page",
+            "sizeKey": "limit",
+            "size": 20,
+            "nextPath": ""
+          },
+          "dependsOn": ""
+        },
+        "chartKey": "following",
+        "labelEn": "Following",
+        "mode": "source",
+        "limit": 500,
+        "path": "/home",
+        "browser": {
+          "tabIndex": 1
+        },
+        "requiresAccount": true
+      },
+      {
+        "label": "我的列表",
+        "enabled": true,
+        "parser": {
+          "root": "items",
+          "fields": [
+            {
+              "key": "id",
+              "type": "string",
+              "path": "id",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "title",
+              "type": "string",
+              "path": "title",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "author",
+              "type": "string",
+              "path": "author",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "description",
+              "type": "string",
+              "path": "description",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "date",
+              "type": "string",
+              "path": "date",
+              "required": false,
+              "fallback": ""
+            }
+          ]
+        },
+        "request": {
+          "method": "GET",
+          "path": "/{account}/lists",
+          "headers": {},
+          "query": {},
+          "body": {},
+          "auth": "none",
+          "credential": "",
+          "pagination": {
+            "kind": "none",
+            "pageKey": "page",
+            "sizeKey": "limit",
+            "size": 20,
+            "nextPath": ""
+          },
+          "dependsOn": ""
+        },
+        "chartKey": "lists",
+        "labelEn": "Lists",
+        "mode": "source",
+        "limit": 500,
+        "path": "/{account}/lists",
+        "browser": {
+          "alternatePaths": [
+            "/i/lists"
+          ],
+          "collection": {
+            "selector": "a[href]",
+            "label": "选择列表",
+            "labelEn": "Select a list",
+            "paths": [
+              "/i/lists/{id}"
+            ],
+            "indexOnly": true,
+            "numeric": true
+          }
+        },
+        "requiresAccount": true
+      }
+    ],
+    "categories": [],
+    "tabs": [
+      {
+        "label": "概览",
+        "enabled": true,
+        "request": {
+          "method": "GET",
+          "path": "",
+          "headers": {},
+          "query": {},
+          "body": {},
+          "auth": "none",
+          "credential": "",
+          "pagination": {
+            "kind": "none",
+            "pageKey": "page",
+            "sizeKey": "limit",
+            "size": 20,
+            "nextPath": ""
+          },
+          "dependsOn": ""
+        },
+        "kind": "overview",
+        "field": "",
+        "path": "",
+        "when": ""
+      }
+    ],
+    "map": {
+      "title": "title",
+      "author": "author"
+    },
+    "sample": {
+      "id": "1891234567890123456",
+      "title": "X · 1891234567890123456",
+      "author": "@demo"
+    },
+    "page": {
+      "actions": [
+        "configure",
+        "add"
+      ],
+      "toolbar": [
+        "charts",
+        "search",
+        "refresh",
+        "sort",
+        "layout"
+      ],
+      "blocks": [
+        {
+          "kind": "filter",
+          "filter": {
+            "id": "view",
+            "widget": "view"
+          }
+        },
+        {
+          "kind": "filter",
+          "filter": {
+            "id": "search",
+            "widget": "search"
+          }
+        },
+        {
+          "kind": "utility",
+          "tool": "refresh"
+        },
+        {
+          "kind": "utility",
+          "tool": "sort"
+        },
+        {
+          "kind": "utility",
+          "tool": "layout"
+        }
+      ],
+      "categories": "menu",
+      "layout": "list",
+      "detailLayout": "tabs",
+      "columns": [
+        {
+          "field": "title"
+        },
+        {
+          "field": "tags"
+        },
+        {
+          "field": "updatedAt"
+        },
+        {
+          "field": "actions"
+        }
+      ]
+    },
+    "auth": {
+      "type": "browser",
+      "label": "X 账号",
+      "labelEn": "X account",
+      "loginUrl": "https://x.com/i/flow/login"
+    }
+  }
+}

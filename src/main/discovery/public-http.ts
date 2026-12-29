@@ -15,11 +15,13 @@ for (const cidr of [
   blocked.addSubnet(address, Number(prefix))
 }
 
+export function publicIPv4(address: string) { return isIPv4(address) && !blocked.check(address) }
+
 // Pin the actual socket to a checked DNS answer. No second lookup, pooled connection,
 // DNS search suffix, IPv6 transition address or fallback to a different address family.
 const publicLookup: LookupFunction = (hostname, options, done) => {
   lookup(`${hostname}.`, { family: 4, all: true }, (err, answers) => {
-    if (err || !answers.length || answers.some(a => a.family !== 4 || !isIPv4(a.address) || blocked.check(a.address))) {
+    if (err || !answers.length || answers.some(a => a.family !== 4 || !publicIPv4(a.address))) {
       done(new Error('没有安全的公网 IPv4 地址'), '')
       return
     }
@@ -69,6 +71,15 @@ function pinnedRequest(url: URL, headers: Record<string, string>, signal: AbortS
     req.once('error', reject)
     if (method === 'POST') req.end(body ?? '')
   })
+}
+
+/** Rule icons use the same public-address pinning as discovery JSON, without any account headers. */
+export function publicIconResponse(src: string, signal: AbortSignal, fetchImpl?: typeof fetch): Promise<Response> {
+  const url = publicTarget(src, new URL(src).hostname)
+  const headers = { 'User-Agent': 'FishBone-Discovery', 'Accept-Encoding': 'identity', Accept: 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml' }
+  return fetchImpl ? fetchImpl(url.href, {
+    method: 'GET', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store', headers, signal,
+  }) : pinnedRequest(url, headers, signal)
 }
 
 async function readJson(response: Response, site: string, authenticated = false): Promise<unknown> {

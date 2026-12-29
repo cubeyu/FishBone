@@ -76,7 +76,7 @@ export function checkData(value: unknown, mode: 'config' | 'sample' | 'request' 
     }
     if (mode === 'config' && key === 'auth' && v && typeof v === 'object' && !Array.isArray(v)) {
       const kind = Object.getOwnPropertyDescriptor(v, 'type')?.value
-      if (kind === 'cookie' || kind === 'token') { checkData(v, mode, depth + 1, true); continue }
+      if (kind === 'cookie' || kind === 'token' || kind === 'browser') { checkData(v, mode, depth + 1, true); continue }
     }
     if (mode === 'config') {
       if (/^(?:script|javascript|eval|preRequestScript|postRequestScript|transformScript)$/i.test(key)) throw Error('不支持脚本')

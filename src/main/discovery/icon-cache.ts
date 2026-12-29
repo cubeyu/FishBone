@@ -1,15 +1,19 @@
 import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { cleanDiscoveryIcon, RULE_ICON_BYTES, ruleImageType } from '../../shared/discovery-icon'
+import { publicIconResponse } from './public-http'
 
 const PREFIX = 'fishbone-media://discovery-icon/'
 const HASH = /^[a-f0-9]{64}$/
 const MAX_BYTES = 4 * 1024 * 1024
-const EXTENSIONS = ['png', 'jpg', 'webp', 'gif', 'avif'] as const
+const EXTENSIONS = ['png', 'jpg', 'webp', 'gif', 'avif', 'svg'] as const
 type Extension = typeof EXTENSIONS[number]
+type Image = { bytes: Buffer; ext: Extension }
+type RuleGrant = { url: string; controller: AbortController }
 
 const MIME: Record<Extension, string> = {
-  png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif',
+  png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif', svg: 'image/svg+xml',
 }
 
 /** Remote icon URLs currently allowed by both the main cache and the renderer. */
@@ -31,11 +35,17 @@ function signature(bytes: Buffer): Extension | null {
   return null
 }
 
-async function download(url: string, fetchImpl: typeof fetch): Promise<{ bytes: Buffer; ext: Extension }> {
-  if (!isRemoteDiscoveryIcon(url)) throw new Error('Invalid discovery icon URL')
-  const response = await fetchImpl(url, { redirect: 'error', signal: AbortSignal.timeout(15000) })
-  if (response.status !== 200 || response.redirected) throw new Error('Invalid discovery icon response')
-  if (Number(response.headers.get('content-length')) > MAX_BYTES) throw new Error('Discovery icon too large')
+async function download(url: string, fetchImpl?: typeof fetch, grant?: RuleGrant): Promise<Image> {
+  if (!grant && !isRemoteDiscoveryIcon(url)) throw new Error('Invalid discovery icon URL')
+  const limit = grant ? RULE_ICON_BYTES : MAX_BYTES
+  const timeout = AbortSignal.timeout(15000)
+  const signal = grant ? AbortSignal.any([timeout, grant.controller.signal]) : timeout
+  const response = grant ? await publicIconResponse(url, signal, fetchImpl)
+    : await (fetchImpl ?? globalThis.fetch)(url, { redirect: 'error', signal })
+  if (response.status !== 200 || response.redirected || Number(response.headers.get('content-length')) > limit) {
+    void response.body?.cancel().catch(() => {})
+    throw new Error('Invalid discovery icon response')
+  }
   const reader = response.body?.getReader()
   if (!reader) throw new Error('Missing discovery icon body')
   const chunks: Uint8Array[] = []
@@ -45,7 +55,7 @@ async function download(url: string, fetchImpl: typeof fetch): Promise<{ bytes: 
       const { done, value } = await reader.read()
       if (done) break
       size += value.byteLength
-      if (size > MAX_BYTES) throw new Error('Discovery icon too large')
+      if (size > limit) throw new Error('Discovery icon too large')
       chunks.push(value)
     }
   } catch (error) {
@@ -53,21 +63,22 @@ async function download(url: string, fetchImpl: typeof fetch): Promise<{ bytes: 
     throw error
   }
   const bytes = Buffer.concat(chunks, size)
-  const ext = signature(bytes)
+  const ext = grant ? ruleImageType(bytes) : signature(bytes)
   if (!ext) throw new Error('Unsupported discovery icon format')
   return { bytes, ext }
 }
 
 /**
- * Local cache for discovery-item icons. URLs issued to the renderer carry only a content hash plus
- * the original public URL; the protocol handler checks both, reads from disk, and fetches lazily.
+ * Item covers retain their original allowlisted ?src URL. Rule icons have a distinct hash namespace
+ * and are resolved only through the main process's current installed-source grants.
  */
 export class DiscoveryIconCache {
   private readonly root: string
-  private readonly fetchImpl: typeof fetch
-  private readonly pending = new Map<string, Promise<{ bytes: Buffer; ext: Extension } | null>>()
+  private readonly fetchImpl?: typeof fetch
+  private readonly pending = new Map<string, Promise<Image | null>>()
+  private readonly rules = new Map<string, RuleGrant>()
 
-  constructor(root: string, fetchImpl: typeof fetch = globalThis.fetch) {
+  constructor(root: string, fetchImpl?: typeof fetch) {
     this.root = root
     this.fetchImpl = fetchImpl
   }
@@ -80,12 +91,32 @@ export class DiscoveryIconCache {
     return `${PREFIX}${this.hash(url)}?src=${Buffer.from(url, 'utf8').toString('base64url')}`
   }
 
-  private async read(hash: string): Promise<{ bytes: Buffer; ext: Extension } | null> {
+  ruleUrl(src: string): string {
+    let url: string | undefined
+    try { url = cleanDiscoveryIcon(src) } catch { return '' }
+    if (!url || url.startsWith('data:')) return url ?? ''
+    const hash = this.hash(`rule:${url}`)
+    if (!this.rules.has(hash)) this.rules.set(hash, { url, controller: new AbortController() })
+    return PREFIX + hash
+  }
+
+  replaceRuleIcons(urls: string[]): void {
+    const active = new Set(urls.filter(src => /^https:/i.test(src)).map(src => this.ruleUrl(src)))
+    for (const [hash, grant] of this.rules) {
+      if (active.has(PREFIX + hash)) continue
+      this.rules.delete(hash)
+      this.pending.delete(hash)
+      grant.controller.abort()
+    }
+  }
+
+  private async read(hash: string, grant?: RuleGrant): Promise<Image | null> {
     for (const ext of EXTENSIONS) {
+      if (!grant && ext === 'svg') continue
       try {
         const file = path.join(this.root, `${hash}.${ext}`)
         const bytes = await fs.readFile(file)
-        if (bytes.byteLength > MAX_BYTES || signature(bytes) !== ext) continue
+        if (bytes.byteLength > MAX_BYTES || (grant ? ruleImageType(bytes) : signature(bytes)) !== ext) continue
         return { bytes, ext }
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
@@ -103,18 +134,20 @@ export class DiscoveryIconCache {
     catch (error) { await fs.unlink(temp).catch(() => {}); throw error }
   }
 
-  private load(hash: string, url: string): Promise<{ bytes: Buffer; ext: Extension } | null> {
+  private load(hash: string, url: string, grant?: RuleGrant): Promise<Image | null> {
     const existing = this.pending.get(hash)
     if (existing) return existing
     const task = (async () => {
-      const cached = await this.read(hash)
+      const cached = await this.read(hash, grant)
       if (cached) return cached
       try {
-        const image = await download(url, this.fetchImpl)
+        grant?.controller.signal.throwIfAborted()
+        const image = await download(url, this.fetchImpl, grant)
+        grant?.controller.signal.throwIfAborted()
         await this.write(hash, image.bytes, image.ext)
         return image
       } catch { return null }
-    })().finally(() => this.pending.delete(hash))
+    })().finally(() => { if (this.pending.get(hash) === task) this.pending.delete(hash) })
     this.pending.set(hash, task)
     return task
   }
@@ -124,8 +157,19 @@ export class DiscoveryIconCache {
     try {
       if (url.protocol !== 'fishbone-media:' || url.hostname !== 'discovery-icon') return miss(404)
       const hash = url.pathname.slice(1)
+      if (!HASH.test(hash)) return miss(400)
+      if (url.href === PREFIX + hash) {
+        const grant = this.rules.get(hash)
+        if (!grant) return miss(404)
+        const image = await this.load(hash, grant.url, grant)
+        if (!image || this.rules.get(hash) !== grant) return miss(404)
+        return new Response(image.bytes as BodyInit, { headers: {
+          'Content-Type': MIME[image.ext], 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy': "default-src 'none'; sandbox",
+        } })
+      }
       const encoded = url.searchParams.get('src')
-      if (!HASH.test(hash) || !encoded) return miss(400)
+      if (!encoded) return miss(400)
       let source = ''
       try { source = Buffer.from(encoded, 'base64url').toString('utf8') } catch { /* invalid base64url */ }
       if (!isRemoteDiscoveryIcon(source) || this.localUrl(source) !== url.href) return miss(400)

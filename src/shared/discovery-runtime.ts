@@ -1,4 +1,5 @@
 import type { DiscoveryBlock, DiscoveryParser, DiscoveryQuery, DiscoveryRule } from './discovery'
+import { isAppStoreRule } from './discovery'
 import { buildRequestPlan } from './discovery-requests'
 import { paramVariables, resolveDiscoveryParams } from './discovery-params'
 import { defaultDiscoveryParser } from './discovery-presets'
@@ -51,13 +52,13 @@ export function planRuleRequest(ctx: DiscoveryRuleContext, kind: DiscoveryQuery[
   if (!independent && block?.path && block.path !== request.path) throw new Error('请求路径与栏目不一致')
   const parser = independent?.parser ?? chart?.parser ?? tab?.parser ?? (tab
     ? rule.id === 'github' ? undefined : defaultDiscoveryParser('tabs', rule, rule.tabs.indexOf(tab))
-    : chart && rule.id === 'apple' ? defaultDiscoveryParser('charts', rule, rule.charts.indexOf(chart)) : sourceParser(rule))
+    : chart && isAppStoreRule(rule) ? defaultDiscoveryParser('charts', rule, rule.charts.indexOf(chart)) : sourceParser(rule))
   if (!parser) throw new Error('请配置响应解析规则')
   const params = paramVariables(resolveDiscoveryParams(rule, ctx.params, typeof vars.country === 'string' ? vars.country : undefined))
   const page = ctx.page ?? 1
   const size = Math.min(ctx.limit ?? request.pagination?.size ?? cap ?? 20, cap ?? 100, 100)
   if (!Number.isSafeInteger(page) || page < 1 || page > 1000 || !Number.isSafeInteger(size) || size < 1) throw new Error('无效的页码或请求数量')
   const values = { country: 'us', ...params, page, limit: size, cursor: ctx.cursor ?? '', offset: (page - 1) * size,
-    category: filter?.param || filter?.value || '', ...vars }
+    category: chart?.defaultCategory ? filter?.value || chart.defaultCategory : filter?.param || filter?.value || '', ...vars }
   return { ...buildRequestPlan(host, request, values), parser, request, host }
 }

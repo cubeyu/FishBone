@@ -1,0 +1,34 @@
+{
+  "id": "hacker-news",
+  "name": "Hacker News",
+  "type": "article",
+  "domain": "news.ycombinator.com",
+  "apiDomain": "hn.algolia.com",
+  "version": "1.0.0",
+  "enabled": true,
+  "interval": "manual",
+  "linkPatterns": ["/item?id={id}"],
+  "request": { "method": "GET", "path": "/api/v1/items/{id}" },
+  "map": { "title": "title", "author": "author", "metric": "points" },
+  "sample": { "id": 1, "title": "Y Combinator", "author": "pg", "points": 57 },
+  "charts": [{
+    "chartKey": "front-page",
+    "label": "首页热门",
+    "labelEn": "Front page",
+    "mode": "source",
+    "limit": 30,
+    "request": { "method": "GET", "path": "/api/v1/search", "query": { "tags": "front_page", "hitsPerPage": 30 } },
+    "parser": {
+      "root": "hits",
+      "fields": [
+        { "key": "id", "path": "objectID", "type": "string", "required": true },
+        { "key": "title", "path": "title", "type": "string", "required": true },
+        { "key": "author", "path": "author", "type": "string" },
+        { "key": "metric", "path": "points", "type": "number" },
+        { "key": "comments", "label": "评论", "path": "num_comments", "type": "number" }
+      ],
+      "sample": { "hits": [{ "objectID": "1", "title": "Y Combinator", "author": "pg", "points": 57, "num_comments": 3 }] }
+    }
+  }],
+  "tabs": [{ "label": "概览", "kind": "overview" }]
+}

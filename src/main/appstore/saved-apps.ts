@@ -220,8 +220,8 @@ export class SavedAppsService {
     this.reviewsTtlMs = Math.max(0, options.reviewsTtlMs ?? DEFAULT_REVIEWS_TTL_MS)
   }
 
-  private context(country: string, params?: DiscoveryParamValues, tab?: string) {
-    return this.currentRule && appleContext(this.currentRule(), country, params, tab)
+  private context(country: string, params?: DiscoveryParamValues, tab?: string, rule = this.currentRule?.()) {
+    return rule && appleContext(rule, country, params, tab)
   }
 
   private emitChanged(): void {
@@ -461,9 +461,10 @@ export class SavedAppsService {
   }
 
   /** 解析并批量校验链接 / App ID（不写库）；最多处理 50 行。 */
-  async previewLinks(text: string, defaultCountry: string): Promise<SavedAppLinkPreview[]> {
+  async previewLinks(text: string, defaultCountry: string, rule?: DiscoveryRule, params?: DiscoveryParamValues): Promise<SavedAppLinkPreview[]> {
     const defaultCc = normalizeCountry(defaultCountry)
     const fallbackCountry = isStorefront(defaultCc) ? defaultCc : 'us'
+    const markets = rule?.params?.find(param => param.name === 'country')?.options
     const lines = String(text ?? '')
       .split(/\r?\n/)
       .map((line) => line.trim())
@@ -481,7 +482,7 @@ export class SavedAppsService {
         continue
       }
       const cc = normalizeCountry(parsed.country ?? fallbackCountry)
-      if (!isStorefront(cc)) {
+      if (!isStorefront(cc) || (markets && !markets.some(option => option.value === cc))) {
         previews.push({ raw, appleId: parsed.appleId, country: parsed.country, status: 'invalid', errorCode: 'unrecognized' })
         continue
       }
@@ -502,7 +503,7 @@ export class SavedAppsService {
       byCountry.set(item.country, list)
     }
     for (const [cc, items] of byCountry) {
-      const apps = await this.client.lookup(items.map(item => item.appleId), cc, { context: this.context(cc) })
+      const apps = await this.client.lookup(items.map(item => item.appleId), cc, { context: this.context(cc, params, undefined, rule) })
       const byId = new Map(apps.map((app) => [app.appleId, app]))
       for (const item of items) {
         const app = byId.get(item.appleId)
@@ -585,7 +586,11 @@ export class SavedAppsService {
 
   /** 列表新增时先用已有缓存（lookup 内存缓存 / 榜单缓存 / 旧快照）预填展示字段。 */
   private prefillFromCache(appleId: string, country: string): { name: string; developer: string; iconUrl: string } {
-    const peek = this.client.cachedLookup?.(appleId, country, this.context(country)) ?? null
+    // The shared library may receive a country only available on another App Store source.
+    const rule = this.currentRule?.()
+    const markets = rule?.params?.find(p => p.name === 'country')?.options
+    const peek = markets && !markets.some(option => option.value === country) ? null
+      : this.client.cachedLookup?.(appleId, country, this.context(country, undefined, undefined, rule))
     if (peek) return { name: peek.name, developer: peek.developer, iconUrl: peek.artworkUrl }
     const snapshot = this.database.listSavedAppSnapshots(appleId).find((item) => item.country === country && item.available)
     if (snapshot) return { name: snapshot.name, developer: snapshot.developer, iconUrl: snapshot.artworkUrl }
@@ -632,13 +637,23 @@ export class SavedAppsService {
   }
 
   /** 刷新已抓取国家（或指定国家）并等待完成；失败不抛，返回最新 detail。 */
-  async refresh(id: string, countries?: string[]): Promise<SavedAppDetail | null> {
+  async refresh(id: string, countries?: string[], rule?: DiscoveryRule, params?: DiscoveryParamValues): Promise<SavedAppDetail | null> {
     const app = this.database.getSavedApp(id)
     if (!app) return null
     let targets: string[]
     if (countries === undefined) {
       const attempted = this.database.listSavedAppSnapshots(app.appleId).map((snapshot) => snapshot.country)
-      targets = attempted.length ? sortCountryCodes(attempted) : [...APP_STORE_PINNED_COUNTRIES]
+      const countryParam = rule?.params?.find(p => p.name === 'country')
+      const markets = countryParam?.options
+      const available = markets ? attempted.filter(country => markets.some(option => option.value === country)) : attempted
+      const pinned = markets?.filter(option => option.pinned).map(option => option.value)
+      if (available.length) targets = sortCountryCodes(available)
+      else if (pinned?.length) targets = pinned
+      else if (markets?.length) {
+        const candidate = [params?.country, app.primaryStorefront, countryParam?.default]
+          .find(code => typeof code === 'string' && markets.some(option => option.value === code))
+        targets = [typeof candidate === 'string' ? candidate : markets[0].value]
+      } else targets = [...APP_STORE_PINNED_COUNTRIES]
     } else {
       targets = []
       const seen = new Set<string>()
@@ -651,7 +666,7 @@ export class SavedAppsService {
     }
     if (targets.length > 0) {
       try {
-        await this.enqueueSync([id], targets)
+        await this.enqueueSync([id], targets, rule, params)
       } catch (error) {
         console.warn('[saved-apps] 刷新失败:', error)
       }
@@ -664,13 +679,13 @@ export class SavedAppsService {
    * 入队即计入 syncing（引用计数）并 onChanged；每国完成、结束再 onChanged。
    * 永不 reject（异常记录 console.warn）。
    */
-  private enqueueSync(ids: string[], countries: string[]): Promise<void> {
+  private enqueueSync(ids: string[], countries: string[], rule?: DiscoveryRule, params?: DiscoveryParamValues): Promise<void> {
     const uniqueIds = [...new Set(ids)]
     for (const id of uniqueIds) this.syncing.set(id, (this.syncing.get(id) ?? 0) + 1)
     this.emitChanged()
     const task = async (): Promise<void> => {
       try {
-        await this.runSync(uniqueIds, countries)
+        await this.runSync(uniqueIds, countries, rule, params)
       } catch (error) {
         console.warn('[saved-apps] 同步任务异常:', error)
       } finally {
@@ -687,21 +702,21 @@ export class SavedAppsService {
     return run
   }
 
-  private async runSync(ids: string[], countries: string[]): Promise<void> {
+  private async runSync(ids: string[], countries: string[], rule?: DiscoveryRule, params?: DiscoveryParamValues): Promise<void> {
     if (ids.length === 0 || countries.length === 0) return
     let lastError: string | null = null
     let anySuccess = false
     /** 本次任务里每个国家 lookup 到的完整结果（bundleId 不在快照表里，需要它来补） */
     const lookupsByCountry = new Map<string, Map<string, AppleLookupApp>>()
 
-    const markets = this.currentRule?.().params?.find(p => p.name === 'country')?.options
+    const markets = (rule ?? this.currentRule?.())?.params?.find(p => p.name === 'country')?.options
     for (const country of countries) {
       if (markets && !markets.some(o => o.value === country)) continue
       const apps = ids.map((id) => this.database.getSavedApp(id)).filter((app): app is SavedApp => Boolean(app))
       if (apps.length === 0) break
       let results: AppleLookupApp[]
       try {
-        results = await this.client.lookup(apps.map((app) => app.appleId), country, { fresh: true, context: this.context(country) })
+        results = await this.client.lookup(apps.map((app) => app.appleId), country, { fresh: true, context: this.context(country, params, undefined, rule) })
       } catch (error) {
         lastError = `[${country}] ${error instanceof Error ? error.message : String(error)}`
         /* 失败：不覆盖旧快照；把错误先写到 app 上让 UI 立即看到，继续其它国家 */

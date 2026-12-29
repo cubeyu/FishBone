@@ -11,6 +11,8 @@ const { DiscoveryService } = require('../dist/main/discovery/service.js')
 const { ProjectDatabase } = require('../dist/main/db/project-database.js')
 const { discoveryUid } = require('../dist/shared/discovery.js')
 const { discoveryPresets, newDiscoveryRule } = require('../dist/shared/discovery-presets.js')
+const { importDiscoveryRule } = require('../dist/shared/discovery-transfer.js')
+const fixtures = require('./discovery-source-fixtures.cjs')(importDiscoveryRule)
 
 const IMAGE = fs.readFileSync(path.join(__dirname, 'fixtures', 'xhs-cover-1.png'))
 const VIDEO = fs.readFileSync(path.join(__dirname, 'fixtures', 'xhs-video.mp4'))
@@ -183,6 +185,7 @@ test('favorites lifecycle: removing a favorite forgets its media cache; pruning 
   const presets = discoveryPresets()
   const service = new DiscoveryService(db, { list: () => [] }, { media, confirmHost: async () => true, fetchImpl: mediaFetch(calls) })
   try {
+    await fixtures.install(service, 'red')
     const uid = discoveryUid('red', 'note', 'fav-1')
     const item = { uid, id: 'fav-1', src: 'red', type: 'note', title: 'Favorite', author: '', url: 'https://www.xiaohongshu.com/explore/fav-1' }
     db.discovery.mutate({ type: 'save', item }, presets)

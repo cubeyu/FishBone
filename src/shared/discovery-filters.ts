@@ -3,6 +3,7 @@ import type {
   DiscoveryPage, DiscoveryPageBlock, DiscoveryPageTool, DiscoveryRule,
 } from './discovery'
 import { choice, object, text } from './discovery-parser'
+import { isAppStoreRule } from './discovery'
 
 export type DiscoveryBlockContext = 'list' | 'search' | 'tab'
 export interface DiscoveryFilterContext {
@@ -39,8 +40,8 @@ function accountChartKeys(rule: DiscoveryRule) {
 }
 
 function defaultWhen(rule: DiscoveryRule, widget: DiscoveryFilterWidget, ref?: string): DiscoveryFilterWhen | undefined {
-  if (rule.id === 'apple' && widget === 'category') return { context: ['list'] }
-  if (rule.id !== 'red') return undefined
+  if (isAppStoreRule(rule) && widget === 'category') return { context: ['list'] }
+  if (rule.guest !== 'explore') return undefined
   if (widget === 'category') return { context: ['list'] }
   if (widget === 'view') { const keys = accountChartKeys(rule); return keys.length ? { chartKeys: keys } : undefined }
   if (widget === 'param' && ref === 'noteType') return { context: ['search'] }
@@ -59,12 +60,12 @@ export function blocksFromToolbar(rule: DiscoveryRule, page: Pick<DiscoveryPage,
       }
     } else if (tool === 'charts') {
       const when = defaultWhen(rule, 'view')
-      blocks.push({ kind: 'filter', filter: { id: 'view', widget: 'view', ...(rule.id === 'red' ? { zone: 'row' as const } : {}), ...(when ? { when } : {}) } })
+      blocks.push({ kind: 'filter', filter: { id: 'view', widget: 'view', ...(rule.guest === 'explore' ? { zone: 'row' as const } : {}), ...(when ? { when } : {}) } })
     } else if (tool === 'categories') {
       if (rule.categories?.length) {
         const when = defaultWhen(rule, 'category')
         const mainChart = rule.charts.find(chart => chart.chartKey === 'recommend') ?? rule.charts[0]
-        const allLabel = rule.id === 'red' ? mainChart?.label : undefined
+        const allLabel = rule.guest === 'explore' ? mainChart?.label : undefined
         blocks.push({ kind: 'filter', filter: { id: 'category', widget: 'category', ...(allLabel ? { allLabel } : {}), control: page.categories === 'tabs' ? 'tabs' : 'select', zone: page.categories === 'tabs' ? 'row' : 'toolbar', ...(when ? { when } : {}) } })
       }
     } else if (tool === 'search') {
@@ -88,7 +89,7 @@ export function blocksFromToolbar(rule: DiscoveryRule, page: Pick<DiscoveryPage,
 
 /** Backfill the combined chart/category row semantics onto already stored Xiaohongshu blocks. */
 export function applyDefaultXhsBlockLayout(rule: DiscoveryRule, blocks: DiscoveryPageBlock[]): DiscoveryPageBlock[] {
-  if (rule.id !== 'red') return blocks
+  if (rule.guest !== 'explore') return blocks
   const accountKeys = accountChartKeys(rule)
   const mainChart = rule.charts.find(chart => chart.chartKey === 'recommend') ?? rule.charts[0]
   return blocks.map(block => {

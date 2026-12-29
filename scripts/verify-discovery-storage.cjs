@@ -9,6 +9,8 @@ const out = process.argv[2] ? path.resolve(process.argv[2]) : path.resolve(__dir
 const { ProjectDatabase } = require(path.join(out, 'main/db/project-database.js'))
 const { discoveryUid } = require(path.join(out, 'shared/discovery.js'))
 const { discoveryPresets } = require(path.join(out, 'shared/discovery-presets.js'))
+const { importDiscoveryRule } = require(path.join(out, 'shared/discovery-transfer.js'))
+const fixtures = require('./discovery-source-fixtures.cjs')(importDiscoveryRule)
 const { defaultDiscoveryPage, discoveryPage } = require(path.join(out, 'shared/discovery-page.js'))
 
 const preset = {
@@ -148,7 +150,19 @@ function verify(db) {
   assert.deepEqual(repo.rules(upgraded)[0].params, [], 'explicitly removed dimensions stay removed')
   mutate({ type: 'removeRule', id: preset.id })
   assert.deepEqual(repo.rules(presets), presets)
-  const builtins = discoveryPresets()
+  // Simulate the previous client's preset catalogue only for the repository migration cases.
+  const builtins = [...discoveryPresets(), ...fixtures.all()]
+  const base = builtins.find(rule => rule.id === 'twitter')
+  const old = { ...base, name: '旧 X', recipeVersion: 2, enabled: false, browser: undefined, localLink: undefined, auth: undefined, charts: [], page: { ...base.page,
+    blocks: base.page.blocks.filter(b => b.filter?.id !== 'view'), toolbar: ['search', 'sort', 'layout'], columns: [{ field: 'title' }] } }
+  repo.mutate({ type: 'saveRule', rule: old }, builtins)
+  const migrated = repo.rules(builtins).find(r => r.id === 'twitter')
+  assert.equal(migrated.enabled, false)
+  assert.equal(migrated.name, '旧 X')
+  assert.deepEqual(migrated.page.columns, old.page.columns)
+  assert.ok(migrated.page.toolbar.includes('charts'))
+  assert.equal(migrated.charts.length, base.charts.length)
+  repo.mutate({ type: 'removeRule', id: base.id }, builtins)
   const oldApple = structuredClone(builtins.find(rule => rule.id === 'apple'))
   delete oldApple.page
   oldApple.recipeVersion = 2
@@ -225,14 +239,28 @@ function verify(db) {
   assert.equal(stableV4Red.charts.find(chart => chart.label === '推荐').limit, 100)
   assert.equal(stableV4Red.charts.find(chart => chart.label === '推荐').request.pagination.size, 20)
   const staleV4 = structuredClone(v4Red)
+  delete staleV4.provider
+  delete staleV4.guest
+  delete staleV4.charts[0].defaultCategory
+  staleV4.charts[0].request.body.category = 'homefeed_recommend'
   staleV4.charts.find(chart => chart.label === '推荐').requiresAccount = true
   repo.mutate({ type: 'saveRule', rule: staleV4 }, builtins)
-  assert.equal('requiresAccount' in repo.rules(builtins).find(rule => rule.id === 'red').charts.find(chart => chart.label === '推荐'), false, 'v4 rules clear the old homefeed login-only flag')
+  const legacyRed = repo.rules(builtins).find(rule => rule.id === 'red')
+  assert.equal('requiresAccount' in legacyRed.charts.find(chart => chart.label === '推荐'), false, 'v4 rules clear the old homefeed login-only flag')
+  assert.equal(legacyRed.provider, 'xiaohongshu')
+  assert.equal(legacyRed.guest, 'explore')
+  assert.equal(legacyRed.charts[0].request.body.category, '{category}')
   repo.mutate({ type: 'removeRule', id: 'red' }, builtins)
   const noTypeV4 = structuredClone(v4Red)
+  delete noTypeV4.provider
   noTypeV4.params = noTypeV4.params.filter(param => param.name !== 'noteType')
   repo.mutate({ type: 'saveRule', rule: noTypeV4 }, builtins)
   assert.deepEqual(repo.rules(builtins).find(rule => rule.id === 'red').params.map(param => param.name), ['noteType', 'sort'], 'v4 rules saved before the filter also inherit it')
+  const customRed = { ...v4Red, categories: v4Red.categories.slice(1), guest: undefined }
+  repo.mutate({ type: 'saveRule', rule: customRed }, builtins)
+  const customized = repo.rules(builtins).find(rule => rule.id === 'red')
+  assert.deepEqual(customized.categories, customRed.categories, 'explicitly removed channels are not restored by legacy migrations')
+  assert.equal(customized.guest, undefined)
   repo.mutate({ type: 'removeRule', id: 'red' }, builtins)
   mutate({ type: 'read', uid: item.uid })
   assert.deepEqual(state().events.map(e => e.read), [false, true])

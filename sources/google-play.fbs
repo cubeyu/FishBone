@@ -1,0 +1,180 @@
+{
+  "format": "fishbone-source",
+  "schemaVersion": 1,
+  "rule": {
+    "id": "play",
+    "name": "Google Play",
+    "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cmVjdCB4PSIwIiB5PSIwIiB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHJ4PSI1IiBmaWxsPSIjMDg3ZjU1IiBzdHJva2U9Im5vbmUiLz48cGF0aCBkPSJNNCAzLjcxdjE2LjU4YS43IC43IDAgMCAwIDEuMDUgLjYwNmwxNC42MjIgLTguNDJhLjU1IC41NSAwIDAgMCAwIC0uOTUzbC0xNC42MjIgLTguNDE5YS43IC43IDAgMCAwIC0xLjA1IC42MDdsMCAtLjAwMSI+PC9wYXRoPjxwYXRoIGQ9Ik0xNSA5bC0xMC41IDExLjUiPjwvcGF0aD48cGF0aCBkPSJNNC41IDMuNWwxMC41IDExLjUiPjwvcGF0aD48L3N2Zz4=",
+    "type": "app",
+    "domain": "play.google.com",
+    "version": "1.0.0",
+    "interval": "manual",
+    "enabled": true,
+    "recipeVersion": 2,
+    "path": "/store/apps/details?id={id}",
+    "apiDomain": "play.google.com",
+    "request": {
+      "method": "GET",
+      "path": "/store/apps/details",
+      "headers": {},
+      "query": {
+        "id": "{id}"
+      },
+      "body": {},
+      "auth": "none",
+      "credential": "",
+      "pagination": {
+        "kind": "none",
+        "pageKey": "page",
+        "sizeKey": "limit",
+        "size": 20,
+        "nextPath": ""
+      },
+      "dependsOn": ""
+    },
+    "linkPatterns": [
+      "/store/apps/details?id={id}"
+    ],
+    "charts": [],
+    "categories": [],
+    "tabs": [
+      {
+        "label": "概览",
+        "enabled": true,
+        "request": {
+          "method": "GET",
+          "path": "",
+          "headers": {},
+          "query": {},
+          "body": {},
+          "auth": "none",
+          "credential": "",
+          "pagination": {
+            "kind": "none",
+            "pageKey": "page",
+            "sizeKey": "limit",
+            "size": 20,
+            "nextPath": ""
+          },
+          "dependsOn": ""
+        },
+        "kind": "overview",
+        "field": "",
+        "path": "",
+        "when": ""
+      },
+      {
+        "label": "评价",
+        "enabled": true,
+        "request": {
+          "method": "GET",
+          "path": "",
+          "headers": {},
+          "query": {},
+          "body": {},
+          "auth": "none",
+          "credential": "",
+          "pagination": {
+            "kind": "none",
+            "pageKey": "page",
+            "sizeKey": "limit",
+            "size": 20,
+            "nextPath": ""
+          },
+          "dependsOn": ""
+        },
+        "kind": "reviews",
+        "field": "",
+        "path": "",
+        "when": ""
+      },
+      {
+        "label": "版本",
+        "enabled": true,
+        "request": {
+          "method": "GET",
+          "path": "",
+          "headers": {},
+          "query": {},
+          "body": {},
+          "auth": "none",
+          "credential": "",
+          "pagination": {
+            "kind": "none",
+            "pageKey": "page",
+            "sizeKey": "limit",
+            "size": 20,
+            "nextPath": ""
+          },
+          "dependsOn": ""
+        },
+        "kind": "versions",
+        "field": "",
+        "path": "",
+        "when": ""
+      }
+    ],
+    "map": {
+      "title": "title",
+      "author": "author",
+      "metric": "rating"
+    },
+    "sample": {
+      "id": "com.duolingo",
+      "title": "Duolingo",
+      "author": "Duolingo, Inc.",
+      "rating": 4.7
+    },
+    "page": {
+      "actions": [
+        "configure",
+        "add"
+      ],
+      "toolbar": [
+        "search",
+        "sort",
+        "layout"
+      ],
+      "blocks": [
+        {
+          "kind": "filter",
+          "filter": {
+            "id": "search",
+            "widget": "search"
+          }
+        },
+        {
+          "kind": "utility",
+          "tool": "sort"
+        },
+        {
+          "kind": "utility",
+          "tool": "layout"
+        }
+      ],
+      "categories": "menu",
+      "layout": "list",
+      "detailLayout": "tabs",
+      "columns": [
+        {
+          "field": "title"
+        },
+        {
+          "field": "category"
+        },
+        {
+          "field": "metric"
+        },
+        {
+          "field": "tags"
+        },
+        {
+          "field": "updatedAt"
+        },
+        {
+          "field": "actions"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,1624 @@
+{
+  "format": "fishbone-source",
+  "schemaVersion": 1,
+  "rule": {
+    "id": "red",
+    "name": "小红书",
+    "provider": "xiaohongshu",
+    "brand": "xiaohongshu",
+    "nameEn": "RedNote",
+    "card": "note",
+    "guest": "explore",
+    "albumPath": "/board/{id}",
+    "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDI0IDI0Ij48cmVjdCB4PSIwIiB5PSIwIiB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHJ4PSI1IiBmaWxsPSIjZmEyOTUwIiBzdHJva2U9Im5vbmUiLz48dGV4dCB4PSIxMiIgeT0iMTUuNSIgZmlsbD0iI2ZmZmZmZiIgZm9udC1zaXplPSIxMCIgZm9udC13ZWlnaHQ9IjcwMCIgdGV4dC1hbmNob3I9Im1pZGRsZSI+5bCP57qiPC90ZXh0Pjwvc3ZnPg==",
+    "type": "note",
+    "domain": "www.xiaohongshu.com",
+    "version": "1.0.0",
+    "interval": "manual",
+    "enabled": true,
+    "recipeVersion": 4,
+    "path": "/explore/{id}",
+    "apiDomain": "edith.xiaohongshu.com",
+    "request": {
+      "method": "POST",
+      "path": "/api/sns/web/v1/feed",
+      "headers": {},
+      "query": {},
+      "body": {
+        "source_note_id": "{id}",
+        "image_formats": [
+          "jpg",
+          "webp",
+          "avif"
+        ],
+        "extra": {
+          "need_body_topic": 1
+        },
+        "xsec_source": "{detail.xsec_source}",
+        "xsec_token": "{detail.xsec_token}"
+      },
+      "auth": "none",
+      "credential": "",
+      "pagination": {
+        "kind": "none",
+        "pageKey": "page",
+        "sizeKey": "limit",
+        "size": 20,
+        "nextPath": ""
+      },
+      "dependsOn": ""
+    },
+    "linkPatterns": [
+      "/explore/{id}",
+      "/discovery/item/{id}"
+    ],
+    "searchRequest": {
+      "method": "POST",
+      "path": "/api/sns/web/v1/search/notes",
+      "headers": {},
+      "query": {},
+      "body": {
+        "keyword": "{keyword}",
+        "page": "{page}",
+        "page_size": "{limit}",
+        "search_id": "{searchId}",
+        "sort": "{sort}",
+        "note_type": "{noteType}",
+        "ext_flags": [],
+        "geo": "",
+        "image_formats": [
+          "jpg",
+          "webp",
+          "avif"
+        ]
+      },
+      "auth": "none",
+      "credential": "",
+      "pagination": {
+        "kind": "page",
+        "pageKey": "page",
+        "sizeKey": "page_size",
+        "size": 20,
+        "nextPath": "data.has_more"
+      },
+      "dependsOn": ""
+    },
+    "charts": [
+      {
+        "label": "推荐",
+        "enabled": true,
+        "parser": {
+          "root": "data.items",
+          "fields": [
+            {
+              "key": "id",
+              "type": "string",
+              "path": "id",
+              "required": true,
+              "fallback": "",
+              "fallbackPaths": [
+                "note_card.note_id",
+                "note_card.noteId"
+              ]
+            },
+            {
+              "key": "title",
+              "type": "string",
+              "path": "note_card.title",
+              "required": true,
+              "fallback": "未命名笔记",
+              "fallbackPaths": [
+                "note_card.display_title"
+              ]
+            },
+            {
+              "key": "author",
+              "type": "string",
+              "path": "note_card.user.nickname",
+              "required": false,
+              "fallback": "",
+              "fallbackPaths": [
+                "note_card.user.nick_name",
+                "note_card.user.nickName"
+              ]
+            },
+            {
+              "key": "authorAvatar",
+              "type": "string",
+              "path": "note_card.user.avatar",
+              "required": false,
+              "fallback": "",
+              "fallbackPaths": [
+                "note_card.user.avatar_url",
+                "note_card.user.avatarUrl"
+              ]
+            },
+            {
+              "key": "metric",
+              "type": "string",
+              "path": "note_card.interact_info.liked_count",
+              "required": false,
+              "fallback": "",
+              "fallbackPaths": [
+                "note_card.interact_info.likedCount"
+              ]
+            },
+            {
+              "key": "category",
+              "type": "string",
+              "path": "note_card.type",
+              "required": false,
+              "fallback": "",
+              "transform": "enum",
+              "argument": "normal=图文,video=视频"
+            },
+            {
+              "key": "description",
+              "type": "string",
+              "path": "note_card.desc",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "iconUrl",
+              "type": "string",
+              "path": "note_card.cover.url_default",
+              "required": false,
+              "fallback": "",
+              "fallbackPaths": [
+                "note_card.cover.url_pre",
+                "note_card.cover.url",
+                "note_card.cover.info_list[1].url",
+                "note_card.cover.info_list[0].url",
+                "note_card.image_list[0].url_default"
+              ]
+            },
+            {
+              "key": "collected",
+              "type": "string",
+              "path": "note_card.interact_info.collected_count",
+              "required": false,
+              "fallback": "",
+              "label": "收藏",
+              "fallbackPaths": [
+                "note_card.interact_info.collectedCount"
+              ]
+            },
+            {
+              "key": "comments",
+              "type": "string",
+              "path": "note_card.interact_info.comment_count",
+              "required": false,
+              "fallback": "",
+              "label": "评论",
+              "fallbackPaths": [
+                "note_card.interact_info.commentCount"
+              ]
+            }
+          ],
+          "filter": {
+            "op": "equals",
+            "path": "model_type",
+            "value": "note"
+          },
+          "dedupeKey": "id",
+          "sample": {
+            "data": {
+              "items": [
+                {
+                  "id": "67fca12045",
+                  "model_type": "note",
+                  "xsec_source": "pc_search",
+                  "note_card": {
+                    "type": "normal",
+                    "title": "如何搭建自己的设计素材库",
+                    "display_title": "如何搭建自己的设计素材库",
+                    "desc": "把零散的灵感变成可以随时查找的参考。",
+                    "user": {
+                      "nickname": "示例作者",
+                      "avatar": "https://sns-avatar-qc.xhscdn.com/sample/avatar.webp"
+                    },
+                    "interact_info": {
+                      "liked_count": "1203",
+                      "collected_count": "348",
+                      "comment_count": "12"
+                    },
+                    "cover": {
+                      "url_default": "http://sns-webpic-qc.xhscdn.com/sample/cover.webp"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "request": {
+          "method": "POST",
+          "path": "/api/sns/web/v1/homefeed",
+          "headers": {},
+          "query": {},
+          "body": {
+            "cursor_score": "{cursor}",
+            "num": "{limit}",
+            "refresh_type": "{refreshType}",
+            "note_index": 0,
+            "unread_begin_note_id": "",
+            "unread_end_note_id": "",
+            "unread_note_count": 0,
+            "category": "{category}",
+            "search_key": "",
+            "need_num": "{limit}",
+            "image_formats": [
+              "jpg",
+              "webp",
+              "avif"
+            ],
+            "need_filter_image": false
+          },
+          "auth": "none",
+          "credential": "",
+          "pagination": {
+            "kind": "cursor",
+            "pageKey": "cursor_score",
+            "sizeKey": "num",
+            "size": 20,
+            "nextPath": "data.cursor_score"
+          },
+          "dependsOn": ""
+        },
+        "chartKey": "recommend",
+        "labelEn": "Recommended",
+        "mode": "source",
+        "limit": 100,
+        "path": "/api/sns/web/v1/homefeed",
+        "defaultCategory": "homefeed_recommend"
+      },
+      {
+        "label": "我的收藏",
+        "enabled": true,
+        "parser": {
+          "root": "data.notes",
+          "fields": [
+            {
+              "key": "id",
+              "type": "string",
+              "path": "note_id",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "title",
+              "type": "string",
+              "path": "display_title",
+              "required": true,
+              "fallback": "未命名笔记"
+            },
+            {
+              "key": "author",
+              "type": "string",
+              "path": "user.nickname",
+              "required": false,
+              "fallback": "",
+              "fallbackPaths": [
+                "user.nick_name"
+              ]
+            },
+            {
+              "key": "authorAvatar",
+              "type": "string",
+              "path": "user.avatar",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "metric",
+              "type": "string",
+              "path": "interact_info.liked_count",
+              "required": false,
+              "fallback": "",
+              "label": "赞",
+              "fallbackPaths": [
+                "interact_info.likedCount"
+              ]
+            },
+            {
+              "key": "category",
+              "type": "string",
+              "path": "type",
+              "required": false,
+              "fallback": "",
+              "transform": "enum",
+              "argument": "normal=图文,video=视频"
+            },
+            {
+              "key": "iconUrl",
+              "type": "string",
+              "path": "cover.url",
+              "required": false,
+              "fallback": "",
+              "fallbackPaths": [
+                "cover.info_list[0].url",
+                "cover.url_default"
+              ]
+            },
+            {
+              "key": "collected",
+              "type": "string",
+              "path": "interact_info.collected_count",
+              "required": false,
+              "fallback": "",
+              "label": "收藏"
+            },
+            {
+              "key": "comments",
+              "type": "string",
+              "path": "interact_info.comment_count",
+              "required": false,
+              "fallback": "",
+              "label": "评论"
+            },
+            {
+              "key": "shares",
+              "type": "string",
+              "path": "interact_info.share_count",
+              "required": false,
+              "fallback": "",
+              "label": "分享"
+            }
+          ],
+          "dedupeKey": "note_id",
+          "sample": {
+            "data": {
+              "notes": [
+                {
+                  "note_id": "67fca12045",
+                  "display_title": "我的收藏示例",
+                  "type": "normal",
+                  "xsec_token": "sample",
+                  "xsec_source": "pc_note",
+                  "user": {
+                    "user_id": "u1",
+                    "nickname": "示例作者",
+                    "avatar": "https://sns-avatar-qc.xhscdn.com/sample/avatar.webp"
+                  },
+                  "interact_info": {
+                    "liked_count": "1203",
+                    "collected_count": "348",
+                    "comment_count": "12",
+                    "share_count": "7"
+                  },
+                  "cover": {
+                    "url": "http://sns-webpic-qc.xhscdn.com/sample/cover.webp",
+                    "width": 360,
+                    "height": 480
+                  }
+                }
+              ],
+              "cursor": "",
+              "has_more": false
+            }
+          }
+        },
+        "request": {
+          "method": "GET",
+          "path": "/api/sns/web/v2/note/collect/page",
+          "headers": {},
+          "query": {
+            "cursor": "{cursor}",
+            "num": "{limit}"
+          },
+          "body": {},
+          "auth": "none",
+          "credential": "",
+          "pagination": {
+            "kind": "cursor",
+            "pageKey": "cursor",
+            "sizeKey": "num",
+            "size": 10,
+            "nextPath": "data.cursor"
+          },
+          "dependsOn": ""
+        },
+        "chartKey": "saved",
+        "labelEn": "My saved",
+        "mode": "source",
+        "limit": 5000,
+        "path": "/api/sns/web/v2/note/collect/page",
+        "requiresAccount": true
+      },
+      {
+        "label": "我的点赞",
+        "enabled": true,
+        "parser": {
+          "root": "data.notes",
+          "fields": [
+            {
+              "key": "id",
+              "type": "string",
+              "path": "note_id",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "title",
+              "type": "string",
+              "path": "display_title",
+              "required": true,
+              "fallback": "未命名笔记"
+            },
+            {
+              "key": "author",
+              "type": "string",
+              "path": "user.nickname",
+              "required": false,
+              "fallback": "",
+              "fallbackPaths": [
+                "user.nick_name"
+              ]
+            },
+            {
+              "key": "authorAvatar",
+              "type": "string",
+              "path": "user.avatar",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "metric",
+              "type": "string",
+              "path": "interact_info.liked_count",
+              "required": false,
+              "fallback": "",
+              "label": "赞",
+              "fallbackPaths": [
+                "interact_info.likedCount"
+              ]
+            },
+            {
+              "key": "category",
+              "type": "string",
+              "path": "type",
+              "required": false,
+              "fallback": "",
+              "transform": "enum",
+              "argument": "normal=图文,video=视频"
+            },
+            {
+              "key": "iconUrl",
+              "type": "string",
+              "path": "cover.url",
+              "required": false,
+              "fallback": "",
+              "fallbackPaths": [
+                "cover.info_list[0].url",
+                "cover.url_default"
+              ]
+            },
+            {
+              "key": "collected",
+              "type": "string",
+              "path": "interact_info.collected_count",
+              "required": false,
+              "fallback": "",
+              "label": "收藏"
+            },
+            {
+              "key": "comments",
+              "type": "string",
+              "path": "interact_info.comment_count",
+              "required": false,
+              "fallback": "",
+              "label": "评论"
+            },
+            {
+              "key": "shares",
+              "type": "string",
+              "path": "interact_info.share_count",
+              "required": false,
+              "fallback": "",
+              "label": "分享"
+            }
+          ],
+          "dedupeKey": "note_id",
+          "sample": {
+            "data": {
+              "notes": [
+                {
+                  "note_id": "67fca12045",
+                  "display_title": "我的收藏示例",
+                  "type": "normal",
+                  "xsec_token": "sample",
+                  "xsec_source": "pc_note",
+                  "user": {
+                    "user_id": "u1",
+                    "nickname": "示例作者",
+                    "avatar": "https://sns-avatar-qc.xhscdn.com/sample/avatar.webp"
+                  },
+                  "interact_info": {
+                    "liked_count": "1203",
+                    "collected_count": "348",
+                    "comment_count": "12",
+                    "share_count": "7"
+                  },
+                  "cover": {
+                    "url": "http://sns-webpic-qc.xhscdn.com/sample/cover.webp",
+                    "width": 360,
+                    "height": 480
+                  }
+                }
+              ],
+              "cursor": "",
+              "has_more": false
+            }
+          }
+        },
+        "request": {
+          "method": "GET",
+          "path": "/api/sns/web/v1/note/like/page",
+          "headers": {},
+          "query": {
+            "cursor": "{cursor}",
+            "num": "{limit}"
+          },
+          "body": {},
+          "auth": "none",
+          "credential": "",
+          "pagination": {
+            "kind": "cursor",
+            "pageKey": "cursor",
+            "sizeKey": "num",
+            "size": 10,
+            "nextPath": "data.cursor"
+          },
+          "dependsOn": ""
+        },
+        "chartKey": "liked",
+        "labelEn": "My likes",
+        "mode": "source",
+        "limit": 5000,
+        "path": "/api/sns/web/v1/note/like/page",
+        "requiresAccount": true
+      },
+      {
+        "label": "我的专辑",
+        "enabled": true,
+        "parser": {
+          "root": "data.boards",
+          "fields": [
+            {
+              "key": "id",
+              "type": "string",
+              "path": "id",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "title",
+              "type": "string",
+              "path": "name",
+              "required": true,
+              "fallback": "未命名专辑"
+            },
+            {
+              "key": "author",
+              "type": "string",
+              "path": "user.nickname",
+              "required": false,
+              "fallback": "",
+              "fallbackPaths": [
+                "user.nick_name"
+              ]
+            },
+            {
+              "key": "authorAvatar",
+              "type": "string",
+              "path": "user.images",
+              "required": false,
+              "fallback": "",
+              "fallbackPaths": [
+                "user.avatar"
+              ]
+            },
+            {
+              "key": "metric",
+              "type": "number",
+              "path": "total",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "description",
+              "type": "string",
+              "path": "desc",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "iconUrl",
+              "type": "string",
+              "path": "images[0]",
+              "required": false,
+              "fallback": "",
+              "fallbackPaths": [
+                "image",
+                "imageb[0]"
+              ]
+            },
+            {
+              "key": "albumId",
+              "type": "string",
+              "path": "id",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "albumCount",
+              "type": "number",
+              "path": "total",
+              "required": false,
+              "fallback": "",
+              "label": "笔记数"
+            }
+          ],
+          "dedupeKey": "id",
+          "sample": {
+            "data": {
+              "boards": [
+                {
+                  "id": "66687da8000000001703e630",
+                  "name": "我的专辑示例",
+                  "desc": "示例专辑",
+                  "total": 12,
+                  "images": [
+                    "http://sns-na-i1.xhscdn.com/sample/album.webp"
+                  ],
+                  "user": {
+                    "userid": "u1",
+                    "nickname": "示例作者",
+                    "images": "https://sns-avatar-qc.xhscdn.com/sample/avatar.webp"
+                  }
+                }
+              ],
+              "board_count": 1
+            }
+          }
+        },
+        "request": {
+          "method": "GET",
+          "path": "/api/sns/web/v1/board/user",
+          "headers": {},
+          "query": {
+            "page": "{page}",
+            "num": "{limit}"
+          },
+          "body": {},
+          "auth": "none",
+          "credential": "",
+          "pagination": {
+            "kind": "page",
+            "pageKey": "page",
+            "sizeKey": "num",
+            "size": 30,
+            "nextPath": ""
+          },
+          "dependsOn": ""
+        },
+        "chartKey": "albums",
+        "labelEn": "My albums",
+        "mode": "source",
+        "limit": 5000,
+        "path": "/api/sns/web/v1/board/user",
+        "requiresAccount": true
+      }
+    ],
+    "categories": [
+      {
+        "label": "穿搭",
+        "enabled": true,
+        "kind": "filter",
+        "field": "category",
+        "value": "homefeed.fashion_v3",
+        "param": "channel",
+        "chart": "推荐"
+      },
+      {
+        "label": "美食",
+        "enabled": true,
+        "kind": "filter",
+        "field": "category",
+        "value": "homefeed.food_v3",
+        "param": "channel",
+        "chart": "推荐"
+      },
+      {
+        "label": "彩妆",
+        "enabled": true,
+        "kind": "filter",
+        "field": "category",
+        "value": "homefeed.cosmetics_v3",
+        "param": "channel",
+        "chart": "推荐"
+      },
+      {
+        "label": "影视",
+        "enabled": true,
+        "kind": "filter",
+        "field": "category",
+        "value": "homefeed.movie_and_tv_v3",
+        "param": "channel",
+        "chart": "推荐"
+      },
+      {
+        "label": "职场",
+        "enabled": true,
+        "kind": "filter",
+        "field": "category",
+        "value": "homefeed.career_v3",
+        "param": "channel",
+        "chart": "推荐"
+      },
+      {
+        "label": "情感",
+        "enabled": true,
+        "kind": "filter",
+        "field": "category",
+        "value": "homefeed.love_v3",
+        "param": "channel",
+        "chart": "推荐"
+      },
+      {
+        "label": "家居",
+        "enabled": true,
+        "kind": "filter",
+        "field": "category",
+        "value": "homefeed.household_product_v3",
+        "param": "channel",
+        "chart": "推荐"
+      },
+      {
+        "label": "游戏",
+        "enabled": true,
+        "kind": "filter",
+        "field": "category",
+        "value": "homefeed.gaming_v3",
+        "param": "channel",
+        "chart": "推荐"
+      },
+      {
+        "label": "旅行",
+        "enabled": true,
+        "kind": "filter",
+        "field": "category",
+        "value": "homefeed.travel_v3",
+        "param": "channel",
+        "chart": "推荐"
+      },
+      {
+        "label": "健身",
+        "enabled": true,
+        "kind": "filter",
+        "field": "category",
+        "value": "homefeed.fitness_v3",
+        "param": "channel",
+        "chart": "推荐"
+      },
+      {
+        "label": "视频",
+        "enabled": true,
+        "kind": "filter",
+        "field": "category",
+        "value": "homefeed.video_v3",
+        "param": "channel",
+        "chart": "推荐"
+      }
+    ],
+    "tabs": [
+      {
+        "label": "内容",
+        "enabled": true,
+        "parser": {
+          "root": "data.items[0].note_card",
+          "fields": [
+            {
+              "key": "title",
+              "type": "string",
+              "path": "title",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "content",
+              "type": "string",
+              "path": "desc",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "author",
+              "type": "string",
+              "path": "user.nickname",
+              "required": false,
+              "fallback": "",
+              "fallbackPaths": [
+                "user.nick_name",
+                "user.nickName"
+              ]
+            },
+            {
+              "key": "authorAvatar",
+              "type": "string",
+              "path": "user.avatar",
+              "required": false,
+              "fallback": "",
+              "fallbackPaths": [
+                "user.avatar_url",
+                "user.avatarUrl"
+              ]
+            },
+            {
+              "key": "date",
+              "type": "string",
+              "path": "time",
+              "required": false,
+              "fallback": "",
+              "transform": "date",
+              "argument": "YYYY-MM-DD HH:mm"
+            },
+            {
+              "key": "location",
+              "type": "string",
+              "path": "ip_location",
+              "required": false,
+              "fallback": "",
+              "label": "IP 属地"
+            },
+            {
+              "key": "tags",
+              "type": "list",
+              "path": "tag_list",
+              "required": false,
+              "fallback": "",
+              "label": "话题"
+            },
+            {
+              "key": "likes",
+              "type": "string",
+              "path": "interact_info.liked_count",
+              "required": false,
+              "fallback": "",
+              "label": "赞",
+              "fallbackPaths": [
+                "interact_info.likedCount"
+              ]
+            },
+            {
+              "key": "collects",
+              "type": "string",
+              "path": "interact_info.collected_count",
+              "required": false,
+              "fallback": "",
+              "label": "收藏",
+              "fallbackPaths": [
+                "interact_info.collectedCount"
+              ]
+            },
+            {
+              "key": "comments",
+              "type": "string",
+              "path": "interact_info.comment_count",
+              "required": false,
+              "fallback": "",
+              "label": "评论",
+              "fallbackPaths": [
+                "interact_info.commentCount"
+              ]
+            },
+            {
+              "key": "shares",
+              "type": "string",
+              "path": "interact_info.share_count",
+              "required": false,
+              "fallback": "",
+              "label": "分享",
+              "fallbackPaths": [
+                "interact_info.shareCount"
+              ]
+            },
+            {
+              "key": "images",
+              "type": "json",
+              "path": "image_list",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "video",
+              "type": "string",
+              "path": "video.media.stream.h264[0].master_url",
+              "required": false,
+              "fallback": "",
+              "fallbackPaths": [
+                "video.media.stream.h264[0].masterUrl",
+                "video.media.stream.h265[0].master_url",
+                "video.media.stream.h265[0].masterUrl",
+                "video.media.stream.av1[0].master_url",
+                "video.media.stream.av1[0].masterUrl",
+                "video.media.stream.h266[0].master_url",
+                "video.media.stream.h266[0].masterUrl",
+                "video.media.url"
+              ]
+            },
+            {
+              "key": "videoStreams",
+              "type": "json",
+              "path": "video.media.stream",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "poster",
+              "type": "string",
+              "path": "cover.url_default",
+              "required": false,
+              "fallback": "",
+              "fallbackPaths": [
+                "cover.url_pre",
+                "cover.url",
+                "image_list[0].url_default",
+                "image_list[0].url_pre"
+              ]
+            },
+            {
+              "key": "duration",
+              "type": "number",
+              "path": "video.capa.duration",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "type",
+              "type": "string",
+              "path": "type",
+              "required": false,
+              "fallback": ""
+            }
+          ],
+          "sample": {
+            "data": {
+              "items": [
+                {
+                  "note_card": {
+                    "type": "video",
+                    "title": "示例视频笔记",
+                    "desc": "示例正文：把零散的灵感整理成可检索的素材库。",
+                    "ip_location": "上海",
+                    "time": 1767225600000,
+                    "user": {
+                      "nickname": "示例作者",
+                      "avatar": "https://sns-avatar-qc.xhscdn.com/sample/avatar.webp"
+                    },
+                    "interact_info": {
+                      "liked_count": "1203",
+                      "collected_count": "348",
+                      "comment_count": "12",
+                      "share_count": "7"
+                    },
+                    "tag_list": [
+                      {
+                        "name": "设计"
+                      },
+                      {
+                        "name": "素材库"
+                      }
+                    ],
+                    "cover": {
+                      "url_default": "http://sns-webpic-qc.xhscdn.com/sample/cover.webp"
+                    },
+                    "image_list": [
+                      {
+                        "url_default": "http://sns-webpic-qc.xhscdn.com/sample/1.webp",
+                        "width": 1181,
+                        "height": 1575
+                      }
+                    ],
+                    "video": {
+                      "capa": {
+                        "duration": 40
+                      },
+                      "media": {
+                        "stream": {
+                          "h264": [
+                            {
+                              "master_url": "http://sns-video-qc.xhscdn.com/sample/video.mp4",
+                              "width": 720,
+                              "height": 1324,
+                              "duration": 40292
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "request": {
+          "method": "POST",
+          "path": "/api/sns/web/v1/feed",
+          "headers": {},
+          "query": {},
+          "body": {
+            "source_note_id": "{id}",
+            "image_formats": [
+              "jpg",
+              "webp",
+              "avif"
+            ],
+            "extra": {
+              "need_body_topic": 1
+            },
+            "xsec_source": "{detail.xsec_source}",
+            "xsec_token": "{detail.xsec_token}"
+          },
+          "auth": "none",
+          "credential": "",
+          "pagination": {
+            "kind": "none",
+            "pageKey": "page",
+            "sizeKey": "limit",
+            "size": 20,
+            "nextPath": ""
+          },
+          "dependsOn": ""
+        },
+        "kind": "article",
+        "field": "",
+        "path": "/api/sns/web/v1/feed",
+        "when": ""
+      },
+      {
+        "label": "评论",
+        "enabled": true,
+        "parser": {
+          "root": "data.comments",
+          "fields": [
+            {
+              "key": "content",
+              "type": "string",
+              "path": "content",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "author",
+              "type": "string",
+              "path": "user_info.nickname",
+              "required": false,
+              "fallback": "",
+              "fallbackPaths": [
+                "user.nickname",
+                "user_info.nick_name"
+              ]
+            },
+            {
+              "key": "stars",
+              "type": "string",
+              "path": "like_count",
+              "required": false,
+              "fallback": "",
+              "fallbackPaths": [
+                "likeCount"
+              ]
+            },
+            {
+              "key": "date",
+              "type": "string",
+              "path": "create_time",
+              "required": false,
+              "fallback": "",
+              "transform": "date",
+              "argument": ""
+            }
+          ],
+          "sample": {
+            "data": {
+              "comments": [
+                {
+                  "id": "c1",
+                  "content": "示例评论",
+                  "user_info": {
+                    "nickname": "评论者"
+                  },
+                  "like_count": "3",
+                  "create_time": 1767139200
+                }
+              ]
+            }
+          }
+        },
+        "request": {
+          "method": "GET",
+          "path": "/api/sns/web/v2/comment/page",
+          "headers": {},
+          "query": {
+            "note_id": "{id}",
+            "cursor": "",
+            "top_comment_id": "",
+            "xsec_token": "{detail.xsec_token}"
+          },
+          "body": {},
+          "auth": "none",
+          "credential": "",
+          "pagination": {
+            "kind": "none",
+            "pageKey": "page",
+            "sizeKey": "limit",
+            "size": 20,
+            "nextPath": ""
+          },
+          "dependsOn": ""
+        },
+        "kind": "comments",
+        "field": "",
+        "path": "/api/sns/web/v2/comment/page",
+        "when": ""
+      },
+      {
+        "label": "作者",
+        "enabled": true,
+        "parser": {
+          "root": "note_card.user",
+          "fields": [
+            {
+              "key": "author",
+              "type": "string",
+              "path": "nickname",
+              "required": true,
+              "fallback": ""
+            },
+            {
+              "key": "description",
+              "type": "string",
+              "path": "desc",
+              "required": false,
+              "fallback": ""
+            },
+            {
+              "key": "id",
+              "type": "string",
+              "path": "user_id",
+              "required": false,
+              "fallback": "",
+              "fallbackPaths": [
+                "userId"
+              ]
+            }
+          ],
+          "sample": {
+            "note_card": {
+              "user": {
+                "nickname": "示例作者",
+                "desc": "设计博主",
+                "user_id": "u1"
+              }
+            }
+          }
+        },
+        "request": {
+          "method": "GET",
+          "path": "",
+          "headers": {},
+          "query": {},
+          "body": {},
+          "auth": "none",
+          "credential": "",
+          "pagination": {
+            "kind": "none",
+            "pageKey": "page",
+            "sizeKey": "limit",
+            "size": 20,
+            "nextPath": ""
+          },
+          "dependsOn": ""
+        },
+        "kind": "author",
+        "field": "",
+        "path": "",
+        "when": ""
+      }
+    ],
+    "params": [
+      {
+        "name": "noteType",
+        "label": "类型",
+        "labelEn": "Type",
+        "type": "select",
+        "options": [
+          {
+            "value": "0",
+            "label": "全部",
+            "labelEn": "All"
+          },
+          {
+            "value": "1",
+            "label": "视频",
+            "labelEn": "Video"
+          },
+          {
+            "value": "2",
+            "label": "图文",
+            "labelEn": "Image & text"
+          }
+        ],
+        "default": "0"
+      },
+      {
+        "name": "sort",
+        "label": "排序",
+        "labelEn": "Sort",
+        "type": "select",
+        "options": [
+          {
+            "value": "general",
+            "label": "综合",
+            "labelEn": "General"
+          },
+          {
+            "value": "time_descending",
+            "label": "最新",
+            "labelEn": "Latest"
+          },
+          {
+            "value": "popularity_descending",
+            "label": "最多点赞",
+            "labelEn": "Most liked"
+          },
+          {
+            "value": "comment_descending",
+            "label": "最多评论",
+            "labelEn": "Most commented"
+          },
+          {
+            "value": "collect_descending",
+            "label": "最多收藏",
+            "labelEn": "Most saved"
+          }
+        ],
+        "default": "general"
+      }
+    ],
+    "map": {
+      "title": "note_card.title",
+      "author": "note_card.user.nickname",
+      "metric": "note_card.interact_info.liked_count"
+    },
+    "sample": {
+      "data": {
+        "items": [
+          {
+            "id": "67fca12045",
+            "model_type": "note",
+            "xsec_source": "pc_search",
+            "note_card": {
+              "type": "normal",
+              "title": "如何搭建自己的设计素材库",
+              "display_title": "如何搭建自己的设计素材库",
+              "desc": "把零散的灵感变成可以随时查找的参考。",
+              "user": {
+                "nickname": "示例作者",
+                "avatar": "https://sns-avatar-qc.xhscdn.com/sample/avatar.webp"
+              },
+              "interact_info": {
+                "liked_count": "1203",
+                "collected_count": "348",
+                "comment_count": "12"
+              },
+              "cover": {
+                "url_default": "http://sns-webpic-qc.xhscdn.com/sample/cover.webp"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "parser": {
+      "root": "data.items",
+      "fields": [
+        {
+          "key": "id",
+          "type": "string",
+          "path": "id",
+          "required": true,
+          "fallback": "",
+          "fallbackPaths": [
+            "note_card.note_id",
+            "note_card.noteId"
+          ]
+        },
+        {
+          "key": "title",
+          "type": "string",
+          "path": "note_card.title",
+          "required": true,
+          "fallback": "未命名笔记",
+          "fallbackPaths": [
+            "note_card.display_title"
+          ]
+        },
+        {
+          "key": "author",
+          "type": "string",
+          "path": "note_card.user.nickname",
+          "required": false,
+          "fallback": "",
+          "fallbackPaths": [
+            "note_card.user.nick_name",
+            "note_card.user.nickName"
+          ]
+        },
+        {
+          "key": "authorAvatar",
+          "type": "string",
+          "path": "note_card.user.avatar",
+          "required": false,
+          "fallback": "",
+          "fallbackPaths": [
+            "note_card.user.avatar_url",
+            "note_card.user.avatarUrl"
+          ]
+        },
+        {
+          "key": "metric",
+          "type": "string",
+          "path": "note_card.interact_info.liked_count",
+          "required": false,
+          "fallback": "",
+          "fallbackPaths": [
+            "note_card.interact_info.likedCount"
+          ]
+        },
+        {
+          "key": "category",
+          "type": "string",
+          "path": "note_card.type",
+          "required": false,
+          "fallback": "",
+          "transform": "enum",
+          "argument": "normal=图文,video=视频"
+        },
+        {
+          "key": "description",
+          "type": "string",
+          "path": "note_card.desc",
+          "required": false,
+          "fallback": ""
+        },
+        {
+          "key": "iconUrl",
+          "type": "string",
+          "path": "note_card.cover.url_default",
+          "required": false,
+          "fallback": "",
+          "fallbackPaths": [
+            "note_card.cover.url_pre",
+            "note_card.cover.url",
+            "note_card.cover.info_list[1].url",
+            "note_card.cover.info_list[0].url",
+            "note_card.image_list[0].url_default"
+          ]
+        },
+        {
+          "key": "collected",
+          "type": "string",
+          "path": "note_card.interact_info.collected_count",
+          "required": false,
+          "fallback": "",
+          "label": "收藏",
+          "fallbackPaths": [
+            "note_card.interact_info.collectedCount"
+          ]
+        },
+        {
+          "key": "comments",
+          "type": "string",
+          "path": "note_card.interact_info.comment_count",
+          "required": false,
+          "fallback": "",
+          "label": "评论",
+          "fallbackPaths": [
+            "note_card.interact_info.commentCount"
+          ]
+        }
+      ],
+      "filter": {
+        "op": "equals",
+        "path": "model_type",
+        "value": "note"
+      },
+      "dedupeKey": "id",
+      "sample": {
+        "data": {
+          "items": [
+            {
+              "id": "67fca12045",
+              "model_type": "note",
+              "xsec_source": "pc_search",
+              "note_card": {
+                "type": "normal",
+                "title": "如何搭建自己的设计素材库",
+                "display_title": "如何搭建自己的设计素材库",
+                "desc": "把零散的灵感变成可以随时查找的参考。",
+                "user": {
+                  "nickname": "示例作者",
+                  "avatar": "https://sns-avatar-qc.xhscdn.com/sample/avatar.webp"
+                },
+                "interact_info": {
+                  "liked_count": "1203",
+                  "collected_count": "348",
+                  "comment_count": "12"
+                },
+                "cover": {
+                  "url_default": "http://sns-webpic-qc.xhscdn.com/sample/cover.webp"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "page": {
+      "actions": [
+        "configure",
+        "add"
+      ],
+      "toolbar": [
+        "params",
+        "charts",
+        "categories",
+        "search",
+        "status",
+        "refresh",
+        "filter",
+        "sort",
+        "layout"
+      ],
+      "blocks": [
+        {
+          "kind": "filter",
+          "filter": {
+            "id": "param:noteType",
+            "widget": "param",
+            "ref": "noteType",
+            "when": {
+              "context": [
+                "search"
+              ]
+            }
+          }
+        },
+        {
+          "kind": "filter",
+          "filter": {
+            "id": "param:sort",
+            "widget": "param",
+            "ref": "sort",
+            "when": {
+              "context": [
+                "search"
+              ],
+              "account": "signedIn"
+            }
+          }
+        },
+        {
+          "kind": "filter",
+          "filter": {
+            "id": "view",
+            "widget": "view",
+            "zone": "row",
+            "when": {
+              "chartKeys": [
+                "saved",
+                "liked",
+                "albums"
+              ]
+            }
+          }
+        },
+        {
+          "kind": "filter",
+          "filter": {
+            "id": "category",
+            "widget": "category",
+            "allLabel": "推荐",
+            "control": "tabs",
+            "zone": "row",
+            "when": {
+              "context": [
+                "list"
+              ]
+            }
+          }
+        },
+        {
+          "kind": "filter",
+          "filter": {
+            "id": "search",
+            "widget": "search"
+          }
+        },
+        {
+          "kind": "utility",
+          "tool": "status"
+        },
+        {
+          "kind": "utility",
+          "tool": "refresh"
+        },
+        {
+          "kind": "filter",
+          "filter": {
+            "id": "local",
+            "widget": "local"
+          }
+        },
+        {
+          "kind": "utility",
+          "tool": "sort"
+        },
+        {
+          "kind": "utility",
+          "tool": "layout"
+        }
+      ],
+      "categories": "tabs",
+      "layout": "grid",
+      "detailLayout": "tabs",
+      "columns": [
+        {
+          "field": "title"
+        },
+        {
+          "field": "author",
+          "label": "作者",
+          "labelEn": "Author"
+        },
+        {
+          "field": "metric",
+          "label": "赞",
+          "labelEn": "Likes"
+        },
+        {
+          "field": "category",
+          "label": "类型",
+          "labelEn": "Type"
+        },
+        {
+          "field": "actions"
+        }
+      ]
+    },
+    "auth": {
+      "type": "cookie",
+      "label": "小红书账号",
+      "labelEn": "Xiaohongshu account",
+      "loginUrl": "https://www.xiaohongshu.com/login",
+      "cookieDomains": [
+        "edith.xiaohongshu.com"
+      ],
+      "cookieNames": [
+        "a1",
+        "web_session"
+      ],
+      "capabilities": [
+        "search",
+        "feed",
+        "saved",
+        "liked",
+        "albums"
+      ]
+    }
+  }
+}

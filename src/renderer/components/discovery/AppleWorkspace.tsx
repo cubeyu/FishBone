@@ -12,11 +12,12 @@ import { SavedAppsPanel } from '../collections/saved-apps/SavedAppsPanel'
 import { SavedAppDrawer, type SavedAppDrawerTarget, type SavedAppDrawerTabs } from '../collections/saved-apps/SavedAppDrawer'
 import { appStoreUrl, genreLabel, snapshotGenre } from '../collections/saved-apps/helpers'
 import {
-  savedAppsCountryParam, savedAppsRuleCountry, setSavedAppsChart, setSavedAppsCountry, useSavedAppsStore,
+  savedAppsCountryParam, savedAppsRuleChart, savedAppsRuleCountry, setSavedAppsChart, setSavedAppsCountry,
 } from '../collections/saved-apps/store'
 import { DiscoveryTabContent } from './DiscoveryDrawer'
 import { SourceCategoryControl } from './SourcePage'
 import { rememberedParams } from './paramPreferences'
+import { isStoreApp, storeRule } from './sourceIdentity'
 import './apple.css'
 
 const nativeCharts: Partial<Record<DiscoveryChart['mode'], SavedAppChartType>> = {
@@ -51,7 +52,7 @@ function drawerTabs(
     build(detail, country, snapshot, saved) {
       const screens = [...(snapshot?.screenshotUrls ?? []), ...(snapshot?.ipadScreenshotUrls ?? [])]
       const item: DiscoveryItem = {
-        ...base, uid: discoveryUid('apple', 'app', detail.appleId), src: 'apple', type: 'app', id: detail.appleId,
+        ...base, uid: discoveryUid(rule.id, 'app', detail.appleId), src: rule.id, provider: rule.provider, type: 'app', id: detail.appleId,
         appleSavedId: saved ? detail.id : undefined, country, title: snapshot?.name || detail.name,
         url: snapshot?.trackViewUrl || appStoreUrl(detail.appleId, country), author: snapshot?.developer || detail.developer,
         category: snapshot ? snapshotGenre(snapshot) : detail.primaryGenre, iconUrl: snapshot?.artworkUrl || detail.iconUrl,
@@ -77,7 +78,7 @@ function drawerTabs(
           const tabParams = withCountry(rule, params, country)
           items.push({
             index, key, kind: 'custom', label,
-            content: <DiscoveryTabContent key={JSON.stringify([key, rule.apiDomain, tab.apiDomain, tabParams])}
+            content: <DiscoveryTabContent key={JSON.stringify([key, rule.id, rule.apiDomain, tab.apiDomain, tabParams])}
               item={item} tab={tab} query={request => query({ ...request, params: tabParams })} />,
           })
         }
@@ -88,9 +89,9 @@ function drawerTabs(
 }
 
 export function AppleWorkspace(props: DiscoveryBrowserProps & { rule: DiscoveryRule; page: DiscoveryPage; paramControls?: ReactNode; accountControl?: ReactNode; accountVersion?: string; accountActive?: boolean }) {
-  useLocale()
+  const locale = useLocale()
   const { rule, page, onRule, onView, query, paramValues, paramControls, accountControl, accountActive } = props
-  const { chart: preferred } = useSavedAppsStore()
+  const preferred = savedAppsRuleChart(rule)
   const [chartKey, setChartKey] = useState('')
   const [categoryKey, setCategoryKey] = useState('')
   const hasWidget = (widget: DiscoveryFilterWidget) => (page.blocks ?? []).some(block => block.kind === 'filter' && block.filter.widget === widget)
@@ -98,7 +99,8 @@ export function AppleWorkspace(props: DiscoveryBrowserProps & { rule: DiscoveryR
     ? rule.charts.filter(row => row.enabled && discoveryPageRequest(rule, row.request)) : []
   const charts = chartDefs.map(definition => {
     const chart = nativeCharts[definition.mode]
-    const label = chart ? savedAppRuleLabel(definition.label, chartLabels[chart]) : definition.label
+    const label = locale === 'en' && definition.labelEn ? definition.labelEn
+      : chart ? savedAppRuleLabel(definition.label, chartLabels[chart]) : definition.label
     return { key: definition.label, chart, definition, label }
   })
   const active = charts.find(row => row.key === chartKey) ?? charts.find(row => row.chart === preferred) ?? charts[0]
@@ -123,14 +125,14 @@ export function AppleWorkspace(props: DiscoveryBrowserProps & { rule: DiscoveryR
   }, [choice, validChoice])
   const selectCountry = (value: string) => {
     if (countryParam) setChoice({ value, persist })
-    if (persist) setSavedAppsCountry(value)
+    if (persist) setSavedAppsCountry(value, rule.id)
   }
   const params = withCountry(rule, showParams ? paramValues : undefined, country)
   const select = (key: string) => {
     const selected = charts.find(row => row.key === key)
     if (!selected) return
     setChartKey(key)
-    if (selected.chart) setSavedAppsChart(selected.chart)
+    if (selected.chart) setSavedAppsChart(selected.chart, rule.id)
   }
   useEffect(() => {
     if (categoryKey && !category) setCategoryKey('')
@@ -168,15 +170,16 @@ export function AppleDiscoveryDrawer({ item, state, query, onClose, onRule, para
   onRule: (rule: DiscoveryRule, focus?: DiscoveryRuleFocus) => void
 }) {
   useLocale()
-  const rule = state.rules.find(r => r.id === 'apple')
+  const rule = storeRule(state.rules, item.src) ?? state.rules.find(r => r.id === item.src)
   const countryParam = savedAppsCountryParam(rule)
   const [added, setAdded] = useState<{ id: string; appleId: string } | null>(null)
-  const savedId = item.appleSavedId ?? state.items.find(row => row.uid === item.uid)?.appleSavedId
+  const savedId = state.items.find(row => isStoreApp(row) && row.id === item.id)?.appleSavedId ?? item.appleSavedId
     ?? (added?.appleId === item.id ? added.id : undefined)
   const initialCountry = countryParam && !countryParam.options?.some(option => option.value === item.country)
     ? savedAppsRuleCountry(rule) : item.country
   const country = initialCountry || savedAppsRuleCountry(rule)
-  const params = withCountry(rule, paramValues ?? (rule && rememberedParams(rule)), country)
+  const showParams = rule?.page?.toolbar.includes('params') ?? true
+  const params = withCountry(rule, showParams && rule ? paramValues ?? rememberedParams(rule) : undefined, country)
   // A discovery state update must not reset the selected country, tab or note draft.
   const target = useMemo<SavedAppDrawerTarget>(() => savedId
     ? { kind: 'saved', id: savedId, initialCountry }

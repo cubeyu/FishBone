@@ -23,6 +23,7 @@ import { openGitSnapshotStore, takeGitSnapshots, queryGitHistory, queryGitHeatma
 import { ProjectDatabase } from './db/project-database'
 import { listVersionAppStoreCopyViews, saveVersionAppStoreCopy } from './appstore-copy'
 import { SavedAppsService } from './appstore/saved-apps'
+import { appleContext } from './appstore/rule-context'
 import { DiscoveryService } from './discovery/service'
 import { DiscoveryAccountStore } from './discovery/accounts'
 import { createDiscoveryAccountCipher } from './discovery/account-cipher'
@@ -30,6 +31,7 @@ import { DiscoveryIconCache } from './discovery/icon-cache'
 import { DiscoveryMediaCache } from './discovery/media-cache'
 import { copyDiscoveryCollection, migrateDiscoveryCollection, writeDiscoveryFavorites } from './discovery/collection'
 import { openCookieLoginWindow } from './discovery/login-window'
+import { BrowserSource } from './discovery/browser-source'
 import { downloadDiscoveryMedia } from './discovery/media-download'
 import { isXhsLoginUrl, verifyXhsLogin } from './discovery/xiaohongshu'
 import type { DiscoveryAccountInput, DiscoveryAction, DiscoveryDownloadInput, DiscoveryLoginInput, DiscoveryParamValues, DiscoveryQuery, DiscoveryRule } from '../shared/discovery'
@@ -186,6 +188,7 @@ const discovery = new DiscoveryService(database, savedApps, {
     scheduleFavoritesExport()
   },
   accounts: discoveryAccounts,
+  browser: new BrowserSource(() => mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined),
   icons: discoveryIcons,
   media: discoveryMedia,
   confirmHost: async domain => {
@@ -576,6 +579,7 @@ function registerIpc(): void {
       throw new Error('账号登录参数无效')
     }
     const rule = discovery.state().rules.find(item => item.id === input.channel)
+    if (rule?.browser) return discovery.loginBrowser(rule.id, input.accountId)
     if (!rule?.auth || rule.auth.type !== 'cookie' || !rule.auth.loginUrl) throw new Error('该来源不支持内置浏览器登录')
     const existing = input.accountId ? discovery.accountState().accounts.find(account => account.id === input.accountId) : undefined
     if (input.accountId && (!existing || existing.channel !== rule.id)) throw new Error('账号与来源不匹配')
@@ -616,26 +620,34 @@ function registerIpc(): void {
   /* ── 项目收藏：App Store 排行与多国商店信息（全局收藏） ── */
   ipcMain.handle('savedApps:list', () => savedApps.list())
   ipcMain.handle('savedApps:detail', (_event, id: string) => savedApps.detail(id))
-  ipcMain.handle('savedApps:preview-app', (event, appleId: string, country: string, params?: DiscoveryParamValues) => {
+  ipcMain.handle('savedApps:preview-app', (event, appleId: string, country: string, params?: DiscoveryParamValues, sourceId?: string) => {
     authorizeDiscovery(event)
-    return savedApps.previewApp(appleId, country, params)
+    return savedApps.previewApp(appleId, country, params, sourceId ? appleContext(discovery.appleRule(sourceId), country, params) : undefined)
   })
   ipcMain.handle('savedApps:chart', (_event, country: string, chart: SavedAppChartType, options?: { force?: boolean }) => savedApps.chart(country, chart, options))
-  ipcMain.handle('savedApps:reviews', (event, appleId: string, country: string, options?: { sort?: SavedAppReviewSort; offset?: number; force?: boolean; tab?: string; params?: DiscoveryParamValues }) => {
+  ipcMain.handle('savedApps:reviews', (event, appleId: string, country: string, options?: { sort?: SavedAppReviewSort; offset?: number; force?: boolean; tab?: string; params?: DiscoveryParamValues; sourceId?: string }) => {
     authorizeDiscovery(event)
-    return savedApps.reviews(appleId, country, options)
+    const ctx = options?.sourceId ? appleContext(discovery.appleRule(options.sourceId), country, options.params, options.tab) : undefined
+    return savedApps.reviews(appleId, country, options, ctx)
   })
-  ipcMain.handle('savedApps:versions', (event, appleId: string, country: string, options?: { force?: boolean; tab?: string; params?: DiscoveryParamValues }) => {
+  ipcMain.handle('savedApps:versions', (event, appleId: string, country: string, options?: { force?: boolean; tab?: string; params?: DiscoveryParamValues; sourceId?: string }) => {
     authorizeDiscovery(event)
-    return savedApps.versions(appleId, country, options)
+    const ctx = options?.sourceId ? appleContext(discovery.appleRule(options.sourceId), country, options.params, options.tab) : undefined
+    return savedApps.versions(appleId, country, options, ctx)
   })
   ipcMain.handle('savedApps:translate', (_event, texts: string[], target: 'zh-CN' | 'en') => savedAppsTranslator.translate(texts, target))
   ipcMain.handle('savedApps:search', (_event, term: string, country: string) => savedApps.search(term, country))
-  ipcMain.handle('savedApps:preview-links', (_event, text: string, defaultCountry: string) => savedApps.previewLinks(text, defaultCountry))
+  ipcMain.handle('savedApps:preview-links', (event, text: string, defaultCountry: string, sourceId?: string, params?: DiscoveryParamValues) => {
+    authorizeDiscovery(event)
+    return savedApps.previewLinks(text, defaultCountry, sourceId ? discovery.appleRule(sourceId) : undefined, params)
+  })
   ipcMain.handle('savedApps:add-many', (_event, items: SavedAppImportItem[]) => savedApps.addMany(items))
   ipcMain.handle('savedApps:update', (_event, id: string, input: { note?: string; tags?: string[] }) => savedApps.update(id, input))
   ipcMain.handle('savedApps:remove', (_event, id: string) => savedApps.remove(id))
-  ipcMain.handle('savedApps:refresh', (_event, id: string, countries?: string[]) => savedApps.refresh(id, countries))
+  ipcMain.handle('savedApps:refresh', (event, id: string, countries?: string[], sourceId?: string, params?: DiscoveryParamValues) => {
+    authorizeDiscovery(event)
+    return savedApps.refresh(id, countries, sourceId ? discovery.appleRule(sourceId) : undefined, params)
+  })
 
   /* ── 素材收藏：目录和文件以磁盘为准，数据库保存索引和用户元数据 ── */
   ipcMain.handle('materials:list', (_event, query?: { tag?: string; kind?: string; query?: string }) =>

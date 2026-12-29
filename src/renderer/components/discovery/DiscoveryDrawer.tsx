@@ -11,7 +11,7 @@ import type {
 import { parseResponse, readMapped } from '../../../shared/discovery-engine'
 import { visibleDiscoveryTab } from '../../../shared/discovery-presets'
 import { MarkdownReadme } from './MarkdownReadme'
-import { discoveryLabel } from '../../messages/discoveryBrowser'
+import { discoveryName } from '../../messages/discoveryBrowser'
 import { discoveryDetailT as t, discoveryTabLabel } from '../../messages/discoveryDetail'
 import { useLocale } from '../../use-locale'
 import { DrawerShell } from '../common/DrawerShell'
@@ -325,7 +325,7 @@ function ItemDrawer({ item: preview, rule, state, mutate, query, onClose, onRule
   const saved = state.items.find(entry => entry.uid === preview.uid)
   const item = saved ?? preview
   const { width, resizing, startResize } = useDrawerResize({ storageKey: 'fb.discoveryDrawerWidth', defaultWidth: 580 })
-  const sourceName = discoveryLabel(rule.id, rule.name)
+  const sourceName = discoveryName(rule)
   const guest = item.raw?.guest === true
   const tabs: DiscoveryTab[] = guest
     ? [{ label: t('guestContent'), kind: 'article', path: '', field: '', enabled: true }]
@@ -404,7 +404,7 @@ function ItemDrawer({ item: preview, rule, state, mutate, query, onClose, onRule
   return <DiscoveryCacheContext.Provider value={cacheHost}>
     <DrawerShell width={width} resizing={resizing} onResizeStart={startResize} className="dd-drawer">
     <div className="dd-line dd-head">
-      <DiscoveryIcon source={item.src} icon={rule.icon} /><strong className="dd-grow">{sourceName} · {t('details')}</strong>
+      <DiscoveryIcon source={item.src} rule={rule} /><strong className="dd-grow">{sourceName} · {t('details')}</strong>
       {saved && <span className="dd-meta"><IconBookmarkFilled size={14} />{t('saved')}</span>}
       <button className="dd-tool" title={t('configure')} aria-label={t('configure')}
         onClick={() => onRule(rule, { section: 'tabs', index: Math.max(0, rule.tabs.indexOf(active)) })}><IconAdjustmentsHorizontal size={17} /></button>
@@ -412,7 +412,7 @@ function ItemDrawer({ item: preview, rule, state, mutate, query, onClose, onRule
     </div>
     <div className="dd-scroll" ref={scroll}>
       <div className="dd-line dd-hero">
-        <DiscoveryIcon source={item.src} item={item} icon={rule.icon} size={56} />
+        <DiscoveryIcon source={item.src} item={item} rule={rule} size={56} />
         <div className="dd-grow">
           <h2>{item.title}</h2>
           <div className="dd-meta">{[item.author, item.category].filter(Boolean).join(' · ')}</div>
@@ -454,13 +454,13 @@ function ItemDrawer({ item: preview, rule, state, mutate, query, onClose, onRule
     </div>
     <footer className="dd-line dd-foot">
       {href && <Link url={href}>{t('open')}</Link>}
-      {rule.enabled && !item.linkOnly && !guest && <button className="dd-tool" title={t('refresh')} aria-label={t('refresh')} disabled={busy}
+      {rule.enabled && !item.linkOnly && !item.snapshot && !guest && <button className="dd-tool" title={t('refresh')} aria-label={t('refresh')} disabled={busy}
         onClick={() => void run(() => onRefresh(item))}><IconRefresh size={17} /></button>}
       <span className="dd-grow" />
       {cacheView && <CacheFooterButton view={cacheView} actions={cacheActions} />}
       {saved ? <>
         <button className="dd-tool dd-remove" title={t('remove')} aria-label={t('remove')} disabled={busy} onClick={remove}><IconTrash size={17} /></button>
-        {!item.linkOnly && (rule.enabled || item.subscribed) && <button className="dd-tool" disabled={busy} aria-pressed={!!item.subscribed}
+        {!item.linkOnly && !item.snapshot && (rule.enabled || item.subscribed) && <button className="dd-tool" disabled={busy} aria-pressed={!!item.subscribed}
           title={t(item.subscribed ? 'unsubscribe' : 'subscribe')}
           onClick={() => void run(() => mutate({ type: 'edit', uid: item.uid, patch: { subscribed: !item.subscribed } }))}>
           {item.subscribed ? <IconBellFilled size={16} /> : <IconBell size={16} />}{t(item.subscribed ? 'subscribed' : 'subscribe')}

@@ -1,0 +1,1691 @@
+{
+  "id": "apple",
+  "name": "App Store",
+  "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiNmZmYiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cmVjdCB4PSIwIiB5PSIwIiB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHJ4PSI1IiBmaWxsPSIjMDc4OGYyIiBzdHJva2U9Im5vbmUiLz48cGF0aCBkPSJNMyAxMmE5IDkgMCAxIDAgMTggMGE5IDkgMCAxIDAgLTE4IDAiPjwvcGF0aD48cGF0aCBkPSJNOCAxNmwxLjEwNiAtMS45OW0xLjQgLTIuNTIybDIuNDk0IC00LjQ4OCI+PC9wYXRoPjxwYXRoIGQ9Ik03IDE0aDVtMi45IDBoMi4xIj48L3BhdGg+PHBhdGggZD0iTTE2IDE2bC0yLjUxIC00LjUxOG0tMS40ODcgLTIuNjc3bC0xIC0xLjgwNSI+PC9wYXRoPjwvc3ZnPg==",
+  "provider": "app-store",
+  "brand": "app-store",
+  "version": "1.0.0",
+  "enabled": true,
+  "interval": "manual",
+  "recipeVersion": 3,
+  "type": "app",
+  "domain": "apps.apple.com",
+  "apiDomain": "itunes.apple.com",
+  "path": "/{country}/app/id{id}",
+  "linkPatterns": [
+    "/{country}/app/{slug}/id{id}",
+    "/{country}/app/id{id}",
+    "/app/{slug}/id{id}",
+    "/app/id{id}"
+  ],
+  "request": {
+    "method": "GET",
+    "path": "/lookup",
+    "query": {
+      "id": "{id}",
+      "country": "{country}"
+    }
+  },
+  "searchRequest": {
+    "method": "GET",
+    "path": "/search",
+    "query": {
+      "term": "{keyword}",
+      "country": "{country}",
+      "media": "software",
+      "entity": "software",
+      "limit": "25"
+    }
+  },
+  "map": {
+    "title": "trackName",
+    "author": "artistName",
+    "metric": "averageUserRating"
+  },
+  "sample": {
+    "results": [
+      {
+        "trackId": 6448311069,
+        "trackName": "ChatGPT",
+        "artistName": "OpenAI",
+        "averageUserRating": 4.82
+      }
+    ]
+  },
+  "parser": {
+    "root": "results",
+    "fields": [
+      {
+        "key": "title",
+        "path": "trackName",
+        "required": true,
+        "type": "string",
+        "fallback": ""
+      },
+      {
+        "key": "author",
+        "path": "artistName",
+        "required": false,
+        "type": "string",
+        "fallback": ""
+      },
+      {
+        "key": "metric",
+        "path": "averageUserRating",
+        "required": false,
+        "type": "number",
+        "fallback": ""
+      },
+      {
+        "key": "id",
+        "path": "trackId",
+        "required": true,
+        "type": "string",
+        "fallback": ""
+      }
+    ]
+  },
+  "params": [
+    {
+      "name": "country",
+      "label": "国家/地区",
+      "labelEn": "Country / region",
+      "type": "select",
+      "default": "us",
+      "persist": true,
+      "options": [
+        {
+          "value": "us",
+          "label": "美国",
+          "labelEn": "United States",
+          "pinned": true
+        },
+        {
+          "value": "cn",
+          "label": "中国",
+          "labelEn": "China mainland",
+          "pinned": true
+        },
+        {
+          "value": "jp",
+          "label": "日本",
+          "labelEn": "Japan",
+          "pinned": true
+        },
+        {
+          "value": "kr",
+          "label": "韩国",
+          "labelEn": "Korea, Republic of",
+          "pinned": true
+        },
+        {
+          "value": "gb",
+          "label": "英国",
+          "labelEn": "United Kingdom",
+          "pinned": true
+        },
+        {
+          "value": "de",
+          "label": "德国",
+          "labelEn": "Germany",
+          "pinned": true
+        },
+        {
+          "value": "af",
+          "label": "阿富汗",
+          "labelEn": "Afghanistan"
+        },
+        {
+          "value": "al",
+          "label": "阿尔巴尼亚",
+          "labelEn": "Albania"
+        },
+        {
+          "value": "dz",
+          "label": "阿尔及利亚",
+          "labelEn": "Algeria"
+        },
+        {
+          "value": "ao",
+          "label": "安哥拉",
+          "labelEn": "Angola"
+        },
+        {
+          "value": "ai",
+          "label": "安圭拉",
+          "labelEn": "Anguilla"
+        },
+        {
+          "value": "ag",
+          "label": "安提瓜和巴布达",
+          "labelEn": "Antigua and Barbuda"
+        },
+        {
+          "value": "ar",
+          "label": "阿根廷",
+          "labelEn": "Argentina"
+        },
+        {
+          "value": "am",
+          "label": "亚美尼亚",
+          "labelEn": "Armenia"
+        },
+        {
+          "value": "au",
+          "label": "澳大利亚",
+          "labelEn": "Australia"
+        },
+        {
+          "value": "at",
+          "label": "奥地利",
+          "labelEn": "Austria"
+        },
+        {
+          "value": "az",
+          "label": "阿塞拜疆",
+          "labelEn": "Azerbaijan"
+        },
+        {
+          "value": "bs",
+          "label": "巴哈马",
+          "labelEn": "Bahamas"
+        },
+        {
+          "value": "bh",
+          "label": "巴林",
+          "labelEn": "Bahrain"
+        },
+        {
+          "value": "bb",
+          "label": "巴巴多斯",
+          "labelEn": "Barbados"
+        },
+        {
+          "value": "by",
+          "label": "白俄罗斯",
+          "labelEn": "Belarus"
+        },
+        {
+          "value": "be",
+          "label": "比利时",
+          "labelEn": "Belgium"
+        },
+        {
+          "value": "bz",
+          "label": "伯利兹",
+          "labelEn": "Belize"
+        },
+        {
+          "value": "bj",
+          "label": "贝宁",
+          "labelEn": "Benin"
+        },
+        {
+          "value": "bm",
+          "label": "百慕大",
+          "labelEn": "Bermuda"
+        },
+        {
+          "value": "bt",
+          "label": "不丹",
+          "labelEn": "Bhutan"
+        },
+        {
+          "value": "bo",
+          "label": "玻利维亚",
+          "labelEn": "Bolivia"
+        },
+        {
+          "value": "ba",
+          "label": "波斯尼亚和黑塞哥维那",
+          "labelEn": "Bosnia and Herzegovina"
+        },
+        {
+          "value": "bw",
+          "label": "博茨瓦纳",
+          "labelEn": "Botswana"
+        },
+        {
+          "value": "br",
+          "label": "巴西",
+          "labelEn": "Brazil"
+        },
+        {
+          "value": "vg",
+          "label": "英属维尔京群岛",
+          "labelEn": "British Virgin Islands"
+        },
+        {
+          "value": "bn",
+          "label": "文莱",
+          "labelEn": "Brunei Darussalam"
+        },
+        {
+          "value": "bg",
+          "label": "保加利亚",
+          "labelEn": "Bulgaria"
+        },
+        {
+          "value": "bf",
+          "label": "布基纳法索",
+          "labelEn": "Burkina Faso"
+        },
+        {
+          "value": "kh",
+          "label": "柬埔寨",
+          "labelEn": "Cambodia"
+        },
+        {
+          "value": "cm",
+          "label": "喀麦隆",
+          "labelEn": "Cameroon"
+        },
+        {
+          "value": "ca",
+          "label": "加拿大",
+          "labelEn": "Canada"
+        },
+        {
+          "value": "cv",
+          "label": "佛得角",
+          "labelEn": "Cape Verde"
+        },
+        {
+          "value": "ky",
+          "label": "开曼群岛",
+          "labelEn": "Cayman Islands"
+        },
+        {
+          "value": "td",
+          "label": "乍得",
+          "labelEn": "Chad"
+        },
+        {
+          "value": "cl",
+          "label": "智利",
+          "labelEn": "Chile"
+        },
+        {
+          "value": "co",
+          "label": "哥伦比亚",
+          "labelEn": "Colombia"
+        },
+        {
+          "value": "cr",
+          "label": "哥斯达黎加",
+          "labelEn": "Costa Rica"
+        },
+        {
+          "value": "hr",
+          "label": "克罗地亚",
+          "labelEn": "Croatia"
+        },
+        {
+          "value": "cy",
+          "label": "塞浦路斯",
+          "labelEn": "Cyprus"
+        },
+        {
+          "value": "cz",
+          "label": "捷克",
+          "labelEn": "Czech Republic"
+        },
+        {
+          "value": "ci",
+          "label": "科特迪瓦",
+          "labelEn": "Côte d'Ivoire"
+        },
+        {
+          "value": "cd",
+          "label": "刚果（金）",
+          "labelEn": "Democratic Republic of the Congo"
+        },
+        {
+          "value": "dk",
+          "label": "丹麦",
+          "labelEn": "Denmark"
+        },
+        {
+          "value": "dm",
+          "label": "多米尼克",
+          "labelEn": "Dominica"
+        },
+        {
+          "value": "do",
+          "label": "多米尼加共和国",
+          "labelEn": "Dominican Republic"
+        },
+        {
+          "value": "ec",
+          "label": "厄瓜多尔",
+          "labelEn": "Ecuador"
+        },
+        {
+          "value": "eg",
+          "label": "埃及",
+          "labelEn": "Egypt"
+        },
+        {
+          "value": "sv",
+          "label": "萨尔瓦多",
+          "labelEn": "El Salvador"
+        },
+        {
+          "value": "ee",
+          "label": "爱沙尼亚",
+          "labelEn": "Estonia"
+        },
+        {
+          "value": "sz",
+          "label": "斯威士兰",
+          "labelEn": "Eswatini"
+        },
+        {
+          "value": "fj",
+          "label": "斐济",
+          "labelEn": "Fiji"
+        },
+        {
+          "value": "fi",
+          "label": "芬兰",
+          "labelEn": "Finland"
+        },
+        {
+          "value": "fr",
+          "label": "法国",
+          "labelEn": "France"
+        },
+        {
+          "value": "ga",
+          "label": "加蓬",
+          "labelEn": "Gabon"
+        },
+        {
+          "value": "gm",
+          "label": "冈比亚",
+          "labelEn": "Gambia"
+        },
+        {
+          "value": "ge",
+          "label": "格鲁吉亚",
+          "labelEn": "Georgia"
+        },
+        {
+          "value": "gh",
+          "label": "加纳",
+          "labelEn": "Ghana"
+        },
+        {
+          "value": "gr",
+          "label": "希腊",
+          "labelEn": "Greece"
+        },
+        {
+          "value": "gd",
+          "label": "格林纳达",
+          "labelEn": "Grenada"
+        },
+        {
+          "value": "gt",
+          "label": "危地马拉",
+          "labelEn": "Guatemala"
+        },
+        {
+          "value": "gw",
+          "label": "几内亚比绍",
+          "labelEn": "Guinea-Bissau"
+        },
+        {
+          "value": "gy",
+          "label": "圭亚那",
+          "labelEn": "Guyana"
+        },
+        {
+          "value": "hn",
+          "label": "洪都拉斯",
+          "labelEn": "Honduras"
+        },
+        {
+          "value": "hk",
+          "label": "中国香港",
+          "labelEn": "Hong Kong"
+        },
+        {
+          "value": "hu",
+          "label": "匈牙利",
+          "labelEn": "Hungary"
+        },
+        {
+          "value": "is",
+          "label": "冰岛",
+          "labelEn": "Iceland"
+        },
+        {
+          "value": "in",
+          "label": "印度",
+          "labelEn": "India"
+        },
+        {
+          "value": "id",
+          "label": "印度尼西亚",
+          "labelEn": "Indonesia"
+        },
+        {
+          "value": "iq",
+          "label": "伊拉克",
+          "labelEn": "Iraq"
+        },
+        {
+          "value": "ie",
+          "label": "爱尔兰",
+          "labelEn": "Ireland"
+        },
+        {
+          "value": "il",
+          "label": "以色列",
+          "labelEn": "Israel"
+        },
+        {
+          "value": "it",
+          "label": "意大利",
+          "labelEn": "Italy"
+        },
+        {
+          "value": "jm",
+          "label": "牙买加",
+          "labelEn": "Jamaica"
+        },
+        {
+          "value": "jo",
+          "label": "约旦",
+          "labelEn": "Jordan"
+        },
+        {
+          "value": "kz",
+          "label": "哈萨克斯坦",
+          "labelEn": "Kazakhstan"
+        },
+        {
+          "value": "ke",
+          "label": "肯尼亚",
+          "labelEn": "Kenya"
+        },
+        {
+          "value": "xk",
+          "label": "科索沃",
+          "labelEn": "Kosovo"
+        },
+        {
+          "value": "kw",
+          "label": "科威特",
+          "labelEn": "Kuwait"
+        },
+        {
+          "value": "kg",
+          "label": "吉尔吉斯斯坦",
+          "labelEn": "Kyrgyzstan"
+        },
+        {
+          "value": "la",
+          "label": "老挝",
+          "labelEn": "Lao People's Democratic Republic"
+        },
+        {
+          "value": "lv",
+          "label": "拉脱维亚",
+          "labelEn": "Latvia"
+        },
+        {
+          "value": "lb",
+          "label": "黎巴嫩",
+          "labelEn": "Lebanon"
+        },
+        {
+          "value": "lr",
+          "label": "利比里亚",
+          "labelEn": "Liberia"
+        },
+        {
+          "value": "ly",
+          "label": "利比亚",
+          "labelEn": "Libya"
+        },
+        {
+          "value": "lt",
+          "label": "立陶宛",
+          "labelEn": "Lithuania"
+        },
+        {
+          "value": "lu",
+          "label": "卢森堡",
+          "labelEn": "Luxembourg"
+        },
+        {
+          "value": "mo",
+          "label": "中国澳门",
+          "labelEn": "Macao"
+        },
+        {
+          "value": "mg",
+          "label": "马达加斯加",
+          "labelEn": "Madagascar"
+        },
+        {
+          "value": "mw",
+          "label": "马拉维",
+          "labelEn": "Malawi"
+        },
+        {
+          "value": "my",
+          "label": "马来西亚",
+          "labelEn": "Malaysia"
+        },
+        {
+          "value": "mv",
+          "label": "马尔代夫",
+          "labelEn": "Maldives"
+        },
+        {
+          "value": "ml",
+          "label": "马里",
+          "labelEn": "Mali"
+        },
+        {
+          "value": "mt",
+          "label": "马耳他",
+          "labelEn": "Malta"
+        },
+        {
+          "value": "mr",
+          "label": "毛里塔尼亚",
+          "labelEn": "Mauritania"
+        },
+        {
+          "value": "mu",
+          "label": "毛里求斯",
+          "labelEn": "Mauritius"
+        },
+        {
+          "value": "mx",
+          "label": "墨西哥",
+          "labelEn": "Mexico"
+        },
+        {
+          "value": "fm",
+          "label": "密克罗尼西亚",
+          "labelEn": "Micronesia, Federated States of"
+        },
+        {
+          "value": "md",
+          "label": "摩尔多瓦",
+          "labelEn": "Moldova"
+        },
+        {
+          "value": "mn",
+          "label": "蒙古",
+          "labelEn": "Mongolia"
+        },
+        {
+          "value": "me",
+          "label": "黑山",
+          "labelEn": "Montenegro"
+        },
+        {
+          "value": "ms",
+          "label": "蒙特塞拉特",
+          "labelEn": "Montserrat"
+        },
+        {
+          "value": "ma",
+          "label": "摩洛哥",
+          "labelEn": "Morocco"
+        },
+        {
+          "value": "mz",
+          "label": "莫桑比克",
+          "labelEn": "Mozambique"
+        },
+        {
+          "value": "mm",
+          "label": "缅甸",
+          "labelEn": "Myanmar"
+        },
+        {
+          "value": "na",
+          "label": "纳米比亚",
+          "labelEn": "Namibia"
+        },
+        {
+          "value": "nr",
+          "label": "瑙鲁",
+          "labelEn": "Nauru"
+        },
+        {
+          "value": "np",
+          "label": "尼泊尔",
+          "labelEn": "Nepal"
+        },
+        {
+          "value": "nl",
+          "label": "荷兰",
+          "labelEn": "Netherlands"
+        },
+        {
+          "value": "nz",
+          "label": "新西兰",
+          "labelEn": "New Zealand"
+        },
+        {
+          "value": "ni",
+          "label": "尼加拉瓜",
+          "labelEn": "Nicaragua"
+        },
+        {
+          "value": "ne",
+          "label": "尼日尔",
+          "labelEn": "Niger"
+        },
+        {
+          "value": "ng",
+          "label": "尼日利亚",
+          "labelEn": "Nigeria"
+        },
+        {
+          "value": "mk",
+          "label": "北马其顿",
+          "labelEn": "North Macedonia"
+        },
+        {
+          "value": "no",
+          "label": "挪威",
+          "labelEn": "Norway"
+        },
+        {
+          "value": "om",
+          "label": "阿曼",
+          "labelEn": "Oman"
+        },
+        {
+          "value": "pk",
+          "label": "巴基斯坦",
+          "labelEn": "Pakistan"
+        },
+        {
+          "value": "pw",
+          "label": "帕劳",
+          "labelEn": "Palau"
+        },
+        {
+          "value": "pa",
+          "label": "巴拿马",
+          "labelEn": "Panama"
+        },
+        {
+          "value": "pg",
+          "label": "巴布亚新几内亚",
+          "labelEn": "Papua New Guinea"
+        },
+        {
+          "value": "py",
+          "label": "巴拉圭",
+          "labelEn": "Paraguay"
+        },
+        {
+          "value": "pe",
+          "label": "秘鲁",
+          "labelEn": "Peru"
+        },
+        {
+          "value": "ph",
+          "label": "菲律宾",
+          "labelEn": "Philippines"
+        },
+        {
+          "value": "pl",
+          "label": "波兰",
+          "labelEn": "Poland"
+        },
+        {
+          "value": "pt",
+          "label": "葡萄牙",
+          "labelEn": "Portugal"
+        },
+        {
+          "value": "qa",
+          "label": "卡塔尔",
+          "labelEn": "Qatar"
+        },
+        {
+          "value": "cg",
+          "label": "刚果（布）",
+          "labelEn": "Republic of the Congo"
+        },
+        {
+          "value": "ro",
+          "label": "罗马尼亚",
+          "labelEn": "Romania"
+        },
+        {
+          "value": "ru",
+          "label": "俄罗斯",
+          "labelEn": "Russia"
+        },
+        {
+          "value": "rw",
+          "label": "卢旺达",
+          "labelEn": "Rwanda"
+        },
+        {
+          "value": "sa",
+          "label": "沙特阿拉伯",
+          "labelEn": "Saudi Arabia"
+        },
+        {
+          "value": "sn",
+          "label": "塞内加尔",
+          "labelEn": "Senegal"
+        },
+        {
+          "value": "rs",
+          "label": "塞尔维亚",
+          "labelEn": "Serbia"
+        },
+        {
+          "value": "sc",
+          "label": "塞舌尔",
+          "labelEn": "Seychelles"
+        },
+        {
+          "value": "sl",
+          "label": "塞拉利昂",
+          "labelEn": "Sierra Leone"
+        },
+        {
+          "value": "sg",
+          "label": "新加坡",
+          "labelEn": "Singapore"
+        },
+        {
+          "value": "sk",
+          "label": "斯洛伐克",
+          "labelEn": "Slovakia"
+        },
+        {
+          "value": "si",
+          "label": "斯洛文尼亚",
+          "labelEn": "Slovenia"
+        },
+        {
+          "value": "sb",
+          "label": "所罗门群岛",
+          "labelEn": "Solomon Islands"
+        },
+        {
+          "value": "za",
+          "label": "南非",
+          "labelEn": "South Africa"
+        },
+        {
+          "value": "es",
+          "label": "西班牙",
+          "labelEn": "Spain"
+        },
+        {
+          "value": "lk",
+          "label": "斯里兰卡",
+          "labelEn": "Sri Lanka"
+        },
+        {
+          "value": "kn",
+          "label": "圣基茨和尼维斯",
+          "labelEn": "St. Kitts and Nevis"
+        },
+        {
+          "value": "lc",
+          "label": "圣卢西亚",
+          "labelEn": "St. Lucia"
+        },
+        {
+          "value": "vc",
+          "label": "圣文森特和格林纳丁斯",
+          "labelEn": "St. Vincent and The Grenadines"
+        },
+        {
+          "value": "sr",
+          "label": "苏里南",
+          "labelEn": "Suriname"
+        },
+        {
+          "value": "se",
+          "label": "瑞典",
+          "labelEn": "Sweden"
+        },
+        {
+          "value": "ch",
+          "label": "瑞士",
+          "labelEn": "Switzerland"
+        },
+        {
+          "value": "st",
+          "label": "圣多美和普林西比",
+          "labelEn": "São Tomé and Príncipe"
+        },
+        {
+          "value": "tw",
+          "label": "中国台湾",
+          "labelEn": "Taiwan"
+        },
+        {
+          "value": "tj",
+          "label": "塔吉克斯坦",
+          "labelEn": "Tajikistan"
+        },
+        {
+          "value": "tz",
+          "label": "坦桑尼亚",
+          "labelEn": "Tanzania"
+        },
+        {
+          "value": "th",
+          "label": "泰国",
+          "labelEn": "Thailand"
+        },
+        {
+          "value": "to",
+          "label": "汤加",
+          "labelEn": "Tonga"
+        },
+        {
+          "value": "tt",
+          "label": "特立尼达和多巴哥",
+          "labelEn": "Trinidad and Tobago"
+        },
+        {
+          "value": "tn",
+          "label": "突尼斯",
+          "labelEn": "Tunisia"
+        },
+        {
+          "value": "tm",
+          "label": "土库曼斯坦",
+          "labelEn": "Turkmenistan"
+        },
+        {
+          "value": "tc",
+          "label": "特克斯和凯科斯群岛",
+          "labelEn": "Turks and Caicos"
+        },
+        {
+          "value": "tr",
+          "label": "土耳其",
+          "labelEn": "Türkiye"
+        },
+        {
+          "value": "ae",
+          "label": "阿拉伯联合酋长国",
+          "labelEn": "UAE"
+        },
+        {
+          "value": "ug",
+          "label": "乌干达",
+          "labelEn": "Uganda"
+        },
+        {
+          "value": "ua",
+          "label": "乌克兰",
+          "labelEn": "Ukraine"
+        },
+        {
+          "value": "uy",
+          "label": "乌拉圭",
+          "labelEn": "Uruguay"
+        },
+        {
+          "value": "uz",
+          "label": "乌兹别克斯坦",
+          "labelEn": "Uzbekistan"
+        },
+        {
+          "value": "vu",
+          "label": "瓦努阿图",
+          "labelEn": "Vanuatu"
+        },
+        {
+          "value": "ve",
+          "label": "委内瑞拉",
+          "labelEn": "Venezuela"
+        },
+        {
+          "value": "vn",
+          "label": "越南",
+          "labelEn": "Vietnam"
+        },
+        {
+          "value": "ye",
+          "label": "也门",
+          "labelEn": "Yemen"
+        },
+        {
+          "value": "zm",
+          "label": "赞比亚",
+          "labelEn": "Zambia"
+        },
+        {
+          "value": "zw",
+          "label": "津巴布韦",
+          "labelEn": "Zimbabwe"
+        }
+      ]
+    }
+  ],
+  "charts": [
+    {
+      "label": "免费榜",
+      "mode": "free",
+      "enabled": true,
+      "limit": 100,
+      "path": "/api/v2/{country}/apps/top-free/100/apps.json",
+      "request": {
+        "method": "GET",
+        "path": "/api/v2/{country}/apps/top-free/100/apps.json",
+        "query": {}
+      },
+      "parser": {
+        "root": "feed.results",
+        "fields": [
+          {
+            "key": "id",
+            "path": "id",
+            "required": true,
+            "type": "string",
+            "fallback": ""
+          },
+          {
+            "key": "title",
+            "path": "name",
+            "required": true,
+            "type": "string",
+            "fallback": ""
+          },
+          {
+            "key": "author",
+            "path": "artistName",
+            "required": false,
+            "type": "string",
+            "fallback": ""
+          },
+          {
+            "key": "category",
+            "path": "genres[0].name",
+            "required": false,
+            "type": "string",
+            "fallback": ""
+          },
+          {
+            "key": "releaseDate",
+            "path": "releaseDate",
+            "required": false,
+            "type": "string",
+            "fallback": ""
+          },
+          {
+            "key": "url",
+            "path": "url",
+            "required": false,
+            "type": "string",
+            "fallback": ""
+          }
+        ],
+        "sample": {
+          "feed": {
+            "results": [
+              {
+                "id": "6448311069",
+                "name": "ChatGPT",
+                "artistName": "OpenAI",
+                "genres": [
+                  {
+                    "name": "Productivity"
+                  }
+                ],
+                "releaseDate": "2026-01-02",
+                "url": "https://apps.apple.com/us/app/chatgpt/id6448311069"
+              }
+            ]
+          }
+        }
+      },
+      "apiDomain": "rss.marketingtools.apple.com",
+      "chartKey": "top-free"
+    },
+    {
+      "label": "付费榜",
+      "mode": "paid",
+      "enabled": true,
+      "limit": 100,
+      "path": "/api/v2/{country}/apps/top-paid/100/apps.json",
+      "request": {
+        "method": "GET",
+        "path": "/api/v2/{country}/apps/top-paid/100/apps.json",
+        "query": {}
+      },
+      "parser": {
+        "root": "feed.results",
+        "fields": [
+          {
+            "key": "id",
+            "path": "id",
+            "required": true,
+            "type": "string",
+            "fallback": ""
+          },
+          {
+            "key": "title",
+            "path": "name",
+            "required": true,
+            "type": "string",
+            "fallback": ""
+          },
+          {
+            "key": "author",
+            "path": "artistName",
+            "required": false,
+            "type": "string",
+            "fallback": ""
+          },
+          {
+            "key": "category",
+            "path": "genres[0].name",
+            "required": false,
+            "type": "string",
+            "fallback": ""
+          },
+          {
+            "key": "releaseDate",
+            "path": "releaseDate",
+            "required": false,
+            "type": "string",
+            "fallback": ""
+          },
+          {
+            "key": "url",
+            "path": "url",
+            "required": false,
+            "type": "string",
+            "fallback": ""
+          }
+        ],
+        "sample": {
+          "feed": {
+            "results": [
+              {
+                "id": "6448311069",
+                "name": "ChatGPT",
+                "artistName": "OpenAI",
+                "genres": [
+                  {
+                    "name": "Productivity"
+                  }
+                ],
+                "releaseDate": "2026-01-02",
+                "url": "https://apps.apple.com/us/app/chatgpt/id6448311069"
+              }
+            ]
+          }
+        }
+      },
+      "apiDomain": "rss.marketingtools.apple.com",
+      "chartKey": "top-paid"
+    },
+    {
+      "label": "畅销榜",
+      "mode": "count",
+      "enabled": true,
+      "limit": 100,
+      "path": "/{country}/rss/topgrossingapplications/limit=100/json",
+      "request": {
+        "method": "GET",
+        "path": "/{country}/rss/topgrossingapplications/limit=100/json",
+        "query": {}
+      },
+      "parser": {
+        "root": "feed.entry",
+        "fields": [
+          {
+            "key": "id",
+            "path": "id.attributes.im:id",
+            "required": true,
+            "type": "string",
+            "fallback": ""
+          },
+          {
+            "key": "title",
+            "path": "im:name.label",
+            "required": true,
+            "type": "string",
+            "fallback": ""
+          },
+          {
+            "key": "author",
+            "path": "im:artist.label",
+            "required": false,
+            "type": "string",
+            "fallback": ""
+          },
+          {
+            "key": "category",
+            "path": "category.attributes.label",
+            "required": false,
+            "type": "string",
+            "fallback": ""
+          },
+          {
+            "key": "releaseDate",
+            "path": "im:releaseDate.label",
+            "required": false,
+            "type": "string",
+            "fallback": ""
+          },
+          {
+            "key": "url",
+            "path": "link[0].attributes.href",
+            "required": false,
+            "type": "string",
+            "fallback": ""
+          }
+        ],
+        "sample": {
+          "feed": {
+            "entry": [
+              {
+                "im:name": {
+                  "label": "ChatGPT"
+                },
+                "im:artist": {
+                  "label": "OpenAI"
+                },
+                "id": {
+                  "attributes": {
+                    "im:id": "6448311069"
+                  }
+                },
+                "category": {
+                  "attributes": {
+                    "label": "Productivity"
+                  }
+                },
+                "im:releaseDate": {
+                  "label": "2026-01-02T00:00:00-07:00"
+                },
+                "link": [
+                  {
+                    "attributes": {
+                      "rel": "alternate",
+                      "href": "https://apps.apple.com/us/app/chatgpt/id6448311069"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "apiDomain": "itunes.apple.com",
+      "chartKey": "top-grossing"
+    }
+  ],
+  "categories": [
+    {
+      "label": "效率",
+      "field": "category",
+      "value": "Productivity",
+      "param": "6007",
+      "enabled": true,
+      "chart": "免费榜"
+    },
+    {
+      "label": "工具",
+      "field": "category",
+      "value": "Utilities",
+      "param": "6002",
+      "enabled": true,
+      "chart": "免费榜"
+    },
+    {
+      "label": "娱乐",
+      "field": "category",
+      "value": "Entertainment",
+      "param": "6016",
+      "enabled": true,
+      "chart": "免费榜"
+    },
+    {
+      "label": "摄影与录像",
+      "field": "category",
+      "value": "Photo & Video",
+      "param": "6008",
+      "enabled": true,
+      "chart": "免费榜"
+    },
+    {
+      "label": "教育",
+      "field": "category",
+      "value": "Education",
+      "param": "6017",
+      "enabled": true,
+      "chart": "免费榜"
+    },
+    {
+      "label": "游戏",
+      "field": "category",
+      "value": "Games",
+      "param": "6014",
+      "enabled": true,
+      "chart": "免费榜"
+    },
+    {
+      "label": "图形与设计",
+      "field": "category",
+      "value": "Graphics & Design",
+      "param": "6027",
+      "enabled": true,
+      "chart": "免费榜"
+    },
+    {
+      "label": "效率",
+      "field": "category",
+      "value": "Productivity",
+      "param": "6007",
+      "enabled": true,
+      "chart": "付费榜"
+    },
+    {
+      "label": "工具",
+      "field": "category",
+      "value": "Utilities",
+      "param": "6002",
+      "enabled": true,
+      "chart": "付费榜"
+    },
+    {
+      "label": "娱乐",
+      "field": "category",
+      "value": "Entertainment",
+      "param": "6016",
+      "enabled": true,
+      "chart": "付费榜"
+    },
+    {
+      "label": "摄影与录像",
+      "field": "category",
+      "value": "Photo & Video",
+      "param": "6008",
+      "enabled": true,
+      "chart": "付费榜"
+    },
+    {
+      "label": "教育",
+      "field": "category",
+      "value": "Education",
+      "param": "6017",
+      "enabled": true,
+      "chart": "付费榜"
+    },
+    {
+      "label": "游戏",
+      "field": "category",
+      "value": "Games",
+      "param": "6014",
+      "enabled": true,
+      "chart": "付费榜"
+    },
+    {
+      "label": "图形与设计",
+      "field": "category",
+      "value": "Graphics & Design",
+      "param": "6027",
+      "enabled": true,
+      "chart": "付费榜"
+    },
+    {
+      "label": "效率",
+      "field": "category",
+      "value": "Productivity",
+      "param": "6007",
+      "enabled": true,
+      "chart": "畅销榜"
+    },
+    {
+      "label": "工具",
+      "field": "category",
+      "value": "Utilities",
+      "param": "6002",
+      "enabled": true,
+      "chart": "畅销榜"
+    },
+    {
+      "label": "娱乐",
+      "field": "category",
+      "value": "Entertainment",
+      "param": "6016",
+      "enabled": true,
+      "chart": "畅销榜"
+    },
+    {
+      "label": "摄影与录像",
+      "field": "category",
+      "value": "Photo & Video",
+      "param": "6008",
+      "enabled": true,
+      "chart": "畅销榜"
+    },
+    {
+      "label": "教育",
+      "field": "category",
+      "value": "Education",
+      "param": "6017",
+      "enabled": true,
+      "chart": "畅销榜"
+    },
+    {
+      "label": "游戏",
+      "field": "category",
+      "value": "Games",
+      "param": "6014",
+      "enabled": true,
+      "chart": "畅销榜"
+    },
+    {
+      "label": "图形与设计",
+      "field": "category",
+      "value": "Graphics & Design",
+      "param": "6027",
+      "enabled": true,
+      "chart": "畅销榜"
+    }
+  ],
+  "tabs": [
+    {
+      "label": "概览",
+      "kind": "overview",
+      "enabled": true,
+      "path": "",
+      "field": ""
+    },
+    {
+      "label": "多国对比",
+      "kind": "compare",
+      "enabled": true,
+      "path": "",
+      "field": ""
+    },
+    {
+      "label": "榜单",
+      "kind": "ranking",
+      "enabled": true,
+      "path": "",
+      "field": ""
+    },
+    {
+      "label": "评价",
+      "kind": "reviews",
+      "enabled": true,
+      "path": "/api/apps/v1/catalog/{country}/apps/{id}/reviews",
+      "field": "",
+      "request": {
+        "method": "GET",
+        "path": "/api/apps/v1/catalog/{country}/apps/{id}/reviews",
+        "query": {
+          "platform": "web",
+          "limit": "20",
+          "offset": "{offset}",
+          "sort": "{sort}"
+        },
+        "headers": {
+          "Accept": "application/json",
+          "Origin": "https://apps.apple.com",
+          "Referer": "https://apps.apple.com/"
+        }
+      },
+      "parser": {
+        "root": "data",
+        "fields": [
+          {
+            "key": "id",
+            "path": "id",
+            "required": true,
+            "type": "string",
+            "fallback": ""
+          },
+          {
+            "key": "author",
+            "path": "attributes.userName",
+            "required": false,
+            "type": "string",
+            "fallback": ""
+          },
+          {
+            "key": "title",
+            "path": "attributes.title",
+            "required": false,
+            "type": "string",
+            "fallback": ""
+          },
+          {
+            "key": "content",
+            "path": "attributes.review",
+            "required": true,
+            "type": "string",
+            "fallback": ""
+          },
+          {
+            "key": "rating",
+            "path": "attributes.rating",
+            "required": false,
+            "type": "number",
+            "fallback": ""
+          },
+          {
+            "key": "date",
+            "path": "attributes.date",
+            "required": false,
+            "type": "string",
+            "fallback": ""
+          }
+        ],
+        "sample": {
+          "data": [
+            {
+              "id": "rev-1",
+              "attributes": {
+                "userName": "Alex",
+                "title": "Example review",
+                "review": "Great experience",
+                "rating": 4,
+                "date": "2026-01-02T03:04:05Z"
+              }
+            }
+          ]
+        }
+      },
+      "apiDomain": "apps.apple.com"
+    },
+    {
+      "label": "版本",
+      "kind": "versions",
+      "enabled": true,
+      "path": "/api/apps/v1/catalog/{country}/apps/{id}",
+      "field": "",
+      "request": {
+        "method": "GET",
+        "path": "/api/apps/v1/catalog/{country}/apps/{id}",
+        "query": {
+          "platform": "iphone",
+          "extend": "versionHistory"
+        },
+        "headers": {
+          "Accept": "application/json",
+          "Origin": "https://apps.apple.com",
+          "Referer": "https://apps.apple.com/"
+        }
+      },
+      "parser": {
+        "root": "data[0].attributes.platformAttributes.ios.versionHistory",
+        "fields": [
+          {
+            "key": "version",
+            "path": "versionDisplay",
+            "required": true,
+            "type": "string",
+            "fallback": "",
+            "fallbackPaths": [
+              "externalVersionId"
+            ]
+          },
+          {
+            "key": "date",
+            "path": "releaseDate",
+            "required": false,
+            "type": "string",
+            "fallback": ""
+          },
+          {
+            "key": "notes",
+            "path": "releaseNotes",
+            "required": false,
+            "type": "string",
+            "fallback": ""
+          }
+        ],
+        "sample": {
+          "data": [
+            {
+              "attributes": {
+                "platformAttributes": {
+                  "ios": {
+                    "versionHistory": [
+                      {
+                        "versionDisplay": "1.0",
+                        "releaseDate": "2026-01-02",
+                        "releaseNotes": "First release"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "apiDomain": "apps.apple.com"
+    },
+    {
+      "label": "收入",
+      "kind": "revenue",
+      "enabled": true,
+      "path": "",
+      "field": ""
+    }
+  ],
+  "page": {
+    "actions": [
+      "configure",
+      "add"
+    ],
+    "toolbar": [
+      "params",
+      "charts",
+      "categories",
+      "search",
+      "status",
+      "refresh",
+      "bulk",
+      "filter",
+      "sort"
+    ],
+    "categories": "tabs",
+    "layout": "list",
+    "detailLayout": "tabs",
+    "columns": [
+      {
+        "field": "rank"
+      },
+      {
+        "field": "title"
+      },
+      {
+        "field": "category"
+      },
+      {
+        "field": "rating"
+      },
+      {
+        "field": "price"
+      },
+      {
+        "field": "actions"
+      }
+    ],
+    "blocks": [
+      {
+        "kind": "filter",
+        "filter": {
+          "id": "param:country",
+          "widget": "param",
+          "ref": "country"
+        }
+      },
+      {
+        "kind": "filter",
+        "filter": {
+          "id": "view",
+          "widget": "view"
+        }
+      },
+      {
+        "kind": "filter",
+        "filter": {
+          "id": "category",
+          "widget": "category",
+          "control": "tabs",
+          "zone": "row",
+          "when": {
+            "context": [
+              "list"
+            ]
+          }
+        }
+      },
+      {
+        "kind": "filter",
+        "filter": {
+          "id": "search",
+          "widget": "search"
+        }
+      },
+      {
+        "kind": "utility",
+        "tool": "status"
+      },
+      {
+        "kind": "utility",
+        "tool": "refresh"
+      },
+      {
+        "kind": "utility",
+        "tool": "bulk"
+      },
+      {
+        "kind": "filter",
+        "filter": {
+          "id": "local",
+          "widget": "local"
+        }
+      },
+      {
+        "kind": "utility",
+        "tool": "sort"
+      }
+    ]
+  }
+}

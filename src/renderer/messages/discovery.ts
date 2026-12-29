@@ -7,7 +7,7 @@ export const discoveryT = messages({
   failed: ['操作未完成，请重试。', 'Could not complete the action. Try again.'],
   new: ['添加数据源', 'Add source'],
   create: ['自定义来源', 'Custom source'],
-  importRule: ['导入 JSON 规则', 'Import JSON rule'],
+  importRule: ['导入 FBS 规则', 'Import FBS rule'],
   builtin: ['内置来源', 'Built-in sources'],
   duplicate: ['已存在相同标识的来源。', 'A source with this ID already exists.'],
   changed: ['已保存来源规则', 'Source rule saved'],
@@ -21,6 +21,6 @@ export const discoveryT = messages({
   conflict: ['是否编辑现有规则？', 'Edit the existing rule?'],
   confirm: ['继续', 'Continue'],
   customName: ['新站点', 'New site'],
-  rulesSettingsHint: ['管理各来源的链接格式、请求配置、分类筛选与详情页签。内置来源和自定义规则都在这里统一维护。', 'Manage link formats, requests, filters and detail tabs for every source. Built-in and custom rules live here.'],
+  rulesSettingsHint: ['仅内置 App Store。其他数据源可导入 FBS 规则，也兼容旧版 JSON。', 'App Store is built in. Import other sources from FBS files or legacy JSON.'],
   rulesLoading: ['正在读取发现规则…', 'Loading discovery rules…'],
 })

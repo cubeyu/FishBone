@@ -105,6 +105,7 @@ export function SavedAppDrawer({ target, tabs, onClose, onSwitchToSaved, onRemov
   listChangedRef.current = onListChanged
 
   const isSaved = target.kind === 'saved'
+  const sourceId = tabs?.rule?.id
   // 收藏通知会重建规则对象。仅内容变化时刷新线上结果，不重置本地详情与草稿。
   const scope = useMemo(() => JSON.stringify([tabs?.rule, tabs?.params]), [tabs?.rule, tabs?.params])
   const paramsFor = useCallback((country: string) => {
@@ -126,7 +127,7 @@ export function SavedAppDrawer({ target, tabs, onClose, onSwitchToSaved, onRemov
     try {
       const next = target.kind === 'saved'
         ? await api.detail(target.id)
-        : await api.previewApp(target.appleId, target.country, previewParams)
+        : await api.previewApp(target.appleId, target.country, previewParams, sourceId)
       if (seq !== loadSeqRef.current) return
       if (!next) {
         if (target.kind === 'preview') { setError(t('previewLoadFailed')); toast(t('previewLoadFailed')) }
@@ -141,7 +142,7 @@ export function SavedAppDrawer({ target, tabs, onClose, onSwitchToSaved, onRemov
       setError(savedAppsError(err, t('detailFailed')))
       setLoading(false)
     }
-  }, [target, previewParams])
+  }, [target, previewParams, sourceId])
 
   useEffect(() => {
     setDetail(null)
@@ -291,7 +292,7 @@ export function SavedAppDrawer({ target, tabs, onClose, onSwitchToSaved, onRemov
     if (codes.length === 1) setFetchingCountry(codes[0])
     else setFetchingCommon(true)
     try {
-      const next = await window.desktopApi.savedApps.refresh(detail.id, codes)
+      const next = await window.desktopApi.savedApps.refresh(detail.id, codes, sourceId, tabs?.params)
       if (next) setDetail(next)
       await listChangedRef.current()
       if (switchTo) {
@@ -337,7 +338,7 @@ export function SavedAppDrawer({ target, tabs, onClose, onSwitchToSaved, onRemov
     setRefreshing(true)
     try {
       const targets = countryOptions ? [...new Set([...attemptedList, currentCountry])] : undefined
-      const next = await window.desktopApi.savedApps.refresh(detail.id, targets)
+      const next = await window.desktopApi.savedApps.refresh(detail.id, targets, sourceId, tabs?.params)
       if (next) setDetail(next)
       await listChangedRef.current()
       toast(t('refreshDone'))
@@ -1076,6 +1077,7 @@ export function SavedAppDrawer({ target, tabs, onClose, onSwitchToSaved, onRemov
                 {tab === 'reviews' && (
                   <SavedAppReviewsTab
                     key={`${detail.appleId}:${currentCountry}:${activeTab.key}`}
+                    sourceId={sourceId}
                     appleId={detail.appleId}
                     country={currentCountry}
                     tab={tabLabel}
@@ -1090,6 +1092,7 @@ export function SavedAppDrawer({ target, tabs, onClose, onSwitchToSaved, onRemov
                 {tab === 'versions' && (
                   <SavedAppVersionsTab
                     key={`${detail.appleId}:${currentCountry}:${activeTab.key}`}
+                    sourceId={sourceId}
                     appleId={detail.appleId}
                     country={currentCountry}
                     tab={tabLabel}

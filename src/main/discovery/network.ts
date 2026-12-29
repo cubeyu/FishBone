@@ -1,17 +1,19 @@
 import { randomUUID } from 'node:crypto'
-import { discoveryUid, type DiscoveryCategory, type DiscoveryItem, type DiscoveryParser,
+import { discoveryUid, hasLocalDiscoveryLinks, isAppStoreRule, isXhsRule, type DiscoveryCategory, type DiscoveryItem, type DiscoveryParser,
   type DiscoveryQuery, type DiscoveryRequest, type DiscoveryResult, type DiscoveryRule, type DiscoveryTab } from '../../shared/discovery'
 import { matchLink, parseResponse, readMapped } from '../../shared/discovery-engine'
 import { checkData, decode, sensitive } from '../../shared/discovery-parser'
 import { planRuleRequest, ruleOperation } from '../../shared/discovery-runtime'
 import { paramVariables, resolveDiscoveryParams } from '../../shared/discovery-params'
+import { XHS_API_HOST, XHS_HOMEFEED_PATH, xhsNeedsSelfUserId } from '../../shared/discovery-xhs-requests'
 import { checkGithubRequest, githubDetail, githubItem, githubPayload } from './github'
 import { publicJson, publicTarget } from './public-http'
-import { assertXhsPayload, checkXhsRequest, signXhsRequest, xhsGuestSearch, xhsImageUrl, xhsLinkToken, xhsNeedsSelfUserId, xhsRequestId, xhsSearchId, xhsSearchSource, xhsSelfUserId, xhsShareUrl } from './xiaohongshu'
+import { XHS_BWS_HOST, assertXhsPayload, checkXhsRequest, signXhsRequest, xhsGuestSearch, xhsImageUrl, xhsLinkToken, xhsRequestId, xhsSearchId, xhsSearchSource, xhsSelfUserId, xhsShareUrl } from './xiaohongshu'
 import { xhsGuestExplore } from './xiaohongshu-explore'
 import type { ResolvedDiscoveryAccount } from './accounts'
 
 type Row = Record<string, unknown>
+const guestScopeError = '未登录时只能查看小红书匿名推荐或搜索公开笔记；详情和账号模块请先登录小红书账号'
 // Keep one search_id across the pages of the same keyword/sort selection, like the web client.
 const xhsSearchSessions = new Map<string, string>()
 interface Online {
@@ -30,7 +32,7 @@ function lookupVars(rule: DiscoveryRule, input: string) {
     if (!['github.com', 'www.github.com'].includes(link.hostname) || path !== `/${vars.owner}/${vars.repo}` ||
         vars.id !== `${vars.owner}/${vars.repo}`) throw new Error('请使用 GitHub 公开仓库链接')
   }
-  if (rule.id === 'red') {
+  if (isXhsRule(rule)) {
     const link = new URL(input.includes('://') ? input : `https://${input}`)
     const token = xhsLinkToken(link)
     if (token) return { ...vars, ...token }
@@ -39,7 +41,7 @@ function lookupVars(rule: DiscoveryRule, input: string) {
 }
 
 // Build a clean web link from the configured pattern, without tracking parameters or access tokens.
-function itemUrl(rule: DiscoveryRule, id: string, values: Row = {}) {
+export function itemUrl(rule: DiscoveryRule, id: string, values: Row = {}) {
   const [owner, repo] = id.split('/')
   const vars: Row = { owner, repo, ...values, id }
   for (const pattern of rule.linkPatterns) {
@@ -64,21 +66,23 @@ function publicDetail(item: DiscoveryItem) {
   return { id: item.id, detail }
 }
 
-function plan(rule: DiscoveryRule, q: DiscoveryQuery, authenticated = false): Online | DiscoveryItem {
+function plan(rule: DiscoveryRule, q: DiscoveryQuery, authenticated = false, accountId?: string): Online | DiscoveryItem {
   if (!rule.enabled || q.source !== rule.id) throw new Error('发现来源不可用')
   const github = rule.id === 'github'
-  const xhs = rule.id === 'red'
+  const xhs = isXhsRule(rule)
   const lookup = q.kind === 'lookup' ? lookupVars(rule, q.url?.trim() || '') : undefined
   const params = resolveDiscoveryParams(rule, q.params, q.country, lookup)
   const linkVars = { ...lookup, ...paramVariables(params) }
   const ctx = { ...q, rule, params }
   const { tab, request, chart, independent, filter: category, limit: limitCap } = ruleOperation(ctx, q.kind)
-  if (rule.id === 'play' || !request?.path || (!xhs && (request.method !== 'GET' ||
+  if (hasLocalDiscoveryLinks(rule) || !request?.path || (!xhs && (request.method !== 'GET' ||
       (request.auth && request.auth !== 'none') || request.credential))) {
     if (!lookup || github) throw new Error('仅支持已配置的匿名 GET 请求，此来源暂不可在线查询')
-    const { id } = lookup
-    return { uid: discoveryUid(rule.id, rule.type, id), id, src: rule.id, type: rule.type, title: id,
-      author: '', url: itemUrl(rule, id, linkVars), linkOnly: true }
+    const { id, handle } = lookup
+    const author = handle && !rule.localLink?.ignoreHandles?.includes(handle.toLowerCase()) ? `@${handle}` : ''
+    return { uid: discoveryUid(rule.id, rule.type, id), id, src: rule.id, type: rule.type,
+      title: [rule.localLink?.titlePrefix, id].filter(Boolean).join(' '), author,
+      url: itemUrl(rule, id, hasLocalDiscoveryLinks(rule) ? lookup : linkVars), linkOnly: true }
   }
   if (!xhs && (Object.keys(request.headers ?? {}).length || Object.keys(request.body ?? {}).length)) {
     throw new Error('公开 GET 不允许自定义请求头或请求体')
@@ -103,8 +107,8 @@ function plan(rule: DiscoveryRule, q: DiscoveryQuery, authenticated = false): On
   const vars: Row = { ...lookup, keyword, page, limit: size, offset: (page - 1) * size, cursor }
   if (q.country && !lookup?.country) vars.country = q.country
   if (xhs) {
-    // Values used only by the built-in Xiaohongshu requests; never persisted into the rule.
-    const searchKey = q.kind === 'search' ? `${keyword}\u0001${JSON.stringify(q.params ?? {})}` : ''
+    // Transient provider variables never enter exported rules.
+    const searchKey = q.kind === 'search' ? JSON.stringify([rule.id, accountId, keyword, params]) : ''
     let searchId = searchKey ? xhsSearchSessions.get(searchKey) : undefined
     if (searchKey && !searchId) {
       searchId = xhsSearchId()
@@ -132,7 +136,9 @@ function plan(rule: DiscoveryRule, q: DiscoveryQuery, authenticated = false): On
   const { host, parser } = built
   if (xhs) {
     const target = publicTarget(built.url, host)
-    checkXhsRequest(rule.id, request, target, built.method, q.kind, tab?.kind)
+    checkXhsRequest(rule, request, target, built.method, q.kind, tab?.kind)
+    const guestRead = q.kind === 'search' || (q.kind === 'list' && target.pathname === XHS_HOMEFEED_PATH)
+    if (!authenticated && (!guestRead || rule.guest !== 'explore' || rule.auth?.required || chart?.requiresAccount)) throw new Error(guestScopeError)
     for (const [key, value] of target.searchParams) {
       if (sensitive(key) || /\{(?:credential|token|api[_-]?key|access[_-]?token)\}/i.test(decode(value))) {
         throw new Error('请求不允许使用凭据')
@@ -143,6 +149,7 @@ function plan(rule: DiscoveryRule, q: DiscoveryQuery, authenticated = false): On
   }
   if (built.method !== 'GET' || built.body || Object.keys(built.headers).length) throw new Error('仅允许匿名 GET 请求')
   const target = publicTarget(built.url, host)
+  if (target.hostname === XHS_API_HOST || target.hostname === XHS_BWS_HOST) throw new Error('请使用小红书来源')
   for (const [key, value] of target.searchParams) {
     if (sensitive(key) || /\{(?:credential|token|api[_-]?key|access[_-]?token)\}/i.test(decode(value))) {
       throw new Error('请求不允许使用凭据')
@@ -220,7 +227,7 @@ function normalizeItem(rule: DiscoveryRule, plan: Online, row: Row, raw: Row): D
     if ((typeof id !== 'string' && !Number.isSafeInteger(id)) || !String(id).trim() || String(id).length > 512 ||
         typeof row.title !== 'string' || !row.title.trim()) throw new Error('站点结果缺少有效的 ID 或标题')
     if (plan.lookupId && plan.lookupId !== String(id)) throw new Error('返回的对象与输入链接不一致')
-    if (rule.id === 'red') {
+    if (isXhsRule(rule)) {
       const linkSource = plan.kind === 'lookup' && typeof plan.linkVars.xsec_source === 'string' ? plan.linkVars.xsec_source : ''
       if (typeof raw.xsec_source !== 'string' || !raw.xsec_source) raw.xsec_source = linkSource || (plan.kind === 'list' ? 'pc_feed' : 'pc_search')
       if ((typeof raw.xsec_token !== 'string' || !raw.xsec_token) && typeof plan.linkVars.xsec_token === 'string') raw.xsec_token = plan.linkVars.xsec_token
@@ -228,9 +235,12 @@ function normalizeItem(rule: DiscoveryRule, plan: Online, row: Row, raw: Row): D
     checkData(raw, 'sample')
     item = { uid: discoveryUid(rule.id, rule.type, String(id)), id: String(id), src: rule.id, type: rule.type,
       title: display(row.title), author: display(row.author), url: itemUrl(rule, String(id), { ...row, ...plan.linkVars }), raw }
-    if (rule.id === 'red') {
-      item.url = xhsShareUrl(item.url, raw)
-      if (typeof row.albumId === 'string' && row.albumId) item.url = `https://www.xiaohongshu.com/board/${encodeURIComponent(String(id))}`
+    if (isXhsRule(rule)) {
+      if (typeof row.albumId === 'string' && row.albumId) {
+        if (!rule.albumPath?.includes('{id}')) throw new Error('小红书专辑链接缺少 {id} 路径')
+        const path = rule.albumPath.replace('{id}', encodeURIComponent(String(id)))
+        item.url = publicTarget(`https://${rule.domain}${path}`, rule.domain).href
+      } else item.url = xhsShareUrl(item.url, raw)
       const cover = xhsImageUrl(row.iconUrl)
       if (cover) item.iconUrl = cover
       const avatar = xhsImageUrl(row.authorAvatar)
@@ -248,22 +258,27 @@ function normalizeItem(rule: DiscoveryRule, plan: Online, row: Row, raw: Row): D
 
 export function accountRequestHeaders(rule: DiscoveryRule, target: URL, account?: ResolvedDiscoveryAccount): Record<string, string> {
   if (!account) return {}
+  if (account.kind === 'browser') throw new Error('浏览器会话不能作为请求凭据')
   if (/[\r\n]/.test(account.credential)) throw new Error('账号凭据格式无效')
-  if (account.kind === 'token') return { Authorization: `Bearer ${account.credential}` }
+  const sameOrigin = target.origin === `https://${rule.apiDomain}`
+  if (account.kind === 'token') {
+    if (!sameOrigin) throw new Error('账号令牌不能发送到当前请求域名')
+    return { Authorization: `Bearer ${account.credential}` }
+  }
   const allowed = rule.auth?.cookieDomains?.length ? rule.auth.cookieDomains : [rule.apiDomain, rule.domain]
-  if (!allowed.some(host => host.toLowerCase() === target.hostname.toLowerCase())) throw new Error('账号 Cookie 不能发送到当前请求域名')
+  if (!sameOrigin || !allowed.some(host => host.toLowerCase() === target.hostname.toLowerCase())) throw new Error('账号 Cookie 不能发送到当前请求域名')
   return { Cookie: account.credential }
 }
 
 export async function queryDiscovery(rule: DiscoveryRule, q: DiscoveryQuery, signal: AbortSignal, fetchImpl?: typeof fetch, account?: ResolvedDiscoveryAccount): Promise<DiscoveryResult> {
   if (signal.aborted) throw new DOMException('请求已取消', 'AbortError')
-  const request = plan(rule, q, Boolean(account))
+  if (account && (account.channel !== rule.id || account.status !== 'active' || account.kind !== rule.auth?.type ||
+      (q.accountId && q.accountId !== account.id))) throw new Error('账号与来源不匹配或已失效')
+  if (q.accountId && !account) throw new Error('未找到所选账号，请重新登录')
+  const request = plan(rule, q, Boolean(account), account?.id)
   if (!('target' in request)) return { items: [request] }
   let data: unknown, headers: Headers
   if (request.xhs) {
-    if (account && q.kind === 'list' && request.category?.value && request.request.path === '/api/sns/web/v1/homefeed') {
-      request.body = { ...(request.body ?? {}), category: request.category.value }
-    }
     if (!account) {
       if (q.kind === 'search') {
         const body = request.body ?? {}
@@ -275,13 +290,16 @@ export async function queryDiscovery(rule: DiscoveryRule, q: DiscoveryQuery, sig
           // The anonymous browser gateway ignores sort; do not forward a hidden default.
           noteType: body.note_type == null ? undefined : String(body.note_type),
         }, signal, fetchImpl)
-      } else if (q.kind === 'list' && request.target.pathname === '/api/sns/web/v1/homefeed') {
+      } else if (q.kind === 'list' && request.target.pathname === XHS_HOMEFEED_PATH) {
         data = await xhsGuestExplore(signal, fetchImpl, request.category?.value, q.page ?? 1)
       } else {
-        throw new Error('未登录时只能查看小红书匿名推荐或搜索公开笔记；详情和账号模块请先登录小红书账号')
+        throw new Error(guestScopeError)
       }
       headers = new Headers()
     } else {
+      if (account.kind !== 'cookie' || (rule.auth?.cookieDomains?.length && !rule.auth.cookieDomains.includes(XHS_API_HOST))) {
+        throw new Error('小红书账号 Cookie 不能发送到当前请求域名')
+      }
       if (xhsNeedsSelfUserId(request.target.pathname)) {
         const userId = await xhsSelfUserId(account.credential, fetchImpl, signal)
         request.target.searchParams.set('user_id', userId)
@@ -327,11 +345,11 @@ export async function queryDiscovery(rule: DiscoveryRule, q: DiscoveryQuery, sig
 
 export function filterCategory(rule: DiscoveryRule, result: DiscoveryItem[], request: DiscoveryRequest, category?: DiscoveryCategory) {
   // Xiaohongshu channel categories select a server-side feed; their label must not be applied as a field filter.
-  if (rule.id === 'red' && category) return result
+  if (isXhsRule(rule) && category) return result
   const serverFilter = (rule.id === 'github' && category?.field === 'lang') ||
     JSON.stringify([request.path, request.query]).includes('{category}')
   if (category && (!serverFilter || category.parser)) {
-    const match = (value: unknown) => rule.id === 'apple' ? display(value).toLowerCase() === category.value.toLowerCase() : display(value).toLowerCase().includes(category.value.toLowerCase())
+    const match = (value: unknown) => isAppStoreRule(rule) ? display(value).toLowerCase() === category.value.toLowerCase() : display(value).toLowerCase().includes(category.value.toLowerCase())
     if (category.parser) {
       const input = { items: result.map(item => ({ ...item.raw, ...item })) }
       const matches = parseResponse(category.parser, input)

@@ -52,7 +52,9 @@ export function AccountControl({ rule, accounts, activeId, onSelect, onSave, onL
   const activeModule = modules.find(module => module.active)
   const triggerText = active ? (activeModule ? `${active.name} · ${activeModule.label}` : active.name) : t('account')
   const kindLabel = auth.type === 'cookie' ? t('accountCookie') : t('accountToken')
-  const canBrowserLogin = auth.type === 'cookie' && !!auth.loginUrl && !!auth.cookieNames?.length
+  const isolated = auth.type === 'browser'
+  const signIn = isolated ? t('browserSignIn', { domain: rule.domain }) : t('accountBrowserLogin')
+  const canBrowserLogin = !!auth.loginUrl && (isolated || (auth.type === 'cookie' && !!auth.cookieNames?.length))
 
   function beginNew() {
     setEditing('new'); setName(''); setUsername(''); setCredential(''); setError('')
@@ -64,7 +66,8 @@ export function AccountControl({ rule, accounts, activeId, onSelect, onSave, onL
     setOpen(false); setEditing(null); setCredential(''); setError(''); setSaving(false)
   }
   function addAccount() {
-    beginNew(); setOpen(true); setError('')
+    if (isolated) setEditing(null); else beginNew()
+    setOpen(true); setError('')
   }
   async function choose(id: string) {
     try { await onSelect(rule.id, id); setOpen(false) }
@@ -89,9 +92,9 @@ export function AccountControl({ rule, accounts, activeId, onSelect, onSave, onL
     } catch (cause) { setError(describeError(cause)) }
     finally { setSaving(false) }
   }
-  async function browserLogin() {
+  async function browserLogin(reconnect?: DiscoveryAccountSummary) {
     if (browserBusy || !canBrowserLogin) return
-    const editingAccount = editing && editing !== 'new' ? editing : undefined
+    const editingAccount = reconnect ?? (editing && editing !== 'new' ? editing : undefined)
     // Leave the name empty when the user has not entered one; main will prefer the signed-in nickname.
     const accountName = name.trim() || editingAccount?.name || ''
     const accountUsername = username.trim() || editingAccount?.username || ''
@@ -100,8 +103,8 @@ export function AccountControl({ rule, accounts, activeId, onSelect, onSave, onL
       const next = await onLogin({
         channel: rule.id,
         ...(editingAccount ? { accountId: editingAccount.id } : {}),
-        ...(accountName ? { name: accountName } : {}),
-        ...(accountUsername ? { username: accountUsername } : {}),
+        ...(!isolated && accountName ? { name: accountName } : {}),
+        ...(!isolated && accountUsername ? { username: accountUsername } : {}),
       })
       if (!next) return
       setOpen(false); setEditing(null); setCredential(''); setError('')
@@ -128,7 +131,8 @@ export function AccountControl({ rule, accounts, activeId, onSelect, onSave, onL
     sectionLabel: i === 0 ? t('accountModules') : undefined,
     onSelect: module.onSelect,
   }))
-  const form = editing && <form className="dd-account-form" onSubmit={submit}>
+  if (isolated) items.push({ key: 'manage', label: t('accounts'), dividerBefore: true, icon: <IconUser size={14} />, onSelect: addAccount })
+  const form = !isolated && editing && <form className="dd-account-form" onSubmit={submit}>
     <div className="dd-line dd-account-form-head">
       <strong>{editing === 'new' ? t('addAccount') : t('accountEdit')}</strong>
       <button type="button" className="dd-account-cancel" onClick={() => setEditing(null)}>{t('cancel')}</button>
@@ -160,7 +164,7 @@ export function AccountControl({ rule, accounts, activeId, onSelect, onSave, onL
             const status = statusText(account)
             const name = status ? `${account.name} · ${status}` : account.name
             if (account.id === active?.id) {
-              return modules.length > 0
+              return items.length > 0
                 ? <Dropdown key={account.id} width={230} maxHeight={320} align="right" items={items} trigger={trigger} />
                 : <span key={account.id} className="db-btn source-account-btn source-account-chip source-account-chip-active" aria-pressed="true" title={triggerText} data-account-id={account.id}><IconUser size={14} /><span className="db-clip">{triggerText}</span></span>
             }
@@ -174,37 +178,43 @@ export function AccountControl({ rule, accounts, activeId, onSelect, onSave, onL
             <IconPlus size={14} /><span>{t('addAccount')}</span>
           </button>
         </div>
-      : <button type="button" className="db-btn source-account-btn" onClick={addAccount}><IconUser size={14} /><span>{t('addAccount')}</span></button>}
+      : <button type="button" className="db-btn source-account-btn" title={isolated ? signIn : undefined} onClick={addAccount}>
+          <IconUser size={14} /><span className="db-clip">{isolated ? signIn : t('addAccount')}</span>
+        </button>}
     <Modal open={open} title={t('accounts')} width={580} onClose={close} className="dd-account-dialog">
       <div className="dd-account-modal">
         <div className="dd-account-intro-row">
-          <p className="dd-account-intro">{t(auth.required ? 'accountHintRequired' : 'accountHint')}</p>
+          <p className="dd-account-intro">{isolated ? t('browserSessionHint', { domain: rule.domain }) : t(auth.required ? 'accountHintRequired' : 'accountHint')}</p>
           {canBrowserLogin
-            ? <button type="button" className="dd-account-login" data-account-login="browser" title={t('accountBrowserLoginHint')} disabled={browserBusy} onClick={() => void browserLogin()}><IconWorld size={14} />{browserBusy ? t('accountBrowserLoginWaiting') : t('accountBrowserLogin')}</button>
+            ? <button type="button" className="dd-account-login" data-account-login="browser" title={isolated ? signIn : t('accountBrowserLoginHint')} disabled={browserBusy} onClick={() => void browserLogin()}>
+                <IconWorld size={14} /><span className="db-clip">{browserBusy ? t('accountBrowserLoginWaiting') : signIn}</span>
+              </button>
             : auth.loginUrl && <button type="button" className="dd-account-login" onClick={() => void window.desktopApi.app.openUrl(auth.loginUrl!)}><IconExternalLink size={14} />{t('accountLogin')}</button>}
         </div>
-        {canBrowserLogin && <p className="dd-meta dd-account-browser-hint">{t('accountBrowserLoginHint')}</p>}
+        {canBrowserLogin && !isolated && <p className="dd-meta dd-account-browser-hint">{t('accountBrowserLoginHint')}</p>}
+        {error && !editing && <p className="dd-alert" role="alert">{error}</p>}
         {accounts.length > 0 && <div className="dd-account-section-head"><strong>{t('accountSavedCount', { count: accounts.length })}</strong></div>}
         <div className="dd-account-list">
           {accounts.map(account => {
-            const meta = [account.username, t(account.kind === 'cookie' ? 'accountCookie' : 'accountToken'), statusText(account)].filter(Boolean).join(' · ')
+            const meta = [!isolated && account.username, t(isolated ? 'browserSession' : account.kind === 'cookie' ? 'accountCookie' : 'accountToken'), statusText(account)].filter(Boolean).join(' · ')
             return <div className="dd-account-row" key={account.id} data-account-status={account.status}>
-              <button type="button" className="dd-account-pick" aria-pressed={account.id === activeId} onClick={() => void choose(account.id)}>
+              <button type="button" className="dd-account-pick" aria-pressed={account.id === activeId} onClick={() => isolated && account.status !== 'active' ? void browserLogin(account) : void choose(account.id)}>
                 <span className="dd-account-avatar" aria-hidden="true">{account.name.trim().slice(0, 1).toUpperCase()}</span>
                 <span className="dd-account-name">
                   <span className="dd-account-name-line"><strong>{account.name}</strong>{account.id === activeId && <span className="sa-mini-tag">{t('accountCurrentTag')}</span>}</span>
                   {meta && <span className="dd-meta">{meta}</span>}
                 </span>
               </button>
-              <button type="button" className="dd-tool dd-account-action" title={t('accountEdit')} aria-label={t('accountEdit')} onClick={() => beginEdit(account)}><IconPencil size={15} /></button>
+              {isolated ? <button type="button" className="dd-tool dd-account-action" disabled={browserBusy} title={t('accountNeedsLogin')} aria-label={t('accountNeedsLogin')} onClick={() => void browserLogin(account)}><IconWorld size={15} /></button>
+                : <button type="button" className="dd-tool dd-account-action" title={t('accountEdit')} aria-label={t('accountEdit')} onClick={() => beginEdit(account)}><IconPencil size={15} /></button>}
               <button type="button" className="dd-tool dd-account-action" title={t('accountRemove')} aria-label={t('accountRemove')} onClick={() => void remove(account)}><IconTrash size={15} /></button>
             </div>
           })}
         </div>
         {!accounts.length && !editing && <p className="dd-account-empty">{t('accountEmpty')}</p>}
-        {!editing && <button type="button" className="dd-account-add" onClick={beginNew}><IconPlus size={15} />{t('addAccount')}</button>}
+        {!editing && !isolated && <button type="button" className="dd-account-add" onClick={beginNew}><IconPlus size={15} />{t('addAccount')}</button>}
         {form}
-        <p className="dd-account-security"><IconLock size={13} /><span>{t('accountSecurity')}</span></p>
+        <p className="dd-account-security"><IconLock size={13} /><span>{t(isolated ? 'browserSession' : 'accountSecurity')}</span></p>
       </div>
     </Modal>
   </>

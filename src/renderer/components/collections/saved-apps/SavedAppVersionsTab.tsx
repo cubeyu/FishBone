@@ -7,11 +7,12 @@ import { SaIcon, SaSpinner } from './icons'
 import { savedAppsError } from './helpers'
 
 /** 详情抽屉 → 版本 tab：版本历史（网页端 catalog 代理，通常最近 25 条左右）。 */
-export function SavedAppVersionsTab({ appleId, country, tab, params }: {
+export function SavedAppVersionsTab({ appleId, country, tab, params, sourceId }: {
   appleId: string
   country: string
   tab?: string
   params?: DiscoveryParamValues
+  sourceId?: string
 }) {
   useLocale()
   const [versions, setVersions] = useState<SavedAppVersionEntry[]>([])
@@ -28,7 +29,7 @@ export function SavedAppVersionsTab({ appleId, country, tab, params }: {
     setLoading(true)
     setError(null)
     try {
-      const result = await api.versions(appleId, country, { force, tab, params })
+      const result = await api.versions(appleId, country, { force, tab, params, sourceId })
       if (seq !== seqRef.current) return
       setVersions(result.versions)
       setStale(Boolean(result.stale))
@@ -39,7 +40,7 @@ export function SavedAppVersionsTab({ appleId, country, tab, params }: {
     } finally {
       if (seq === seqRef.current) setLoading(false)
     }
-  }, [appleId, country, tab, params])
+  }, [appleId, country, tab, params, sourceId])
 
   useEffect(() => {
     setVersions([])

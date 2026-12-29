@@ -1,6 +1,10 @@
 import type { DiscoveryBlock, DiscoveryCategory, DiscoveryChart, DiscoveryParser, DiscoveryRule, DiscoveryRuleAuth, DiscoveryTab } from './discovery'
+import { isAppStoreRule, isXhsRule } from './discovery'
+import { providerFields, validateProvider } from './discovery-providers'
 import { cleanDiscoveryParams } from './discovery-params'
 import { cleanDiscoveryPage } from './discovery-page'
+import { cleanBrowser, cleanBrowserChart, cleanLocalLink, validateBrowserRule } from './discovery-browser'
+import { cleanDiscoveryIcon } from './discovery-icon'
 import { storefrontOf } from './appstore-storefronts'
 import { checkData, choice, cleanParser, fieldPath, object, reserved, sensitive, text } from './discovery-parser'
 import type { Dict } from './discovery-parser'
@@ -47,6 +51,11 @@ export function matchLink(rule: DiscoveryRule, url: string): Record<string, stri
     const u = new URL(target)
     if (u.protocol !== 'https:' || u.username || u.password || u.port) return null
     const parts = segments(u.pathname)
+    const policy = rule.localLink
+    for (const suffix of policy?.stripSuffixes ?? []) {
+      const tail = segments(suffix)
+      if (tail.every((s, i) => parts.at(i - tail.length) === s)) { parts.splice(-tail.length); break }
+    }
     for (const pattern of rule.linkPatterns) {
       const shape = linkShape(pattern, rule.domain)
       if (shape.hostname !== site(u.hostname) || shape.parts.length !== parts.length) continue
@@ -71,12 +80,14 @@ export function matchLink(rule: DiscoveryRule, url: string): Record<string, stri
         vars.id = `${vars.owner}/${vars.repo}`
       }
       if (!vars.id) continue
-      if (rule.id === 'apple') {
+      if (isAppStoreRule(rule)) {
         if (!/^\d{5,20}$/.test(vars.id) || (vars.country && !/^[a-z]{2}$/i.test(vars.country))) continue
         if (vars.country) vars.country = vars.country.toLowerCase()
       }
-      if (rule.id === 'red' && !/^[a-zA-Z0-9_-]{5,64}$/.test(vars.id)) continue
-      if (rule.id === 'play' && !/^[a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)+$/.test(vars.id)) continue
+      if (isXhsRule(rule) && !/^[a-zA-Z0-9_-]{5,64}$/.test(vars.id)) continue
+      if ((rule.id === 'play' || policy?.idFormat === 'package') && !/^[a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)+$/.test(vars.id)) continue
+      if (policy?.idFormat === 'number' && !/^[1-9]\d{0,19}$/.test(vars.id)) continue
+      if (policy?.handleMaxLength && vars.handle && (vars.handle.length > policy.handleMaxLength || !/^\w+$/.test(vars.handle))) continue
       return vars
     }
   } catch { return null }
@@ -130,14 +141,24 @@ function blocks<T>(input: unknown, section: string, build: (block: DiscoveryBloc
 
 function layout(raw: Dict) {
   const charts = blocks<DiscoveryChart>(raw.charts === undefined ? [] : raw.charts, 'charts', (block, row) => {
-    const mode = choice(row.mode, modes, '排序方式')
-    const limit = integer(row.limit, 1, 5000, '榜单数量')
+    const mode = choice(row.mode ?? (raw.browser ? 'source' : undefined), modes, '排序方式')
+    const limit = integer(row.limit ?? (raw.browser ? 500 : undefined), 1, 5000, '榜单数量')
     const path = block.request?.path
     if (!path) throw Error('请填写榜单请求路径')
     if (row.requiresAccount !== undefined && typeof row.requiresAccount !== 'boolean') throw Error('登录要求无效')
     const chartKey = row.chartKey === undefined ? '' : text(row.chartKey, '榜单标识', 40)
     if (chartKey && !/^[a-z][a-z0-9_-]{0,39}$/.test(chartKey)) throw Error('榜单标识无效')
-    return { ...block, ...(chartKey ? { chartKey } : {}), mode, limit, path, ...(row.requiresAccount === true ? { requiresAccount: true } : {}) }
+    if (raw.browser && !block.parser) {
+      block.parser = { root: 'items', fields: ['id', 'title', 'author', 'description', 'date'].map(key => ({
+        key, path: key, type: 'string', required: key === 'id' || key === 'title', fallback: '',
+      })) }
+    }
+    const labelEn = text(row.labelEn, '英文分类名称', 60)
+    const defaultCategory = text(row.defaultCategory, '默认分类值', 128)
+    return { ...block, ...(chartKey ? { chartKey } : {}), ...(labelEn && { labelEn }), mode, limit, path,
+      ...(defaultCategory && { defaultCategory }),
+      ...(row.browser !== undefined && { browser: cleanBrowserChart(row.browser) }),
+      ...(row.requiresAccount === true ? { requiresAccount: true } : {}) }
   })
   const chartKeys = charts.flatMap(chart => chart.chartKey ? [chart.chartKey] : [])
   if (new Set(chartKeys).size !== chartKeys.length) throw Error('榜单标识不能重复')
@@ -203,20 +224,11 @@ function endpoints(raw: Dict, id: string, domain: string) {
   return { path, apiDomain, request, linkPatterns, ...(searchRequest && { searchRequest }) }
 }
 
-const iconDataUrl = /^data:image\/(?:png|jpeg|webp|gif|svg\+xml);base64,[A-Za-z0-9+/]+={0,2}$/
-function ruleIcon(value: unknown): string | undefined {
-  if (value == null || value === '') return undefined
-  if (typeof value !== 'string' || value.length > 700000 || !iconDataUrl.test(value)) throw Error('来源图标无效')
-  return value
-}
-
-export function normalizeRule(raw: unknown): DiscoveryRule {
-
 /** Declarative account hint for a channel. Credentials themselves live only in the local account store. */
 function cleanAuth(raw: unknown, domain: string, apiDomain: string): DiscoveryRuleAuth | undefined {
   if (raw === undefined) return undefined
   const a = object(raw, '账号配置')
-  const type = choice(a.type, ['cookie', 'token'] as const, '账号类型')
+  const type = choice(a.type, ['cookie', 'token', 'browser'] as const, '账号类型')
   const label = text(a.label, '账号名称', 24)
   const labelEn = text(a.labelEn, '英文账号名称', 48)
   let loginUrl: string | undefined
@@ -249,20 +261,24 @@ function cleanAuth(raw: unknown, domain: string, apiDomain: string): DiscoveryRu
     ...(capabilities.length ? { capabilities } : {}), ...(a.required === true ? { required: true } : {}) }
 }
 
+export function normalizeRule(raw: unknown): DiscoveryRule {
   if (typeof raw === 'string') {
     try { raw = JSON.parse(raw) } catch { throw Error('规则 JSON 无效') }
   }
   checkData(raw)
-  const r = object(raw, '规则')
+  let r = object(raw, '规则')
   const id = text(r.id, '来源标识', 31)
   if (!/^[a-z][a-z0-9-]{1,30}$/.test(id) || reserved(id) || ['library', 'updates', 'watching', 'rules', 'add', 'editor', 'detail'].includes(id)) {
     throw Error('标识应为 2 到 31 位小写字母、数字或短横线，且以字母开头')
   }
   const name = text(r.name, '来源名称', 32)
   if (!name) throw Error('请填写来源名称')
-  const icon = ruleIcon(r.icon)
+  const icon = cleanDiscoveryIcon(r.icon)
   const domain = host(r.domain)
   const type = choice(r.type, ['app', 'repo', 'note', 'post', 'article'], '对象类型')
+  // Early X exports did not carry selectors. Keep link import usable without bundling a replacement source.
+  const legacyX = id === 'twitter' && !r.browser && (r.recipeVersion === 2 || r.recipeVersion === 3)
+  if (legacyX) r = { ...r, localLink: { titlePrefix: name + ' ·', idFormat: 'number', handleMaxLength: 15, ignoreHandles: ['i'] }, auth: undefined, charts: [] }
   const version = text(r.version, '版本号', 32) || '1.0.0'
   const older: Record<string, string> = { 手动: 'manual', 每小时: 'hourly', 每天: 'daily', 每周: 'weekly' }
   const frequency = text(r.interval, '更新频率') || 'daily'
@@ -277,17 +293,26 @@ function cleanAuth(raw: unknown, domain: string, apiDomain: string): DiscoveryRu
   const sample = r.sample === undefined ? parser?.sample : r.sample
   if (sample === undefined) throw Error('请提供示例响应')
   const params = cleanDiscoveryParams(r.params)
-  const market = id === 'apple' && params?.find(param => param.name === 'country')
+  const features = providerFields(r, id)
+  const market = features.provider === 'app-store' && params?.find(param => param.name === 'country')
   if (market && (market.type !== 'select' || market.options?.some(o => storefrontOf(o.value)?.code !== o.value))) {
     throw Error('App Store 的 country 参数须为单选，选项值须为有效的小写地区代码')
   }
-  const recipeVersion = id === 'red' && r.recipeVersion === 4 ? 4 : (id === 'apple' || id === 'github' || id === 'red') && r.recipeVersion === 3 ? 3 : 2
-  const rule: DiscoveryRule = { id, name, ...(icon ? { icon } : {}), type, domain, version, interval, enabled: enabled(r.enabled), recipeVersion,
+  const recipeVersion = r.browser !== undefined || features.provider === 'xiaohongshu' ? 4 : features.provider === 'app-store' || (id === 'github' && r.recipeVersion === 3) ? 3 : 2
+  const rule: DiscoveryRule = { id, name, ...features, ...(icon ? { icon } : {}), type, domain, version, interval, enabled: enabled(r.enabled), recipeVersion,
+    ...(r.browser !== undefined && { browser: cleanBrowser(r.browser) }), ...(r.localLink !== undefined && { localLink: cleanLocalLink(r.localLink) }),
     ...endpoints(r, id, domain), ...layout(r), ...(params && { params }), map, sample: structuredClone(sample), ...(parser && { parser }) }
   rule.page = cleanDiscoveryPage(r.page, rule)
-  const endpointsHosts = { domain: rule.domain, apiDomain: rule.apiDomain }
-  const auth = cleanAuth(r.auth, endpointsHosts.domain, endpointsHosts.apiDomain)
-  rule.auth = auth
+  rule.auth = cleanAuth(typeof r.auth === 'string' ? undefined : r.auth, rule.domain, rule.apiDomain)
+  if (id === 'twitter' && (domain !== 'x.com' || rule.apiDomain !== domain || type !== 'post' ||
+      (!legacyX && (!rule.browser || rule.auth?.loginUrl !== 'https://x.com/i/flow/login')))) throw Error('来源的登录地址不可替换')
+  if (['github', 'play'].includes(id) && (rule.browser || rule.localLink)) throw Error('预置来源的执行方式不可替换')
+  if (id === 'github' && (domain !== 'github.com' || rule.apiDomain !== 'api.github.com' || type !== 'repo' ||
+      (rule.auth && (rule.auth.type !== 'token' || (rule.auth.loginUrl && new URL(rule.auth.loginUrl).origin !== 'https://github.com'))))) throw Error('GitHub 仅支持官方仓库和登录地址')
+  if (id === 'play' && (domain !== 'play.google.com' || rule.apiDomain !== domain || type !== 'app' || rule.auth)) throw Error('Google Play 仅支持官方应用链接')
+  validateProvider(rule)
+  if (!rule.browser && rule.localLink && (rule.charts.length || rule.auth || rule.searchRequest?.path || rule.tabs.some(t => t.path))) throw Error('纯链接规则不支持在线栏目或登录')
+  validateBrowserRule(rule)
   if (rule.charts.some(chart => chart.requiresAccount) && !rule.auth) throw Error('需要登录的模块必须配置账号接入')
   return rule
 }

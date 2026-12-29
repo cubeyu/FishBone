@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { IconChevronRight, IconFileImport, IconPlus } from '@tabler/icons-react'
 import type { DiscoveryBrowserProps, DiscoveryItem, DiscoveryRule, DiscoveryRuleFocus, DiscoveryView } from '../../../shared/discovery'
-import { newDiscoveryRule } from '../../../shared/discovery-presets'
+import { isAppStoreRule } from '../../../shared/discovery'
+import { isDiscoveryPreset, newDiscoveryRule } from '../../../shared/discovery-presets'
 import { discoveryT as t } from '../../messages/discovery'
+import { discoveryName } from '../../messages/discoveryBrowser'
 import { useLocale } from '../../use-locale'
 import { toast } from '../common/Toast'
 import { Modal } from '../Modal'
@@ -18,6 +20,7 @@ import { RuleEditor } from './RuleEditor'
 import { RuleManager } from './RuleManager'
 import { useDiscovery } from './state'
 import { AccountControl } from './AccountControl'
+import { isAlbumItem, isStoreApp, storeRule } from './sourceIdentity'
 import './discovery.css'
 
 type Editing = {rule: DiscoveryRule; focus?: DiscoveryRuleFocus; creating: boolean}
@@ -25,31 +28,49 @@ type Popup = 'new' | 'add' | 'apple' | null
 
 /** The rail and body live in separate slots of the desktop shell. */
 export function useDiscoveryWorkspace(active:boolean) {
-  const locale = useLocale()
+  useLocale()
   const { state, view, setView, error, query, mutate, refresh, reload, paramValues, selectParam, accountState, saveAccount, loginAccount, removeAccount, selectAccount } = useDiscovery(active)
   const [detail,setDetail] = useState<DiscoveryItem | null>(null)
+  const previewAccount = useRef('')
+  const accountVersionOf = (source: string) => {
+    const id = accountState.active[source]
+    return `${source}:${id ?? ''}:${accountState.accounts.find(account => account.id === id)?.updatedAt ?? ''}`
+  }
+  const detailAccount = detail ? accountVersionOf(detail.src) : ''
+  useEffect(() => {
+    if (detail?.snapshot && previewAccount.current !== detailAccount && !state.items.some(item => item.uid === detail.uid)) setDetail(null)
+  }, [detail, detailAccount, state.items])
   const [popup,setPopup] = useState<Popup>(null)
   const [editing,setEditing] = useState<Editing | null>(null)
   const [importing,setImporting] = useState(false)
   const [appleItems,setAppleItems] = useState<Awaited<ReturnType<NonNullable<Window['desktopApi']>['savedApps']['list']>>>([])
-  const appleRule=state.rules.find(rule=>rule.id==='apple')
+  const selectedRule=view.kind==='source'?state.rules.find(rule=>rule.id===view.id):undefined
+  const appleRule=storeRule(state.rules,selectedRule?.id)
   const countryParam=savedAppsCountryParam(appleRule)
-  // 在规则管理页关闭记忆时同步清除，避免再开启时旧值复活。
-  const forgetCountry=!!countryParam && !countryParam.persist
-  useEffect(()=>{ if(active&&forgetCountry)clearSavedAppsCountryPreference() },[active,forgetCountry])
+  const pendingStore = useRef(false)
+  useEffect(()=>{
+    if (!active || !state.rules.length) return
+    if (pendingStore.current || (isAppStoreRule(selectedRule) && !selectedRule?.enabled)) {
+      pendingStore.current = false
+      setView(appleRule ? {kind:'source', id:appleRule.id} : {kind:'library'})
+    }
+    for (const rule of state.rules) {
+      if (isAppStoreRule(rule) && !savedAppsCountryParam(rule)?.persist) clearSavedAppsCountryPreference(rule.id)
+    }
+  },[active,state.rules,selectedRule,appleRule,setView])
   useEffect(() => {
     if(!active){setDetail(null);setPopup(null);setEditing(null);setImporting(false)}
   }, [active])
-  useEffect(() => {
-    if(!active||!importing||view.kind!=='rules')return
-    setImporting(false)
-    document.querySelector<HTMLInputElement>('.dr-manager input[type=file]')?.click()
-  }, [importing,active,view.kind])
   function onView(next:DiscoveryView) {
-    if(next.kind==='source'&&next.id==='apple')openRankings()
-    setPopup(null); setEditing(null); setDetail(null); setView(next)
+    if(next.kind==='source'&&isAppStoreRule(state.rules.find(rule=>rule.id===next.id)))openRankings()
+    setPopup(null); setEditing(null); setDetail(null); setImporting(false); setView(next)
   }
-  function openApple(){onView({kind:'source',id:'apple'});openAllSaved()}
+  function openApple(){
+    const store = storeRule(state.rules)
+    pendingStore.current = !state.rules.length
+    onView(store ? {kind:'source',id:store.id} : {kind:'library'})
+    openAllSaved()
+  }
   if(!active)return {sidebar:null,content:null,openApple}
   const onNewRule = () => setPopup('new')
   const onRule = (rule:DiscoveryRule,focus?:DiscoveryRuleFocus) => {
@@ -58,10 +79,11 @@ export function useDiscoveryWorkspace(active:boolean) {
   }
   const onOpen = (item:DiscoveryItem) => {
     // 收藏专辑不是笔记：点击专辑卡片直接打开小红书专辑页，避免把它送进笔记详情接口。
-    if(item.src==='red'&&item.extra?.some(field=>field.key==='albumId')&&item.url){
+    if(isAlbumItem(item)&&item.url){
       void window.desktopApi.app.openUrl(item.url).catch(()=>toast(t('failed')))
       return
     }
+    previewAccount.current = accountVersionOf(item.src)
     setPopup(null);setDetail(item)
     if(state.events.some(event=>event.uid===item.uid&&!event.read))void mutate({type:'read',uid:item.uid}).catch(()=>{})
   }
@@ -70,7 +92,7 @@ export function useDiscoveryWorkspace(active:boolean) {
     if(!editing?.creating&&rule.id!==editing?.rule.id)throw new Error(t('duplicate'))
     await mutate({type:'saveRule',rule})
     setEditing(null);toast(t('changed'))
-    if(editing?.creating)onView(rule.enabled?{kind:'source',id:rule.id}:{kind:'rules'})
+    if(editing?.creating && view.kind !== 'rules')onView(rule.enabled?{kind:'source',id:rule.id}:{kind:'rules'})
   }
   const onApple = async () => {
     try {
@@ -80,37 +102,37 @@ export function useDiscoveryWorkspace(active:boolean) {
     } catch {toast(t('failed'))}
   }
   const currentRule=state.rules.find(r=>r.id===detail?.src)
-  const sourceRule=view.kind==='source'?state.rules.find(rule=>rule.id===view.id&&rule.enabled):undefined
+  const sourceRule=selectedRule?.enabled?selectedRule:undefined
   const sourceAccounts=sourceRule?accountState.accounts.filter(account=>account.channel===sourceRule.id):[]
   const activeAccountId=sourceRule?(accountState.active[sourceRule.id]??null):null
-  const accountVersion=sourceRule?`${sourceRule.id}:${activeAccountId??''}:${sourceAccounts.find(account=>account.id===activeAccountId)?.updatedAt??''}`:`${view.kind}:${view.id??''}`
+  const accountVersion=sourceRule?accountVersionOf(sourceRule.id):`${view.kind}:${view.id??''}`
   const accountActive=!!sourceRule?.auth&&sourceAccounts.some(account=>account.id===activeAccountId&&account.status==='active')
   const accountControl=sourceRule?.auth?<AccountControl rule={sourceRule} accounts={sourceAccounts} activeId={activeAccountId} onSelect={selectAccount} onSave={saveAccount} onLogin={loginAccount} onRemove={removeAccount}/>:undefined
-  const item=detail&&(state.items.find(x=>x.uid===detail.uid)??detail)
+  const item=detail&&(isStoreApp(detail)?detail:state.items.find(x=>x.uid===detail.uid)??detail)
   const browserProps:DiscoveryBrowserProps={state,view,onView,query,mutate,onOpen,onAdd:()=>setPopup('add'),onRule,onRefresh:refresh}
   const close=()=>setDetail(null)
   const sidebar=<DiscoverySidebar {...{state,view,onView,onNewRule,mutate}} />
-  const appleParams = view.kind === 'source' && view.id === 'apple' ? paramValues : undefined
+  const appleParams = isAppStoreRule(sourceRule) ? paramValues : undefined
   const content=<div className="discovery-root">
     {error?<div role="alert" className="discovery-loading">{error}<button className="db-btn" onClick={()=>void reload()}>{t('retry')}</button></div>
       : !state.rules.length?<div className="discovery-loading">{t('load')}</div>
-      : view.kind==='rules'?<RuleManager state={state} mutate={mutate} onEdit={onRule} onNew={onNewRule}/>
+      : view.kind==='rules'?<RuleManager state={state} mutate={mutate} onEdit={onRule} onNew={onNewRule} importing={importing} onImportChange={setImporting}/>
       : <DiscoveryBrowser {...browserProps} paramValues={paramValues} selectParam={selectParam} accountControl={accountControl} accountVersion={accountVersion} accountActive={accountActive}/>}
-    {item && (item.src==='apple'?<AppleDiscoveryDrawer key={item.uid} {...{item,state,mutate,query,onRule}} paramValues={appleParams} onClose={close}/>
+    {item && (isStoreApp(item)?<AppleDiscoveryDrawer key={item.uid} {...{item,state,mutate,query,onRule}} paramValues={item.src === sourceRule?.id ? appleParams : undefined} onClose={close}/>
       : <DiscoveryDrawer key={item.uid} rule={currentRule??{...newDiscoveryRule(),id:item.src,enabled:false,name:item.src}} {...{item,state,mutate,query,onRule}} onRefresh={refresh} onClose={close}/>)}
     {popup==='new'&&<Modal open title={t('new')} width={460} onClose={()=>setPopup(null)}>
       <div className="discovery-templates">
         <button className="discovery-blank" onClick={()=>{const blank=newDiscoveryRule();let n=1;while(state.rules.some(r=>r.id===blank.id))blank.id=`custom-${n++}`;onRule(blank)}}><IconPlus size={17}/><span className="discovery-template-label">{t('create')}</span><IconChevronRight size={16}/></button>
         <button onClick={()=>{onView({kind:'rules'});setImporting(true)}}><IconFileImport size={17}/><span className="discovery-template-label">{t('importRule')}</span><IconChevronRight size={16}/></button>
         <small>{t('builtin')}</small>
-        {state.rules.filter(r=>['apple','github','play','red'].includes(r.id)).map(r=><button key={r.id} onClick={()=>onRule(r)}><DiscoveryIcon source={r.id} icon={r.icon}/><span className="discovery-template-label">{r.id==='red'&&locale==='en'?'Xiaohongshu':r.name}</span><IconChevronRight size={16}/></button>)}
+        {state.rules.filter(isDiscoveryPreset).map(r=><button key={r.id} onClick={()=>onRule(r)}><DiscoveryIcon source={r.id} rule={r}/><span className="discovery-template-label">{discoveryName(r)}</span><IconChevronRight size={16}/></button>)}
       </div>
     </Modal>}
     {popup==='add'&&<AddDiscovery {...{state,query,mutate,onOpen}} accountState={accountState} saveAccount={saveAccount} loginAccount={loginAccount} removeAccount={removeAccount} selectAccount={selectAccount} sourceId={view.kind==='source'?view.id:undefined} onClose={()=>setPopup(null)} onApple={()=>void onApple()}/>}
     {popup==='apple'&&<ImportAppModal defaultCountry={countryParam?savedAppsRuleCountry(appleRule):'us'} countryParam={countryParam}
       rule={appleRule} query={query} params={appleParams}
       saved={appleItems} onClose={()=>setPopup(null)} onImported={reload} onViewSaved={()=>onView({kind:'library'})}/>}
-    {editing&&<RuleEditor {...editing} items={state.items.filter(item=>item.src===editing.rule.id)} onClose={()=>setEditing(null)} onSave={onSave}/>}
+    {editing&&<RuleEditor {...editing} rules={state.rules} items={state.items} onClose={()=>setEditing(null)} onSave={onSave}/>}
   </div>
   return {sidebar,content,openApple}
 }

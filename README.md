@@ -13,7 +13,7 @@
 
 <p align="center">
   <a href="https://github.com/taokoplay/FishBone/releases/latest"><b>下载安装</b></a> ·
-  <a href="https://t.me/fishboneapp">Telegram 交流群</a> ·
+  <a href="#联系我们">联系我们</a> ·
   <a href="#界面预览">界面预览</a> ·
   <a href="#功能特性">功能特性</a> ·
   <a href="#git-与调用记录">Git 与调用记录</a> ·
@@ -338,6 +338,10 @@ Obsidian 只在启动时读取库列表；FishBone 会把新库写入其配置�
 - ✅ 非商业项目可自由使用与二次开发
 - ⚠️ **任何商业用途必须事先联系作者获得书面授权**
 
-商业授权与合作请联系：**83125654@qq.com**
-
 > 该许可**不是** OSI 定义的开源许可，属于「源码可见（source-available）」。
+
+## 联系我们
+
+| 小红书 | Telegram | 商业授权与合作 |
+| :---: | :---: | :---: |
+| [访问主页](https://xhslink.com/o/2Ndj7ntL98l) | [加入官方交流群](https://t.me/fishboneapp) | [83125654@qq.com](mailto:83125654@qq.com) |

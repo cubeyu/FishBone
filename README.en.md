@@ -13,7 +13,7 @@
 
 <p align="center">
   <a href="https://github.com/taokoplay/FishBone/releases/latest"><b>Download</b></a> ·
-  <a href="https://t.me/fishboneapp">Telegram Group</a> ·
+  <a href="#contact-us">Contact us</a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="#features">Features</a> ·
   <a href="#git-and-call-records">Git and call records</a> ·
@@ -220,4 +220,10 @@ Open an [issue](https://github.com/taokoplay/FishBone/issues) to report a proble
 
 ## License
 
-FishBone is **source-available**, not OSI-approved open source. The [FishBone Non-Commercial License v1.0](LICENSE) permits non-commercial use, modification and redistribution with the copyright notice and license intact. Commercial use requires prior written permission from the copyright holder. Contact [83125654@qq.com](mailto:83125654@qq.com) for licensing.
+FishBone is **source-available**, not OSI-approved open source. The [FishBone Non-Commercial License v1.0](LICENSE) permits non-commercial use, modification and redistribution with the copyright notice and license intact. Commercial use requires prior written permission from the copyright holder.
+
+## Contact us
+
+| Xiaohongshu | Telegram | Licensing and partnerships |
+| :---: | :---: | :---: |
+| [View profile](https://xhslink.com/o/2Ndj7ntL98l) | [Join the official group](https://t.me/fishboneapp) | [83125654@qq.com](mailto:83125654@qq.com) |

@@ -227,3 +227,5 @@ FishBone is **source-available**, not OSI-approved open source. The [FishBone No
 | Xiaohongshu | Telegram | Licensing and partnerships |
 | :---: | :---: | :---: |
 | [View profile](https://xhslink.com/o/2Ndj7ntL98l) | [Join the official group](https://t.me/fishboneapp) | [83125654@qq.com](mailto:83125654@qq.com) |
+
+**Native Rust version of FishBone (in development)**: [taokoplay/fishbone-rust](https://github.com/taokoplay/fishbone-rust)

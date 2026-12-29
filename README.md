@@ -345,3 +345,5 @@ Obsidian 只在启动时读取库列表；FishBone 会把新库写入其配置�
 | 小红书 | Telegram | 商业授权与合作 |
 | :---: | :---: | :---: |
 | [访问主页](https://xhslink.com/o/2Ndj7ntL98l) | [加入官方交流群](https://t.me/fishboneapp) | [83125654@qq.com](mailto:83125654@qq.com) |
+
+**FishBone Rust 原生版（开发中）**：[taokoplay/fishbone-rust](https://github.com/taokoplay/fishbone-rust)

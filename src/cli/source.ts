@@ -205,6 +205,7 @@ function summary(rule: DiscoveryRule) {
 function sourceError(error: unknown) {
   if (error instanceof DiscoveryTransferError) {
     const reasons = { tooLarge: '来源文件超过 2 MiB', invalidEncoding: '来源文件必须是 UTF-8', badJson: '来源 JSON 无效',
+      batchTooLarge: '批量来源超过大小限制', tooManyRules: '批量来源数量超过限制',
       invalidRuleFormat: `需要单条来源规则或 ${discoveryEnvelope.format} v${discoveryEnvelope.schemaVersion} 文件` }
     return new Error(reasons[error.code])
   }

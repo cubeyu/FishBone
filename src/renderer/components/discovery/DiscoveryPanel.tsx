@@ -17,7 +17,7 @@ import { DiscoveryIcon } from './DiscoveryIcon'
 import { AppleDiscoveryDrawer } from './AppleWorkspace'
 import { AddDiscovery } from './AddDiscovery'
 import { RuleEditor } from './RuleEditor'
-import { RuleManager } from './RuleManager'
+import { RuleManager, type RuleImport } from './RuleManager'
 import { useDiscovery } from './state'
 import { AccountControl } from './AccountControl'
 import { isAlbumItem, isStoreApp, storeRule } from './sourceIdentity'
@@ -42,7 +42,7 @@ export function useDiscoveryWorkspace(active:boolean) {
   }, [detail, detailAccount, state.items])
   const [popup,setPopup] = useState<Popup>(null)
   const [editing,setEditing] = useState<Editing | null>(null)
-  const [importing,setImporting] = useState(false)
+  const [importing,setImporting] = useState<RuleImport>(false)
   const [appleItems,setAppleItems] = useState<Awaited<ReturnType<NonNullable<Window['desktopApi']>['savedApps']['list']>>>([])
   const selectedRule=view.kind==='source'?state.rules.find(rule=>rule.id===view.id):undefined
   const appleRule=storeRule(state.rules,selectedRule?.id)
@@ -71,7 +71,12 @@ export function useDiscoveryWorkspace(active:boolean) {
     onView(store ? {kind:'source',id:store.id} : {kind:'library'})
     openAllSaved()
   }
-  if(!active)return {sidebar:null,content:null,openApple}
+  function openRuleImport(files?: File[]) {
+    pendingStore.current = false
+    onView({ kind: 'rules' })
+    setImporting(files ?? true)
+  }
+  if(!active)return {sidebar:null,content:null,openApple,openRuleImport}
   const onNewRule = () => setPopup('new')
   const onRule = (rule:DiscoveryRule,focus?:DiscoveryRuleFocus) => {
     setPopup(null)
@@ -123,7 +128,7 @@ export function useDiscoveryWorkspace(active:boolean) {
     {popup==='new'&&<Modal open title={t('new')} width={460} onClose={()=>setPopup(null)}>
       <div className="discovery-templates">
         <button className="discovery-blank" onClick={()=>{const blank=newDiscoveryRule();let n=1;while(state.rules.some(r=>r.id===blank.id))blank.id=`custom-${n++}`;onRule(blank)}}><IconPlus size={17}/><span className="discovery-template-label">{t('create')}</span><IconChevronRight size={16}/></button>
-        <button onClick={()=>{onView({kind:'rules'});setImporting(true)}}><IconFileImport size={17}/><span className="discovery-template-label">{t('importRule')}</span><IconChevronRight size={16}/></button>
+        <button onClick={()=>openRuleImport()}><IconFileImport size={17}/><span className="discovery-template-label">{t('importRule')}</span><IconChevronRight size={16}/></button>
         <small>{t('builtin')}</small>
         {state.rules.filter(isDiscoveryPreset).map(r=><button key={r.id} onClick={()=>onRule(r)}><DiscoveryIcon source={r.id} rule={r}/><span className="discovery-template-label">{discoveryName(r)}</span><IconChevronRight size={16}/></button>)}
       </div>
@@ -134,5 +139,5 @@ export function useDiscoveryWorkspace(active:boolean) {
       saved={appleItems} onClose={()=>setPopup(null)} onImported={reload} onViewSaved={()=>onView({kind:'library'})}/>}
     {editing&&<RuleEditor {...editing} rules={state.rules} items={state.items} onClose={()=>setEditing(null)} onSave={onSave}/>}
   </div>
-  return {sidebar,content,openApple}
+  return {sidebar,content,openApple,openRuleImport}
 }

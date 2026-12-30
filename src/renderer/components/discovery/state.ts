@@ -68,8 +68,10 @@ export function useDiscovery(active: boolean) {
     const sequence = ++generation.current
     try {
       const next = await api().mutate(action)
-      if (action.type === 'saveRule' || action.type === 'rollbackRule' || action.type === 'removeRule') {
-        const id = action.type === 'saveRule' ? action.rule.id : action.id
+      const changedIds = action.type === 'importRules' ? action.rules.map(rule => rule.id)
+        : action.type === 'saveRule' ? [action.rule.id]
+        : action.type === 'rollbackRule' || action.type === 'removeRule' ? [action.id] : []
+      for (const id of changedIds) {
         const rule = next.rules.find(r => r.id === id)
         if (rule) {
           saveParamPreferences(rule)

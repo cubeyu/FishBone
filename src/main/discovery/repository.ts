@@ -390,10 +390,12 @@ export class DiscoveryRepository {
   mutate(command: DiscoveryAction, presets: DiscoveryRule[]): void {
     this.rows.write(() => {
       switch (command.type) {
-        case 'saveRule': {
-          const { rule } = command
-          const previous = effectiveRule(this.rows.get('rule', rule.id), presets.find(p => p.id === rule.id))
-          this.rows.set('rule', rule.id, { id: rule.id, rule, enabled: rule.enabled, previous })
+        case 'saveRule':
+        case 'importRules': {
+          const rules = command.type === 'saveRule' ? [command.rule] : command.rules
+          const changes = rules.map(rule => ({ id: rule.id, rule, enabled: rule.enabled,
+            previous: effectiveRule(this.rows.get('rule', rule.id), presets.find(p => p.id === rule.id)) }))
+          for (const change of changes) this.rows.set('rule', change.id, change)
           break
         }
         case 'toggleRule': {

@@ -1,6 +1,6 @@
 .settings-rules-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
 .settings-rules-head h4 { margin: 0; }
-.settings-rules-actions { --dr-line: color-mix(in srgb, var(--divider) 60%, var(--line)); display: flex; align-items: center; gap: 8px; flex: none; margin-left: auto; }
+.settings-rules-actions { --dr-line: color-mix(in srgb, var(--divider) 60%, var(--line)); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; max-width: 100%; margin-left: auto; }
 .settings-rules-hint { max-width: none; }
 .settings-discovery-rules { margin-top: 20px; }
 .settings-discovery-rules .dr-manager { height: auto; padding: 12px 0 0; background: transparent; }

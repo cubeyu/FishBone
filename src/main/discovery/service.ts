@@ -7,7 +7,9 @@ import { playImage } from '../../shared/discovery-play'
 import { XHS_HOMEFEED_PATH } from '../../shared/discovery-xhs-requests'
 import { matchLink, normalizeRule, parseResponse } from '../../shared/discovery-engine'
 import { validCollectionPath, validateBrowserRule } from '../../shared/discovery-browser'
-import { discoveryRuleConflict } from '../../shared/discovery-transfer'
+import {
+  checkedRule, discoveryBatchCount, discoveryBatchLimit, discoveryRuleConflict, discoveryTransferLimit, trialDiscoveryRule,
+} from '../../shared/discovery-transfer'
 import type { BrowserSource } from './browser-source'
 import { discoveryPresets } from '../../shared/discovery-presets'
 import { resolveDiscoveryParams } from '../../shared/discovery-params'
@@ -241,28 +243,58 @@ export class DiscoveryService {
     return output
   }
   private itemFor(uid:string){return this.previews.get(uid) || this.db.discovery.findItem(uid)}
+  private checkRuleChange(rule: DiscoveryRule, rules: DiscoveryRule[]) {
+    const builtin = this.defaults.find(r => r.id === rule.id)
+    if (builtin && (builtin.domain !== rule.domain || builtin.type !== rule.type || builtin.apiDomain !== rule.apiDomain)) {
+      throw Error('预置来源的域名与对象类型不可替换')
+    }
+    const conflict = discoveryRuleConflict(rule, rules)
+    if (conflict) throw Error(conflict.code === 'domainConflict' ? '同一站点已有规则' : '已有来源的域名和对象类型不可替换')
+    const old = rules.find(r => r.id === rule.id)
+    const accounts = this.accounts?.list().filter(a => a.channel === rule.id) ?? []
+    // A pre-FBS profile can have an account and no stored override. Only reconnect its original protocol.
+    const restoreAccount = accounts.every(a => a.kind === rule.auth?.type) && (
+      (rule.id === 'github' && rule.auth?.type === 'token' && rule.apiDomain === 'api.github.com') ||
+      (rule.id === 'red' && isXhsRule(rule) && rule.auth?.type === 'cookie') ||
+      (rule.id === 'twitter' && rule.auth?.type === 'browser' && rule.domain === 'x.com'))
+    if (accounts.length && (old ? old.provider !== rule.provider || old.apiDomain !== rule.apiDomain || old.auth?.type !== rule.auth?.type : !restoreAccount)) {
+      throw Error('请先移除原来源的账号，再更改接口域名或登录方式')
+    }
+    return old
+  }
+
   async mutate(command: DiscoveryAction) {
-    if(!command || Buffer.byteLength(JSON.stringify(command)) > 2*1024*1024)throw Error('无效的发现操作或数据过大')
+    const limit = command?.type === 'importRules' ? discoveryBatchLimit : discoveryTransferLimit
+    if (!command || Buffer.byteLength(JSON.stringify(command)) > limit) throw Error('无效的发现操作或数据过大')
     const repo=this.db.discovery
     switch(command.type){
       case 'saveRule': {
-        const rule=normalizeRule(command.rule)
-        const builtin=this.defaults.find(r=>r.id===rule.id)
-        if(builtin && (builtin.domain!==rule.domain||builtin.type!==rule.type||builtin.apiDomain!==rule.apiDomain))throw Error('预置来源的域名与对象类型不可替换')
-        const rules = repo.rules(this.defaults)
-        const conflict = discoveryRuleConflict(rule, rules)
-        if (conflict) throw Error(conflict.code === 'domainConflict' ? '同一站点已有规则' : '已有来源的域名和对象类型不可替换')
-        const old = rules.find(r => r.id === rule.id)
-        const accounts = this.accounts?.list().filter(a => a.channel === rule.id) ?? []
-        // A pre-FBS profile can have an account and no stored override. Only reconnect its original protocol.
-        const restoreAccount = accounts.every(a => a.kind === rule.auth?.type) && (
-          (rule.id === 'github' && rule.auth?.type === 'token' && rule.apiDomain === 'api.github.com') ||
-          (rule.id === 'red' && isXhsRule(rule) && rule.auth?.type === 'cookie') ||
-          (rule.id === 'twitter' && rule.auth?.type === 'browser' && rule.domain === 'x.com'))
-        if (accounts.length && (old ? old.provider !== rule.provider || old.apiDomain !== rule.apiDomain || old.auth?.type !== rule.auth?.type : !restoreAccount)) {
-          throw Error('请先移除原来源的账号，再更改接口域名或登录方式')
-        }
-        this.invalidate(rule.id);repo.mutate({type:'saveRule',rule},this.defaults);break
+        const rule = normalizeRule(command.rule)
+        this.checkRuleChange(rule, repo.rules(this.defaults))
+        this.invalidate(rule.id); repo.mutate({ type: 'saveRule', rule }, this.defaults); break
+      }
+      case 'importRules': {
+        const { rules, replaceIds } = command
+        if (!Array.isArray(rules) || !rules.length || rules.length > discoveryBatchCount ||
+            !Array.isArray(replaceIds) || replaceIds.length > rules.length) throw Error('无效的批量导入请求')
+        const current = repo.rules(this.defaults)
+        const approved = new Set(replaceIds)
+        const seen = new Set<string>()
+        const selected = rules.map(value => {
+          const rule = checkedRule(value)
+          if (seen.has(rule.id)) throw Error(`批次中有重复的来源标识：${rule.id}`)
+          seen.add(rule.id)
+          const previous = this.checkRuleChange(rule, current)
+          if (!!previous !== approved.delete(rule.id)) throw Error('本地规则已变更，请重新预览')
+          trialDiscoveryRule(rule)
+          current.push(rule)
+          return rule
+        })
+        if (approved.size || Buffer.byteLength(JSON.stringify(selected)) > discoveryBatchLimit) throw Error('批量导入数据无效或过大')
+        // No cache invalidation, browser reset or write until every selection has passed validation.
+        repo.mutate({ type: 'importRules', rules: selected, replaceIds }, this.defaults)
+        for (const rule of selected) this.invalidate(rule.id)
+        break
       }
       case 'rollbackRule':case 'removeRule':case 'toggleRule':
         if (command.type === 'removeRule' && !this.defaults.some(r => r.id === command.id) && this.accounts?.list().some(a => a.channel === command.id)) throw Error('请先移除该来源的账号')

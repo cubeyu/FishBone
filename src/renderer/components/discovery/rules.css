@@ -1,4 +1,4 @@
-.dr-manager, .dr-editor, .dr-import {
+.dr-manager, .dr-editor, .dr-import, .dr-export {
   --dr-well: color-mix(in srgb, var(--fill) 56%, var(--surface));
   --dr-line: color-mix(in srgb, var(--divider) 60%, var(--line));
   --dr-accent: color-mix(in srgb, var(--code-add) 74%, var(--syntax-type));
@@ -34,6 +34,7 @@
 .dr-editor svg, .dr-manager svg { flex-shrink: 0; }
 
 .dr-manager { height: 100%; width: 100%; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 26px 30px 0; background: var(--surface); container-type: inline-size; }
+.dr-manager > header { flex-wrap: wrap; }
 .dr-manager h1 { margin: 0 auto 0 0; display: flex; align-items: center; gap: 10px; font-size: 23px; }
 .dr-toolbar { margin: 24px 0 16px; flex-wrap: wrap; }
 .dr-toolbar .task-tabs { background: var(--dr-well); }
@@ -42,9 +43,11 @@
 .dr-search input { width: 100%; min-width: 0; padding: 0; border: none; color: var(--ink); font: inherit; font-size: 12px; outline: none; background: none; }
 .dr-search:focus-within { box-shadow: 0 0 0 1px var(--dr-blue); }
 .dr-manager > .dr-error { margin: 0 0 12px; }
-.dr-import .modal-actions { flex-wrap: wrap; gap: 8px; }
+.dr-import .modal-actions, .dr-export .modal-actions { flex-wrap: wrap; gap: 8px; }
 .dr-import .dr-import-back { margin-right: auto; }
-.dr-import-file { align-self: flex-start; }
+.dr-import .dr-import-file { width: 100%; min-height: 72px; padding: 12px; gap: 9px; border: 1px dashed var(--muted); background: var(--modal-well); white-space: normal; }
+.dr-import .dr-import-file:is(:hover, :focus-visible):not(:disabled) { border-color: var(--dr-blue); background: color-mix(in srgb, var(--dr-blue) 7%, var(--modal-well)); }
+.dr-import-file svg { color: var(--dr-blue); flex-shrink: 0; }
 .dr-import-label { display: grid; gap: 8px; font-size: 12px; color: var(--dr-muted); }
 .dr-import-paste { width: 100%; height: min(230px, 35vh); resize: vertical; padding: 12px; font: 12px/1.55 ui-monospace, monospace; background: var(--modal-well); color: var(--ink); border: 1px solid var(--dr-line); border-radius: 8px; }
 .dr-import-paste:focus { outline: 1px solid var(--dr-blue); }
@@ -55,6 +58,26 @@
 .dr-import-preview dd { margin: 0; user-select: text; }
 .dr-import-preview code { display: block; font: 12px/1.55 ui-monospace, monospace; direction: ltr; unicode-bidi: isolate; }
 .dr-import-overwrite { color: var(--danger); }
+.dr-batch-preview { grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
+.dr-batch-head { flex-wrap: wrap; min-height: 28px; font-size: 12px; }
+.dr-batch-all, .dr-batch-row { display: flex; align-items: center; gap: 10px; min-width: 0; cursor: pointer; }
+.dr-batch-all { margin-right: auto; font-weight: 500; }
+.dr-batch-all span, .dr-batch-meta, .dr-batch-info small { color: var(--dr-muted); font-size: 12px; font-weight: 400; }
+.dr-batch-list { min-height: 0; max-height: min(52vh, 480px); overflow: auto; overscroll-behavior: contain; border-block: 1px solid var(--dr-line); }
+.dr-batch-list > * + * { border-top: 1px solid var(--dr-line); }
+.dr-batch-list > label, .dr-batch-entry { padding: 0 6px; }
+.dr-batch-list > label:hover, .dr-batch-entry:has(.dr-batch-row:hover) { background: var(--dr-well); }
+.dr-batch-row { flex: 1; min-height: 60px; padding-block: 9px; font-size: 12px; }
+.dr-batch-row:has(:disabled), .dr-batch-all:has(:disabled) { cursor: default; }
+.dr-batch-row > svg, .dr-batch-row > span:last-child { flex: none; }
+.dr-batch-row input, .dr-batch-all input { width: 16px; height: 16px; margin: 0; accent-color: var(--dr-blue); flex: none; cursor: inherit; }
+.dr-batch-info { flex: 1; display: grid; min-width: 0; gap: 4px; }
+.dr-batch-info b { font-size: 13px; font-weight: 550; }
+.dr-batch-info b, .dr-batch-info small { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.dr-batch-entry .dr-icon[aria-expanded=true] svg { transform: rotate(180deg); }
+.dr-batch-problem { padding: 0 8px 10px 26px; font-size: 12px; line-height: 1.5; }
+.dr-batch-detail { padding: 0 12px 12px 26px; font-size: 12px; }
+.dr-batch-detail dl { padding-block: 10px; border: 0; }
 .dr-scroll { min-height: 0; overflow-y: auto; padding-bottom: 24px; }
 .dr-source > span, .dr-source b, .dr-source small, .dr-pick span, .dr-editor .dr-title span, .dr-endpoint code, .dr-field-row :is(code,span), .dr-results span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dr-rules-table .dr-source { gap: 9px; text-align: left; min-width: 0; font-weight: inherit; }

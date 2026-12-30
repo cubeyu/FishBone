@@ -145,6 +145,41 @@ test('external sources: clean launch, explicit install, removal and reinstallati
   } finally { service.close(); db.close?.() }
 })
 
+test('batch import validates before writing, requires explicit replacements and preserves rollback per source', async () => {
+  const db = new ProjectDatabase(':memory:')
+  let changes = 0
+  const accounts = fixture().newStore()
+  const service = new DiscoveryService(db, { list: () => [] }, { accounts, changed: () => { changes++ } })
+  const save = (rules, replaceIds = []) => service.mutate({ type: 'importRules', rules, replaceIds })
+  const github = fixtures.load('github'), play = fixtures.load('play'), red = fixtures.load('red')
+  const ids = () => service.state().rules.map(r => r.id)
+  try {
+    await assert.rejects(save([]), /无效/)
+    await assert.rejects(save([play, play]), /重复/)
+    await assert.rejects(save([play, { ...github, domain: 'wrong.example' }]))
+    await assert.rejects(save([github, { ...github, id: 'github-copy' }]), /同一站点/)
+    await assert.rejects(save([play, red], ['red']), /变更/)
+    assert.deepEqual(ids(), ['apple'])
+    assert.equal(changes, 0)
+    await save([github, { ...play, enabled: false }])
+    assert.deepEqual(ids(), ['apple', 'github', 'play'])
+    assert.equal(changes, 1)
+    await accounts.save({ channel: 'github', kind: 'token', name: 'Existing', value: 'local-test-value' })
+    await assert.rejects(save([red, { ...github, auth: undefined }], ['github']), /账号|登录/)
+    await assert.rejects(save([red, play]), /变更/)
+    assert.deepEqual(ids(), ['apple', 'github', 'play'])
+    assert.equal(changes, 1)
+    assert.deepEqual(service.state().rollbackIds, [])
+    await save([red, play, { ...github, name: 'New name' }], ['github', 'play'])
+    assert.equal(changes, 2)
+    assert.deepEqual(new Set(service.state().rollbackIds), new Set(['play', 'github']))
+    await service.mutate({ type: 'rollbackRule', id: 'play' })
+    assert.equal(service.state().rules.find(r => r.id === 'play').enabled, false)
+    assert.equal(service.state().rules.find(r => r.id === 'github').name, 'New name')
+    assert.ok(accounts.activeFor('github'))
+  } finally { service.close(); db.storage.db.close() }
+})
+
 test('external sources: only trusted packages can restore accounts from a previous install', async () => {
   const ctx = fixture()
   const store = ctx.newStore()

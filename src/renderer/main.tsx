@@ -598,6 +598,7 @@ function App(): React.JSX.Element {
     () => window.desktopApi?.windowMaterial?.value ?? 'none',
   )
   const [setSection, setSetSection] = useState<(typeof SET_NAV_GROUPS)[number]['items'][number][0]>('general')
+  const settingsRuleDrop = useRef<((files: File[]) => void) | null>(null)
 
   /* 托盘 / 桌宠的「活动中心」入口：统一跳到 首页 → 调用（MCP 调用记录） */
   useEffect(() => window.desktopApi?.activity?.onOpenPanel(() => {
@@ -1726,9 +1727,17 @@ function App(): React.JSX.Element {
     style={{ '--rail-w': railW, '--project-rail-width': `${projectRailWidth}px` } as React.CSSProperties}
   >
     {/* 顶部通条：玻璃材质，左侧收缩按钮 + 分割线 + 当前项目名称 */}
-    {/* 窗口级拖放：拖入目录识别为项目；拖文件交给面板内局部处理 */}
+    {/* 局部落点优先，未处理的 FBS 文件和项目目录在窗口级分发。 */}
     <FolderDropZone
       enabled={module !== 'collections' && module !== 'discovery'}
+      ruleArea={module === 'discovery' || (module === 'settings' && setSection === 'discovery-rules')}
+      onRuleDrop={async files => {
+        if (settingsRuleDrop.current) return settingsRuleDrop.current(files)
+        const beforeLeave = beforeSearchLeaveRef.current
+        if (beforeLeave && !await beforeLeave()) return
+        discovery.openRuleImport(files)
+        setModule('discovery')
+      }}
       onImported={({ project }) => {
         setProjects((all) => all.some((p) => p.id === project.id) ? all.map((p) => p.id === project.id ? project : p) : [project, ...all])
         if (categoryFilter !== null) setCategoryFilter(project.category || '')
@@ -2617,7 +2626,7 @@ function App(): React.JSX.Element {
                 <VaultPermissionSettings projects={projects} />
               )}
 
-              {setSection === 'discovery-rules' && <DiscoveryRulesSettings />}
+              {setSection === 'discovery-rules' && <DiscoveryRulesSettings dropRef={settingsRuleDrop} />}
               {setSection === 'ai-channels' && <AiChannelsSettings />}
 
               {setSection === 'update' && !hideUpdateModule && <UpdateSettings />}

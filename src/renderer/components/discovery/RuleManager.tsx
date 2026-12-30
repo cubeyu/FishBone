@@ -1,11 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { IconArrowBackUp, IconCheck, IconDownload, IconFileImport, IconHistory, IconPencil, IconPlus, IconSearch, IconTrash, IconX } from '@tabler/icons-react'
 import type { DiscoveryAction, DiscoveryMutate, DiscoveryRule, DiscoveryRuleFocus, DiscoveryState } from '../../../shared/discovery'
 import { hasLocalDiscoveryLinks } from '../../../shared/discovery'
-import {
-  DiscoveryTransferError, discoveryRuleConflict, discoveryRuleTargets, discoveryTransferLimit,
-  exportDiscoveryRule, importDiscoveryRule, trialDiscoveryRule,
-} from '../../../shared/discovery-transfer'
+import { discoveryRuleTargets } from '../../../shared/discovery-transfer'
 import { getLocale } from '../../i18n'
 import { intervalKey, ruleT as t } from '../../messages/discoveryRules'
 import { discoveryChartLabel, discoveryName } from '../../messages/discoveryBrowser'
@@ -18,115 +15,134 @@ import { useDrawerResize } from '../common/useDrawerResize'
 import { useDrawerTabReporter } from '../common/DrawerTabContext'
 import { useDrawerOutsideClose } from '../common/useDrawerOutsideClose'
 import { DiscoveryIcon } from './DiscoveryIcon'
+import { BatchExport, BatchPreview, downloadRules, reviewRules, ruleConflict, transferError, type RulePreview } from './RuleBatch'
 import './rules.css'
+
+// Drops can arrive before the manager has loaded the current list for conflict checks.
+export type RuleImport = boolean | File[]
 
 interface RuleManagerProps {
   state: DiscoveryState
   mutate: DiscoveryMutate
   onEdit: (rule: DiscoveryRule, focus?: DiscoveryRuleFocus) => void
   onNew: () => void
-  importing: boolean
+  importing: RuleImport
   onImportChange: (open: boolean) => void
 }
 
-const reason = (error: unknown) => error instanceof DiscoveryTransferError ? t(error.code) : error instanceof Error ? error.message : t('failed')
-
-function download(rule: DiscoveryRule) {
-  const blob = new Blob([exportDiscoveryRule(rule)], { type: 'application/octet-stream' })
-  const link = document.createElement('a')
-  link.href = URL.createObjectURL(blob)
-  link.download = `${rule.id}.fbs`
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+function ruleDetails(rule: DiscoveryRule) {
+  return <dl>
+    <dt>{t('id')}</dt><dd><code>{rule.id}</code></dd>
+    <dt>{t('version')}</dt><dd>{rule.version}</dd>
+    <dt>{t('importMode')}</dt><dd>{rule.provider ? t('importProvider', { provider: rule.provider }) : t(rule.browser ? 'importBrowser' : hasLocalDiscoveryLinks(rule) ? 'importLinks' : 'importApi')}</dd>
+    <dt>{t('importAuth')}</dt><dd>{t(!rule.auth ? 'importAnonymous' : rule.auth.type === 'browser' ? 'importSession' : rule.auth.type === 'cookie' ? 'importCookie' : 'importToken')}</dd>
+    <dt>{t('domain')}</dt><dd><code>{rule.domain}</code></dd>
+    <dt>{t('importDomains')}</dt><dd>{discoveryRuleTargets(rule).map(host => <code key={host}>{host}</code>)}</dd>
+    {rule.auth?.loginUrl && <><dt>{t('importLogin')}</dt><dd><code>{rule.auth.loginUrl}</code></dd></>}
+    <dt>{t('importModules')}</dt><dd>{t('charts')} {rule.charts.length} · {t('pageCategory')} {rule.categories.length} · {t('tabs')} {rule.tabs.length}</dd>
+    {!!rule.charts.length && <><dt>{t('chartList')}</dt><dd>{rule.charts.map(row => discoveryChartLabel(rule, row)).join(' · ')}</dd></>}
+    <dt>{t('importStatus')}</dt><dd>{t(rule.enabled ? 'on' : 'off')}</dd>
+  </dl>
 }
-
-type Preview = { rule: DiscoveryRule; existing?: DiscoveryRule; trialError?: string }
 
 function ImportRule({ state, mutate, onEdit, importing, onImportChange }: Omit<RuleManagerProps, 'onNew'>) {
   const input = useRef<HTMLInputElement>(null)
   const sequence = useRef(0)
   const [paste, setPaste] = useState('')
-  const [preview, setPreview] = useState<Preview>()
+  const [previews, setPreviews] = useState<RulePreview[]>([])
+  const [selection, setSelection] = useState<number[]>([])
   const [error, setError] = useState('')
   const [reading, setReading] = useState(false)
   const [saving, setSaving] = useState(false)
+  const rows = useMemo(() => previews.map(row => {
+    const { rule, existing } = row
+    if (!rule || row.error) return row
+    const local = state.rules.find(r => r.id === rule.id)
+    if (local !== existing && JSON.stringify(local) !== JSON.stringify(existing)) return { ...row, error: t('importChanged') }
+    return { ...row, error: ruleConflict(rule, state.rules) }
+  }), [previews, state.rules])
+  const batch = rows.length > 1
+  const preview = batch ? undefined : rows[0]
   const rule = preview?.rule
   const existing = preview?.existing
-  const conflict = rule && discoveryRuleConflict(rule, state.rules)
-  const changed = rule && JSON.stringify(existing) !== JSON.stringify(state.rules.find(r => r.id === rule.id))
-  const blocked = conflict ? t(conflict.code, { id: conflict.existing.id, domain: conflict.existing.domain }) : changed ? t('importChanged') : ''
+  const selected = selection.filter(i => rows[i]?.rule && !rows[i].error && !rows[i].trialError)
+  const replacing = selected.some(i => rows[i].existing)
+  const problem = preview?.error || preview?.trialError || error
+
+  function resetPreview() {
+    setPreviews([]); setSelection([]); setError('')
+  }
 
   function close() {
     sequence.current++
-    setReading(false); setPaste(''); setPreview(undefined); setError(''); onImportChange(false)
+    setReading(false); setPaste(''); resetPreview(); onImportChange(false)
   }
-  async function review(file?: File) {
+  async function review(files?: File[]) {
     const ticket = ++sequence.current
-    onImportChange(true); setError(''); setPreview(undefined); setReading(true)
+    if (files) setPaste('')
+    onImportChange(true); resetPreview(); setReading(true)
     try {
-      if (file && file.size > discoveryTransferLimit) throw new DiscoveryTransferError('tooLarge')
-      const data = file ? await file.arrayBuffer() : paste
+      const results = await reviewRules(files ?? paste, state.rules, () => ticket === sequence.current)
       if (ticket !== sequence.current) return
-      const rule = importDiscoveryRule(data, state.rules)
-      let trialError: string | undefined
-      try { trialDiscoveryRule(rule) } catch (e) { trialError = reason(e) }
-      setPreview({ rule, existing: state.rules.find(r => r.id === rule.id), trialError })
+      setPreviews(results)
+      setSelection(results.flatMap((row, i) => row.rule && !row.existing && !row.error && !row.trialError ? [i] : []))
     } catch (e) {
-      if (ticket === sequence.current) setError(reason(e))
+      if (ticket === sequence.current) setError(transferError(e))
     } finally {
       if (ticket === sequence.current) setReading(false)
     }
   }
+  useLayoutEffect(() => {
+    if (Array.isArray(importing) && !saving) void review(importing)
+  }, [importing])
+
   async function confirm() {
-    if (!rule || saving || blocked || preview?.trialError) return
+    if (saving || reading || (batch ? !selected.length : !rule || preview?.error || preview?.trialError)) return
+    const chosen = batch ? rows.filter((_, i) => selected.includes(i)) : [preview!]
+    const rules = chosen.map(row => row.rule!)
+    const replaceIds = chosen.flatMap(row => row.existing ? [row.existing.id] : [])
     setSaving(true); setError('')
     try {
-      await mutate({ type: 'saveRule', rule })
-      close(); toast(t('imported', { name: discoveryName(rule) }))
-    } catch (e) { setError(reason(e)) }
+      await mutate({ type: 'importRules', rules, replaceIds })
+      close()
+      toast(batch ? t('importedCount', { count: rules.length }) : t('imported', { name: discoveryName(rules[0]) }))
+    } catch (e) { setError(transferError(e)) }
     finally { setSaving(false) }
   }
-  const problem = blocked || preview?.trialError || error
   return <>
-    <input type="file" ref={input} hidden accept=".fbs,.json,application/json" onChange={event => {
-      const file = event.target.files?.[0]
+    <input type="file" ref={input} hidden multiple accept=".fbs,.json,application/json" onChange={event => {
+      const files = Array.from(event.target.files ?? [])
       event.target.value = ''
-      if (file && !saving) { setPaste(''); void review(file) }
+      if (files.length && !saving) void review(files)
     }} />
     <button type="button" className="dr-btn" onClick={() => onImportChange(true)}><IconFileImport size={16} />{t('import')}</button>
-    <Modal open={importing} title={t(rule ? 'importPreview' : 'importRule')} width={560} className="dr-import"
+    <Modal open={!!importing} title={t(rule || batch ? 'importPreview' : 'importRule')} width={batch ? 640 : 560} className="dr-import"
       onClose={() => { if (!saving) close() }} closable={!saving} footer={<>
-        {rule && <button className="dr-btn dr-import-back" disabled={saving} onClick={() => { setPreview(undefined); setError('') }}><IconArrowBackUp size={15} />{t('importBack')}</button>}
+        {(rule || batch) && <button className="dr-btn dr-import-back" disabled={saving} onClick={resetPreview}><IconArrowBackUp size={15} />{t('importBack')}</button>}
         <button className="dr-btn dr-import-cancel" disabled={saving} onClick={close}>{t('cancel')}</button>
-        {rule ? <>
-          <button className="dr-btn dr-import-edit" disabled={saving || !!blocked} onClick={() => { close(); onEdit(rule) }}><IconPencil size={15} />{t('review')}</button>
-          <button className="dr-btn primary dr-import-confirm" disabled={saving || !!blocked || !!preview?.trialError} onClick={confirm}>
+        {batch ? <button className="dr-btn primary dr-import-confirm" disabled={saving || !selected.length} onClick={confirm}>
+          <IconCheck size={15} />{saving ? t('saving') : replacing ? t('replaceSelected') : t('importSelected', { count: selected.length })}
+        </button> : rule ? <>
+          <button className="dr-btn dr-import-edit" disabled={saving || !!preview?.error} onClick={() => { close(); onEdit(rule) }}><IconPencil size={15} />{t('review')}</button>
+          <button className="dr-btn primary dr-import-confirm" disabled={saving || !!preview?.error || !!preview?.trialError} onClick={confirm}>
             <IconCheck size={15} />{t(saving ? 'saving' : existing ? 'importReplace' : 'importConfirm')}
           </button>
         </> : <button className="dr-btn primary dr-import-review" disabled={reading || !paste.trim()} onClick={() => void review()}>{t('importPreviewAction')}</button>}
       </>}>
-      {rule ? <div className="dr-import-preview">
+      {batch ? <BatchPreview rows={rows} selected={selected} saving={saving} details={ruleDetails}
+        onSelect={indices => { setSelection(indices); setError('') }} /> : rule ? <div className="dr-import-preview" aria-busy={saving}>
         <div className="dr-bar"><DiscoveryIcon source={rule.id} rule={{ ...rule, iconPreview: undefined }} size={24} /><strong>{discoveryName(rule)}</strong>
           <span className="dr-count">{t(rule.type)}</span></div>
-        <dl>
-          <dt>{t('id')}</dt><dd><code>{rule.id}</code></dd>
-          <dt>{t('version')}</dt><dd>{rule.version}</dd>
-          <dt>{t('importMode')}</dt><dd>{rule.provider ? t('importProvider', { provider: rule.provider }) : t(rule.browser ? 'importBrowser' : hasLocalDiscoveryLinks(rule) ? 'importLinks' : 'importApi')}</dd>
-          <dt>{t('importAuth')}</dt><dd>{t(!rule.auth ? 'importAnonymous' : rule.auth.type === 'browser' ? 'importSession' : rule.auth.type === 'cookie' ? 'importCookie' : 'importToken')}</dd>
-          <dt>{t('domain')}</dt><dd><code>{rule.domain}</code></dd>
-          <dt>{t('importDomains')}</dt><dd>{discoveryRuleTargets(rule).map(host => <code key={host}>{host}</code>)}</dd>
-          {rule.auth?.loginUrl && <><dt>{t('importLogin')}</dt><dd><code>{rule.auth.loginUrl}</code></dd></>}
-          <dt>{t('importModules')}</dt><dd>{t('charts')} {rule.charts.length} · {t('pageCategory')} {rule.categories.length} · {t('tabs')} {rule.tabs.length}</dd>
-          {!!rule.charts.length && <><dt>{t('chartList')}</dt><dd>{rule.charts.map(row => discoveryChartLabel(rule, row)).join(' · ')}</dd></>}
-          <dt>{t('importStatus')}</dt><dd>{t(rule.enabled ? 'on' : 'off')}</dd>
-        </dl>
-        {!blocked && <div className={existing ? 'dr-import-overwrite' : 'dr-success'}>{existing
+        {ruleDetails(rule)}
+        {!preview?.error && <div className={existing ? 'dr-import-overwrite' : 'dr-success'}>{existing
           ? t('importOverwrite', { name: discoveryName(existing), version: existing.version }) : t('importNew')}</div>}
       </div> : <>
-        <button className="dr-btn dr-import-file" disabled={reading} onClick={() => input.current?.click()}><IconFileImport size={16} />{t('importFile')}</button>
+        <button type="button" className="dr-btn dr-import-file" disabled={reading} onClick={() => input.current?.click()}>
+          <IconFileImport size={20} /><span>{t(reading ? 'readingRule' : 'importFile')}</span>
+        </button>
         <label className="dr-import-label">{t('importPaste')}
           <textarea className="dr-import-paste" autoFocus autoComplete="off" spellCheck={false} value={paste} disabled={reading}
-            onChange={event => { setError(''); setPaste(event.currentTarget.value) }} />
+            onChange={event => { resetPreview(); setPaste(event.currentTarget.value) }} />
         </label>
       </>}
       {problem && <div role="alert" className="dr-error">{problem}</div>}
@@ -186,7 +202,7 @@ export function RuleManager({ state, mutate, onEdit, onNew, importing, onImportC
 
   function exportRule(rule: DiscoveryRule) {
     setError('')
-    try { download(rule) } catch (e) { setError(reason(e)) }
+    try { downloadRules([rule]) } catch (e) { setError(transferError(e)) }
   }
 
   const columns: GroupedColumn[] = [
@@ -202,6 +218,7 @@ export function RuleManager({ state, mutate, onEdit, onNew, importing, onImportC
       <h1>{t('manage')}<span className="dr-count">{state.rules.length}</span></h1>
       <button className="dr-btn" onClick={() => setLogsOpen(true)}><IconHistory size={16} />{t('logs')}</button>
       <ImportRule {...{ state, mutate, onEdit, importing, onImportChange }} />
+      <BatchExport rules={state.rules} />
       <button className="dr-btn primary" onClick={onNew}><IconPlus size={16} />{t('addRule')}</button>
     </header>
     <div className="dr-bar dr-toolbar">

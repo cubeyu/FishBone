@@ -11,8 +11,8 @@ require.extensions['.ts'] = (module, filename) => {
 }
 const { normalizeRule } = require('../src/shared/discovery-engine.ts')
 const { discoveryPresets, isDiscoveryPreset, newDiscoveryRule } = require('../src/shared/discovery-presets.ts')
-const { importDiscoveryRule, exportDiscoveryRule, discoveryRuleTargets, discoveryRuleConflict,
-  trialDiscoveryRule, discoveryTransferLimit } = require('../src/shared/discovery-transfer.ts')
+const { importDiscoveryRule, exportDiscoveryRule, importDiscoveryRules, exportDiscoveryRules, discoveryRuleTargets, discoveryRuleConflict,
+  trialDiscoveryRule, discoveryTransferLimit, discoveryBatchCount, discoveryBatchLimit } = require('../src/shared/discovery-transfer.ts')
 if (previous) require.extensions['.ts'] = previous
 else delete require.extensions['.ts']
 
@@ -151,4 +151,30 @@ assert.throws(() => exportDiscoveryRule({ ...rule, sample: { title: '中'.repeat
 assert.throws(() => importDiscoveryRule(JSON.stringify(envelope({ ...rule, sample: { access_token: 'private' } }))))
 assert.throws(() => importDiscoveryRule(JSON.stringify({ ...rule, auth: { type: 'token', value: 'private' } })))
 assert.throws(() => exportDiscoveryRule({ ...rule, sample: { access_token: 'private' } }))
+const bundle = exportDiscoveryRules(rules.map(r => ({ ...r, iconPreview: 'fishbone-media://discovery-icon/local',
+  items: [{ note: 'not-portable' }], accounts: [{ name: 'local-user' }], logs: ['local-log'] })))
+assert.doesNotMatch(bundle, /iconPreview|fishbone-media:|not-portable|local-user|local-log/)
+assert.deepEqual(importDiscoveryRules(new TextEncoder().encode('\uFEFF' + bundle).buffer), rules.map(r => normalizeRule(r)))
+assert.deepEqual(importDiscoveryRules(fixtures.read('play')), [play])
+assert.deepEqual(importDiscoveryRules(JSON.stringify({ ...rule, enabled: undefined }), [parsed]), [parsed])
+assert.equal(exportDiscoveryRules([play]), exportDiscoveryRule(play))
+assert.throws(() => importDiscoveryRule(bundle), { code: 'invalidRuleFormat' })
+const pack = JSON.parse(bundle)
+assert.equal(pack.format, 'fishbone-sources')
+const mixed = importDiscoveryRules(JSON.stringify({ ...pack, rules: [null, { ...rule, sample: { access_token: 'private' } }, packet, rule] }))
+assert.ok(mixed.slice(0, 3).every(r => r instanceof Error))
+assert.deepEqual(mixed[3], parsed)
+for (const invalid of [{ ...pack, rules: [] }, { ...pack, rules: {} }, { ...pack, schemaVersion: 2 }, { ...pack, extra: true }, [rule]]) {
+  assert.throws(() => importDiscoveryRules(JSON.stringify(invalid)), { code: 'invalidRuleFormat' })
+}
+assert.throws(() => importDiscoveryRules(new ArrayBuffer(discoveryBatchLimit + 1)), { code: 'batchTooLarge' })
+assert.throws(() => importDiscoveryRules(JSON.stringify({ ...pack, rules: Array(discoveryBatchCount + 1).fill(null) })), { code: 'tooManyRules' })
+assert.throws(() => importDiscoveryRules(atLimit + ' '), { code: 'tooLarge' })
+assert.throws(() => exportDiscoveryRules([play, play]), { code: 'invalidRuleFormat' })
+assert.throws(() => exportDiscoveryRules([]), { code: 'invalidRuleFormat' })
+const bulk = ['bulk-a', 'bulk-b'].map(id => ({ ...rule, id, domain: `${id}.example.org`, sample: { title: 'x'.repeat(1100000) } }))
+const large = exportDiscoveryRules(bulk)
+assert.ok(Buffer.byteLength(large) > discoveryTransferLimit)
+assert.deepEqual(importDiscoveryRules(large).map(r => r.id), ['bulk-a', 'bulk-b'])
+console.log('PASS batch transfer: single and bundle round-trip, partial diagnostics, size limits and privacy')
 console.log(`PASS rule transfer: ${builtins.length} built-in, ${external.length} FBS sources, icons, schema, UTF-8, legacy fields, conflicts, target hosts, size and privacy`)

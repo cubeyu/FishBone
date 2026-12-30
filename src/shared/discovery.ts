@@ -129,6 +129,7 @@ export interface DiscoveryLog {source:string; at:string; status:string; ok:boole
 export interface DiscoveryState {rules:DiscoveryRule[]; items:DiscoveryItem[]; groups:DiscoveryGroup[]; events:DiscoveryEvent[]; logs:DiscoveryLog[]; rollbackIds:string[]}
 export type DiscoveryAction =
   | {type:'saveRule'; rule:DiscoveryRule} | {type:'toggleRule'; id:string; enabled:boolean} | {type:'rollbackRule' | 'removeRule'; id:string}
+  | {type:'importRules'; rules:DiscoveryRule[]; replaceIds:string[]}
   | {type:'save'; item:DiscoveryItem} | {type:'remove'; uid:string}
   | {type:'edit'; uid:string; patch:Pick<DiscoveryItem,'note'|'tags'|'groupIds'|'subscribed'>}
   | {type:'saveGroup'; group:DiscoveryGroup} | {type:'removeGroup'; id:string} | {type:'read'; uid?:string}

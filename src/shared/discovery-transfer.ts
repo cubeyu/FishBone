@@ -3,19 +3,22 @@ import { buildRequestPlan, normalizeRule } from './discovery-engine'
 import { discoveryTestVars, exampleDiscoveryUrl, testDiscoveryRule } from './discovery-presets'
 
 export const discoveryTransferLimit = 2 * 1024 * 1024
+export const discoveryBatchLimit = 16 * 1024 * 1024
+export const discoveryBatchCount = 64
 export const discoveryEnvelope = { format: 'fishbone-source', schemaVersion: 1 } as const
+const batchEnvelope = { format: 'fishbone-sources', schemaVersion: 1 } as const
 
 export class DiscoveryTransferError extends Error {
-  constructor(readonly code: 'tooLarge' | 'badJson' | 'invalidRuleFormat' | 'invalidEncoding') {
+  constructor(readonly code: 'tooLarge' | 'badJson' | 'invalidRuleFormat' | 'invalidEncoding' | 'batchTooLarge' | 'tooManyRules') {
     super(code)
   }
 }
 
 const encoder = new TextEncoder()
-const overLimit = (text: string) => text.length > discoveryTransferLimit || encoder.encode(text).length > discoveryTransferLimit
+const overLimit = (text: string, limit = discoveryTransferLimit) => text.length > limit || encoder.encode(text).length > limit
 
 // A normalized rule can be larger than the input after legacy options and defaults expand.
-function checkedRule(value: unknown): DiscoveryRule {
+export function checkedRule(value: unknown): DiscoveryRule {
   const rule = normalizeRule(value)
   if (overLimit(JSON.stringify({ ...discoveryEnvelope, rule }))) throw new DiscoveryTransferError('tooLarge')
   return rule
@@ -32,18 +35,32 @@ export function exportDiscoveryRule(value: DiscoveryRule, format: 'fbs' | 'rule'
   return compact
 }
 
-export function importDiscoveryRule(input: string | ArrayBuffer, rules: readonly DiscoveryRule[] = []): DiscoveryRule {
+export function exportDiscoveryRules(values: readonly DiscoveryRule[]): string {
+  if (!values.length) throw new DiscoveryTransferError('invalidRuleFormat')
+  if (values.length === 1) return exportDiscoveryRule(values[0])
+  if (values.length > discoveryBatchCount) throw new DiscoveryTransferError('tooManyRules')
+  const rules = values.map(checkedRule)
+  if (new Set(rules.map(rule => rule.id)).size !== rules.length) throw new DiscoveryTransferError('invalidRuleFormat')
+  const result = JSON.stringify({ ...batchEnvelope, rules })
+  if (overLimit(result, discoveryBatchLimit)) throw new DiscoveryTransferError('batchTooLarge')
+  return result
+}
+
+function decodeTransfer(input: string | ArrayBuffer, limit: number): unknown {
+  if (typeof input === 'string' ? overLimit(input, limit) : input.byteLength > limit) {
+    throw new DiscoveryTransferError(limit === discoveryTransferLimit ? 'tooLarge' : 'batchTooLarge')
+  }
   let text: string
   if (typeof input === 'string') {
-    if (overLimit(input)) throw new DiscoveryTransferError('tooLarge')
     text = input.replace(/^\uFEFF/, '')
   } else {
-    if (input.byteLength > discoveryTransferLimit) throw new DiscoveryTransferError('tooLarge')
     try { text = new TextDecoder('utf-8', { fatal: true }).decode(input) }
     catch { throw new DiscoveryTransferError('invalidEncoding') }
   }
-  let raw: unknown
-  try { raw = JSON.parse(text) } catch { throw new DiscoveryTransferError('badJson') }
+  try { return JSON.parse(text) } catch { throw new DiscoveryTransferError('badJson') }
+}
+
+function singleRule(raw: unknown, rules: readonly DiscoveryRule[]): DiscoveryRule {
   // Legacy exports and the editor use a bare rule. Never interpret a newer file as a legacy rule.
   if (raw && typeof raw === 'object' && ('format' in raw || 'schemaVersion' in raw || 'rule' in raw)) {
     if (!('format' in raw) || raw.format !== discoveryEnvelope.format ||
@@ -59,6 +76,34 @@ export function importDiscoveryRule(input: string | ArrayBuffer, rules: readonly
   const id = typeof raw.id === 'string' ? raw.id.trim() : undefined
   const previous = rules.find(rule => rule.id === id)
   return checkedRule(previous && !('enabled' in raw) ? { ...raw, enabled: previous.enabled } : raw)
+}
+
+export function importDiscoveryRule(input: string | ArrayBuffer, rules: readonly DiscoveryRule[] = []): DiscoveryRule {
+  return singleRule(decodeTransfer(input, discoveryTransferLimit), rules)
+}
+
+/** One invalid member must not hide the rest of a bundle. The single-rule editor stays strict. */
+export function importDiscoveryRules(input: string | ArrayBuffer, rules: readonly DiscoveryRule[] = []): (DiscoveryRule | Error)[] {
+  const oversized = typeof input === 'string' ? overLimit(input) : input.byteLength > discoveryTransferLimit
+  let raw: unknown
+  try { raw = decodeTransfer(input, discoveryBatchLimit) }
+  catch (e) {
+    if (oversized && e instanceof DiscoveryTransferError && e.code !== 'batchTooLarge') throw new DiscoveryTransferError('tooLarge')
+    throw e
+  }
+  if (!raw || typeof raw !== 'object' || !('format' in raw) || raw.format !== batchEnvelope.format) {
+    if (oversized) throw new DiscoveryTransferError('tooLarge')
+    return [singleRule(raw, rules)]
+  }
+  if (!('schemaVersion' in raw) || raw.schemaVersion !== batchEnvelope.schemaVersion || Object.keys(raw).length !== 3 ||
+      !('rules' in raw) || !Array.isArray(raw.rules) || !raw.rules.length) throw new DiscoveryTransferError('invalidRuleFormat')
+  if (raw.rules.length > discoveryBatchCount) throw new DiscoveryTransferError('tooManyRules')
+  return raw.rules.map(value => {
+    try {
+      if (overLimit(JSON.stringify(value))) throw new DiscoveryTransferError('tooLarge')
+      return singleRule({ ...discoveryEnvelope, rule: value }, rules)
+    } catch (e) { return e instanceof Error ? e : new DiscoveryTransferError('invalidRuleFormat') }
+  })
 }
 
 const site = (domain: string) => domain.toLowerCase().replace(/^www\./, '')

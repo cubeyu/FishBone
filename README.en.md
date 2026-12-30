@@ -1,7 +1,10 @@
 <p align="center">
   <a href="README.md">简体中文</a> · <b>English</b> ·
-  <a href="https://github.com/taokoplay/fishbone-rust" title="Native Rust version of FishBone (in development)"><b>Rust</b> (WIP)</a>
+  <a href="https://github.com/taokoplay/fishbone-rust" title="FishBone Rust edition"><b>Rust edition</b></a>
 </p>
+
+> [!IMPORTANT]
+> **This is the final Electron release of FishBone.** Future updates will be available in the [Rust edition](https://github.com/taokoplay/fishbone-rust).
 
 <p align="center">
   <a href="https://github.com/taokoplay/FishBone/releases/latest">
@@ -270,4 +273,4 @@ Get in touch about business partnerships, report a problem, or share a suggestio
   </tr>
 </table>
 
-**Native Rust version of FishBone (in development)**: [taokoplay/fishbone-rust](https://github.com/taokoplay/fishbone-rust)
+**Follow updates to the Rust edition**: [taokoplay/fishbone-rust](https://github.com/taokoplay/fishbone-rust)

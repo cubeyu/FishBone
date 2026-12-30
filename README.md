@@ -1,7 +1,10 @@
 <p align="center">
   <b>简体中文</b> · <a href="README.en.md">English</a> ·
-  <a href="https://github.com/taokoplay/fishbone-rust" title="FishBone Rust 原生版"><b>Rust</b>（开发中）</a>
+  <a href="https://github.com/taokoplay/fishbone-rust" title="FishBone Rust 原生版"><b>Rust 版</b></a>
 </p>
+
+> [!IMPORTANT]
+> **这是 FishBone 的最后一个 Electron 版本。** 后续更新将迁移至 [FishBone Rust 版](https://github.com/taokoplay/fishbone-rust)。
 
 <p align="center">
   <a href="https://github.com/taokoplay/FishBone/releases/latest">
@@ -387,4 +390,4 @@ Obsidian 只在启动时读取库列表；FishBone 会把新库写入其配置�
   </tr>
 </table>
 
-**FishBone Rust 原生版（开发中）**：[taokoplay/fishbone-rust](https://github.com/taokoplay/fishbone-rust)
+**关注 Rust 版后续更新**：[taokoplay/fishbone-rust](https://github.com/taokoplay/fishbone-rust)

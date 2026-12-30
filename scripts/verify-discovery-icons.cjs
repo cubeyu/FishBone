@@ -16,7 +16,7 @@ const ICON = 'https://is1-ssl.mzstatic.com/image/thumb/App/100x100bb.jpg'
 const RULE_URL = 'https://assets.example.org/icons/logo.svg?v=2'
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" fill="#f30"/><text x="4" y="15">小红</text></svg>'
 
-test('rule icons: normalize public HTTPS, raw Base64, MIME and bundled SVG marks', () => {
+test('rule icons: normalize public HTTPS, raw Base64 and supported image types', () => {
   assert.equal(cleanDiscoveryIcon(''), undefined)
   assert.equal(cleanDiscoveryIcon('HTTPS://ASSETS.Example.org/icons/logo.svg?v=2'), RULE_URL)
   for (const [type, bytes] of [['png', PNG], ['svg+xml', Buffer.from(svg)],
@@ -27,10 +27,19 @@ test('rule icons: normalize public HTTPS, raw Base64, MIME and bundled SVG marks
     assert.equal(cleanDiscoveryIcon(raw), uri)
     assert.equal(cleanDiscoveryIcon(uri), uri)
   }
-  for (const id of ['github', 'google-play', 'x', 'xiaohongshu']) {
-    const { rule } = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'sources', `${id}.fbs`), 'utf8'))
-    assert.match(rule.icon, /^data:image\/svg\+xml;base64,/)
-    assert.equal(cleanDiscoveryIcon(rule.icon), rule.icon)
+})
+
+test('source icons: App Store and external FBS files embed distinct square PNGs for offline use', () => {
+  const { importDiscoveryRule, exportDiscoveryRule } = require('../dist/shared/discovery-transfer.js')
+  const external = require('./discovery-source-fixtures.cjs')(importDiscoveryRule).all()
+  const rules = [...discoveryPresets(), ...external]
+  assert.equal(new Set(rules.map(rule => rule.icon)).size, rules.length)
+  for (const rule of rules) {
+    assert.match(rule.icon, /^data:image\/png;base64,/, rule.id)
+    const png = Buffer.from(rule.icon.split(',')[1], 'base64')
+    const width = png.readUInt32BE(16), height = png.readUInt32BE(20)
+    assert.ok(width === height && width >= 96, `${rule.id}: ${width}x${height}`)
+    assert.equal(importDiscoveryRule(exportDiscoveryRule(rule)).icon, rule.icon, rule.id)
   }
 })
 

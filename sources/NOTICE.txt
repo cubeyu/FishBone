@@ -1,23 +1,16 @@
-GitHub, Google Play and X marks in these source files are adapted from Tabler Icons.
+Source icons
 
-MIT License
+The FBS files embed resized PNGs of the corresponding services' icons. The
+marks and artwork belong to their respective owners, not to FishBone.
+They identify the sources and do not imply affiliation or endorsement.
 
-Copyright (c) 2020-2026 Paweł Kuna
+App artwork from the publishers' App Store listings:
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+- Xiaohongshu: https://apps.apple.com/cn/app/id741292507
+- X: https://apps.apple.com/us/app/x/id333903271
+- GitHub: https://apps.apple.com/us/app/github/id1477376905
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+Store icons from the official sites:
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+- Google Play: https://www.gstatic.com/images/branding/product/2x/play_prism_96dp.png
+- App Store (built-in rule): https://apps.apple.com/assets/favicon/favicon-180.png
